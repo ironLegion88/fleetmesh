@@ -21,7 +21,7 @@ python -m pip install --only-binary=:all: -r requirements-cpu.txt
 # python -m pip install --only-binary=:all: -r requirements.txt
 # sha256sum "$JETSON_ORT_WHEEL"
 # python -m pip install "$JETSON_ORT_WHEEL"
-python -m pip install --no-deps --editable .
+python -m pip install --no-deps .
 python -m pip check
 mkdir -p runs
 python -m pip freeze > runs/python-environment.txt
@@ -34,7 +34,9 @@ python -m pip freeze > runs/python-environment.txt
 
 Choose a Jetson accelerator wheel based on the actual software and Python ABI. Record its origin, SHA-256, build options if locally built, and loaded native libraries. Install one ONNX Runtime distribution per virtual environment because the CPU and accelerator wheels share the `onnxruntime` import. Start with Pi CPU to establish the CPU path. A Jetson CPU smoke can establish interoperability while the accelerator environment is being prepared. [ONNX Runtime Jetson build guide](https://onnxruntime.ai/docs/build/eps.html) · [CUDA compatibility requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)
 
-Run the package commands from the repository root. The editable install maps `src/` to `fleetmesh` and generates the Python bindings from `src/inference.proto` using the pinned build tools. Reinstall after changing the proto. For a wheel deployment, build with `python -m pip wheel --no-deps --wheel-dir dist .` and install the wheel from `dist/` in place of the editable install. The wheel includes the generated bindings and pinned manifests. Both installations provide `python -m fleetmesh` and `python -m fleetmesh.profiling`.
+Run the install command from the repository root. The package build maps `src/` to `fleetmesh` and generates the Python bindings from `src/inference.proto` using the pinned build tools. The installed package includes the generated bindings and pinned manifests. It provides `python -m fleetmesh` and `python -m fleetmesh.profiling`. To prepare a wheel for transfer to a board, run `python -m pip wheel --no-deps --wheel-dir dist .` and install that wheel after the board's dependencies.
+
+For local development, use `python -m pip install --no-deps --editable . --config-settings editable_mode=strict` in place of the regular install. The strict mode uses a link tree under `build/` to keep package discovery working from the checkout and its parent. Keep that link tree while using the editable environment, and reinstall after changing the proto or adding a source file.
 
 ## Isolate wired Ethernet
 
