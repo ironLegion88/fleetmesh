@@ -122,6 +122,8 @@ class Detector:
         return detections, {
             "decode_ns": decoded - started,
             "preprocess_ns": preprocessed - decoded,
+            "onnx_start_ns": preprocessed,
+            "onnx_done_ns": executed,
             "onnx_ns": executed - preprocessed,
             "postprocess_ns": completed - executed,
             "service_ns": completed - started,

@@ -144,12 +144,14 @@ class InferenceService(binding.InferenceServiceServicer):
             self.emit(record)
 
 
-def serve(detector, address, port, pi_ip, max_jpeg_bytes, max_pixels, workers, emit):
+def serve(detector, address, port, pi_ip, max_jpeg_bytes, max_pixels, workers, emit, *, executor=None):
     target = endpoint(address, port)
     endpoint(pi_ip, port)
     if address == pi_ip and not ipaddress.IPv4Address(address).is_loopback:
         raise ValueError("the isolated two-board link needs separate static IPv4 addresses")
-    server = grpc.server(ThreadPoolExecutor(max_workers=workers),
+    if executor is None:
+        executor = ThreadPoolExecutor(max_workers=workers)
+    server = grpc.server(executor,
                          options=transport_options(max_jpeg_bytes), maximum_concurrent_rpcs=workers)
     service = InferenceService(detector, pi_ip, max_jpeg_bytes, max_pixels, emit)
     binding.add_InferenceServiceServicer_to_server(service, server)
@@ -194,7 +196,8 @@ def unary_inference(stub, jpeg, identity, timeout_ns, class_count):
     return observation | {"status": "OK", "detections": detections}
 
 
-def new_identity(run_id, image_id, jpeg, manifest_digest):
-    return wire.AttemptIdentity(run_id=run_id.bytes, request_id=uuid.uuid4().bytes, attempt_number=1,
+def new_identity(run_id, image_id, jpeg, manifest_digest, *, request_id=None):
+    request_id = request_id or uuid.uuid4()
+    return wire.AttemptIdentity(run_id=run_id.bytes, request_id=request_id.bytes, attempt_number=1,
                                 observation_id=image_id, jpeg_sha256=hashlib.sha256(jpeg).digest(),
                                 model_manifest_sha256=manifest_digest)

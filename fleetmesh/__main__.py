@@ -1,6 +1,8 @@
 """Week 1 artifact, local inference, helper, and requester commands."""
 
 import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 import hashlib
 import importlib.metadata
@@ -8,12 +10,14 @@ import json
 import math
 from pathlib import Path
 import platform
+import signal
 import sys
 from threading import Lock
-from time import monotonic_ns
+from time import monotonic_ns, time_ns
 import uuid
 
 from .artifacts import MANIFESTS, file_digest, model_paths, observations
+from .clock_domain import clock_domain
 
 
 def make_emitter(stream):
@@ -46,7 +50,7 @@ def platform_record(args):
         "hostname": platform.node(), "platform": platform.platform(),
         "machine": platform.machine(), "python": platform.python_version(),
         "argv": sys.argv[1:],
-    }
+    } | clock_domain()
 
 
 def model_options(args):
@@ -118,6 +122,8 @@ def helper(args, emit):
     warmup_record = {}
     if (args.warmup is None) != (args.warmup_dataset is None):
         raise ValueError("supply both --warmup and --warmup-dataset for helper warmup")
+    if args.stop_file is not None and args.stop_file.exists():
+        raise FileExistsError(args.stop_file)
     if args.warmup is not None:
         dataset_digest, items = observations(args.warmup_dataset, args.root)
         entry, path = items[0]
@@ -125,16 +131,47 @@ def helper(args, emit):
         for _ in range(args.warmup):
             detector.infer(jpeg, args.max_pixels)
         warmup_record = {"warmup_dataset_sha256": dataset_digest.hex(), "warmup_jpeg_sha256": entry["sha256"]}
-    server = serve(detector, args.bind, args.port, args.pi_ip, args.max_jpeg_bytes,
-                   args.max_pixels, args.workers, emit)
-    emit(platform_record(args) | detector.environment() | warmup_record | {"event": "helper_ready",
-         "ready_ns": monotonic_ns(), "bind": args.bind, "port": args.port, "pi_ip": args.pi_ip,
-         "workers": args.workers, "warmup_count": args.warmup or 0,
-         "max_jpeg_bytes": args.max_jpeg_bytes, "max_pixels": args.max_pixels})
-    try:
-        server.wait_for_termination()
-    except KeyboardInterrupt:
-        server.stop(None).wait()
+    metadata = platform_record(args) | detector.environment() | {"helper_id": uuid.uuid4().hex}
+    counts = Counter()
+    tally_lock = Lock()
+
+    def emit_attempt(record):
+        with tally_lock:
+            counts["attempt_count"] += 1
+            counts["dispatch_count"] += int("dispatch_ns" in record)
+            counts["onnx_completed_count"] += int("onnx_done_ns" in record)
+            emit(record | {"helper_id": metadata["helper_id"]})
+
+    def on_sigterm(_signum, _frame):
+        raise KeyboardInterrupt
+
+    with ThreadPoolExecutor(max_workers=args.workers) as executor:
+        server = serve(detector, args.bind, args.port, args.pi_ip, args.max_jpeg_bytes,
+                       args.max_pixels, args.workers, emit_attempt, executor=executor)
+        emit(metadata | warmup_record | {"event": "helper_ready", "ready_ns": monotonic_ns(),
+             "ready_unix_ns": time_ns(), "bind": args.bind, "port": args.port, "pi_ip": args.pi_ip,
+             "workers": args.workers, "warmup_count": args.warmup or 0,
+             "max_jpeg_bytes": args.max_jpeg_bytes, "max_pixels": args.max_pixels})
+        previous = signal.signal(signal.SIGTERM, on_sigterm)
+        try:
+            if args.stop_file is None:
+                server.wait_for_termination()
+            else:
+                while not args.stop_file.exists() and server.wait_for_termination(timeout=0.1):
+                    pass
+        except KeyboardInterrupt:
+            pass
+        finally:
+            stop_requested_ns = monotonic_ns()
+            stop_requested_unix_ns = time_ns()
+            server.stop(None).wait()
+            signal.signal(signal.SIGTERM, previous)
+    stop_identity = {field: metadata[field] for field in ("helper_id", "hostname", "site", "boot_id", "monotonic_clock",
+                                                          "revision", "manifest_sha256", "weights_sha256")}
+    emit(stop_identity | {"event": "helper_stopped", "stop_requested_ns": stop_requested_ns,
+         "stop_requested_unix_ns": stop_requested_unix_ns, "stopped_ns": monotonic_ns(),
+         "attempt_count": counts["attempt_count"], "dispatch_count": counts["dispatch_count"],
+         "onnx_completed_count": counts["onnx_completed_count"]})
 
 
 def remote(args, emit):
@@ -260,6 +297,7 @@ def main():
     service.add_argument("--workers", type=positive_int, required=True)
     service.add_argument("--warmup", type=positive_int)
     service.add_argument("--warmup-dataset", type=Path)
+    service.add_argument("--stop-file", type=Path, help="stop and drain when this initially absent local file appears")
     service.set_defaults(action=helper)
     requester = commands.add_parser("remote")
     add_run_args(requester)

@@ -6,6 +6,12 @@ Run the [matched physical smoke](setup.md) successfully first and retain its evi
 
 Create one trial directory under `runs/` for the exact revision, commanded parameters and evidence. Record the board models, OS and packages, Python and accelerator wheel digests, actual providers, link addresses, link profile, power modes, cooling and ambient conditions. Save `git rev-parse HEAD`, `python -m pip freeze`, `ip -br address`, `ip -s link`, `ethtool "$TEST_IF"` and `tc -s qdisc show dev "$TEST_IF"`. Save `nvpmodel -q` on Jetson if available. The Jetson `tegrastats` stream and Pi temperature/frequency from `/sys/class/thermal/thermal_zone*/temp` and `/sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq` can capture resource behavior. Use an explicit sampling interval and save the commands and timestamps with the trial. Keep collection settings consistent across the matched trials. [NVIDIA TegraStats documentation](https://docs.nvidia.com/jetson/archives/r36.4.4/DeveloperGuide/AT/JetsonLinuxDevelopmentTools/TegrastatsUtility.html)
 
+Save the resolved trial values in `draft-deployment.txt`, including the link parameters, provider, resource collection, load and deadline values. Keep the file beside the raw traces and save its digest along with the input and schedule digests.
+
+```sh
+sha256sum "$TRIAL/draft-deployment.txt" "$DATASET" "$TRIAL/remote-schedule.json" > "$TRIAL/config-sha256.txt"
+```
+
 Measure transport on the isolated interface with ICMP and the real unary workload. Use `ping -I "$PI_IF" -c "$PING_COUNT" "$JETSON_IP"` and keep the raw output. Optional `iperf3` throughput tests use a separately opened Pi-only port on the same test interface and run separately from inference unless the chosen experiment explicitly includes competing traffic. Use a fixed packet-loss/delay/rate configuration for each approved constrained-link trial. Record `tc` before and after, and use the same documented link setup for any repeated condition.
 
 For an approved impairment, run the following on the dedicated interface of the board whose egress should be constrained. Apply it on both boards only if the trial calls for impairment in both directions. `add` preserves an existing custom root rule by failing, so inspect the existing rules before applying and confirm that the installed root is `netem` with handle `10:` before cleanup. Record the actual direction and settings in the trial directory.
@@ -59,7 +65,7 @@ python -m fleetmesh.profiling schedule --dataset "$DATASET" --regime "$REGIME" \
   --output "$TRIAL/remote-schedule.json" > "$TRIAL/remote-schedule-info.json"
 ```
 
-On the Jetson, use the isolated helper setup and warm the actual helper session before it reports ready. Use the same settings and known input for warmup across trials. Keep this helper active until the requester and any physically executing helper work have finished. Endpoint request and response sizes in traces refer to Protobuf message sizes, with no assumption about wire framing or total Ethernet bytes.
+On the Jetson, use the isolated helper setup and warm the actual helper session before it reports ready. Use the same settings and known input for warmup across trials. Keep this helper active until the requester and foreground processes have finished. Then stop from its foreground console with Ctrl-C or send `SIGTERM` to the background process. For scripted local shutdown, pass `--stop-file` with an initially absent path and create that marker after the replay ends. The service stops accepting new calls and drains physical workers, then records `helper_stopped`. Keep that final event and the attempts that preceded it. Endpoint request and response sizes in traces refer to Protobuf message sizes.
 
 ```sh
 python -m fleetmesh helper --site jetson --revision "$REV" --bind "$JETSON_IP" --port "$PORT" \
@@ -68,7 +74,7 @@ python -m fleetmesh helper --site jetson --revision "$REV" --bind "$JETSON_IP" -
   --warmup "$HELPER_WARMUP" --warmup-dataset "$DATASET" > "$TRIAL/helper.jsonl"
 ```
 
-On the Pi, invoke open-loop replay after the helper is ready. Use the same schedule and the same requester settings each time you change only the link condition. The cap includes accepted queued and active client jobs. An offer is retained with status `OVERFLOW` when the cap is full. Each RPC has a finite explicit timeout measured from submission. The traces distinguish the release, handling, executor wait, request preparation, RPC interval, validation and terminal outcome. The gRPC runtime can refuse extra work before entry to the helper handler. The helper trace shows physical execution intervals for observed dispatches through return from the detector, including computation that outlasts the requester.
+On the Pi, invoke open-loop replay after the helper is ready. Use the same schedule and the same requester settings each time you change only the link condition. The cap includes accepted queued and active client jobs. Every scheduled offer carries its own request ID and retains a terminal state. An offer is retained with status `OVERFLOW` when the cap is full. Each RPC has a finite explicit timeout measured from submission. The traces distinguish the release, handling, executor wait, request preparation, RPC interval, validation and terminal outcome. The gRPC runtime can refuse extra work before entry to the helper handler. The helper trace shows physical execution intervals for observed dispatches through return from the detector, including computation that outlasts the requester.
 
 ```sh
 python -m fleetmesh.profiling remote --site pi --revision "$REV" --dataset "$DATASET" \
@@ -76,9 +82,13 @@ python -m fleetmesh.profiling remote --site pi --revision "$REV" --dataset "$DAT
   --port "$PORT" --max-jpeg-bytes "$MAX_JPEG_BYTES" --workers "$CLIENT_WORKERS" \
   --in-flight-cap "$CLIENT_CAP" --timeout-ms "$RPC_TIMEOUT_MS" --connect-timeout-ms "$CONNECT_TIMEOUT_MS" \
   --start-delay-ms "$START_DELAY_MS" > "$TRIAL/remote.jsonl"
+# Stop the helper gracefully on the Jetson and collect its complete trace before summarizing.
 python -m fleetmesh.profiling summarize --trace "$TRIAL/remote.jsonl" --helper-trace "$TRIAL/helper.jsonl" \
+  --clock-uncertainty-ms "$CLOCK_UNCERTAINTY_MS" \
   > "$TRIAL/remote-summary.json"
 ```
+
+For a physical two-host profile, record the relative Pi-to-Jetson wall-clock synchronization evidence for the full run and supply its conservative maximum absolute offset in milliseconds as `CLOCK_UNCERTAINTY_MS`. Save the synchronization diagnostics with the trial. The summary uses that bound only to verify that the helper covered the full requester measurement interval. It uses host-local monotonic intervals for all latency calculations. On a single-host loopback run, omit the uncertainty argument and use the shared boot and monotonic clock.
 
 Repeat at multiple draft rates covering light load through saturation, on both the normal and constrained Ethernet conditions. Compare offered and successful counts, achieved throughput, tails, refusals and overflows across the saved summaries. Summary percentiles use nearest rank. The requester RPC interval minus the whole matched helper handler interval is an **unattributed residual**. It can contain transport, gRPC parsing and framing, scheduling outside the handler and other instrumentation gaps. The helper's entry-to-dispatch interval covers handler validation. gRPC-internal queue depth, framework time before handler entry and one-way transport are unavailable in these traces.
 
@@ -103,6 +113,6 @@ python -m fleetmesh.profiling pair --baseline "$PAIR/helper-only-foreground.json
   --shared-helper "$PAIR/shared-helper.jsonl" > "$PAIR/foreground-pair.json"
 ```
 
-For shared runs, pass the same future `--start-at-unix-ns` to the Pi remote command instead of `--start-delay-ms`, and verify the boards' wall-clock alignment before using that shared coordinate. Each board converts the requested start into its own monotonic release schedule. The pair summary checks that the helper was ready before release, that no borrowed handler overlapped the baseline and that at least one borrowed dispatch overlapped the shared foreground window on the Jetson clock. Each foreground completion at or after its release-relative deadline counts as a miss. Overflow and execution failure also count as misses. The pair summary recomputes both miss rates with all offered foreground jobs in the denominator and reports the shared-minus-helper-only change in percentage points.
+For shared runs, pass the same future `--start-at-unix-ns` to the Pi remote command instead of `--start-delay-ms`, and verify the boards' wall-clock alignment before using that shared coordinate. Each board converts the requested start into its own monotonic release schedule. Stop the helper and collect its drained trace in each arm after the foreground and optional borrowed replay have ended. The pair summary checks the helper's revision, model and host boot clock, confirms readiness through each replay and that the baseline recorded no borrowed activity in its measurement window. The shared arm needs a completed borrowed ONNX execution interval overlapping the foreground window on the Jetson clock. The summary also reports how many borrowed ONNX intervals overlapped actual foreground ONNX intervals. Each foreground completion at or after its release-relative deadline counts as a miss. Overflow and execution failure also count as misses. The pair summary recomputes both miss rates with all offered foreground jobs in the denominator and reports the shared-minus-helper-only change in percentage points.
 
 Use the resulting measurements to propose numeric settings with run IDs, sample counts, loads and provider/device observations. Attach raw data and keep any approval separate from draft proposals. The setup and profile commands record measurements and leave policy settings to the later milestones.

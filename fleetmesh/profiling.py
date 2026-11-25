@@ -1,6 +1,7 @@
 """Run and summarize draft Week 1 profiling measurements."""
 
 import argparse
+from collections import Counter
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import asdict
 import hashlib
@@ -133,11 +134,16 @@ def sleep_until(target):
 def replay(jobs, started, cap, workers, run_id, execute, emit):
     """Retain every scheduled release and drain all accepted physical work."""
     pending = set()
+    statuses = Counter()
+
+    def finish(record):
+        statuses[record["status"]] += 1
+        emit(record)
 
     def collect(completed):
         for future in sorted(completed, key=lambda item: item.result()["completed_ns"]):
             pending.remove(future)
-            emit(future.result())
+            finish(future.result())
 
     def work(offer):
         dispatched = monotonic_ns()
@@ -161,17 +167,21 @@ def replay(jobs, started, cap, workers, run_id, execute, emit):
             collect({future for future in pending if future.done()})
             handled_ns = monotonic_ns()
             refused = len(pending) >= cap
-            offer = job | {"run_id": run_id.hex, "release_ns": release_ns, "handled_ns": handled_ns,
+            offer = job | {"run_id": run_id.hex, "request_id": uuid.uuid4().hex,
+                           "release_ns": release_ns, "handled_ns": handled_ns,
                            "release_delay_ns": handled_ns - release_ns, "in_flight_before_offer": len(pending),
                            "in_flight_after_offer": len(pending) + int(not refused)}
             if not refused:
                 pending.add(executor.submit(work, offer))
             emit(offer | {"event": "profile_offer"})
             if refused:
-                emit(offer | {"event": "profile_outcome", "status": "OVERFLOW", "completed_ns": handled_ns})
+                finish(offer | {"event": "profile_outcome", "status": "OVERFLOW", "completed_ns": handled_ns})
         while pending:
             completed, _ = wait(pending, return_when=FIRST_COMPLETED)
             collect(completed)
+    emit({"event": "profile_end", "run_id": run_id.hex, "offer_count": len(jobs),
+          "outcome_count": sum(statuses.values()), "statuses": dict(statuses),
+          "ended_ns": monotonic_ns(), "ended_unix_ns": time_ns()})
 
 
 def warm(detector, jpeg, args):
@@ -259,7 +269,8 @@ def profile_remote(args, emit):
         def execute(offer):
             start = monotonic_ns()
             jpeg = jpegs[offer["observation_id"]]
-            identity = new_identity(run_id, offer["observation_id"], jpeg, manifest_digest)
+            identity = new_identity(run_id, offer["observation_id"], jpeg, manifest_digest,
+                                    request_id=uuid.UUID(hex=offer["request_id"]))
             prepared = monotonic_ns()
             result = unary_inference(stub, jpeg, identity, timeout_ns, label_count)
             if "detections" in result:
@@ -329,6 +340,8 @@ def main():
     summary = commands.add_parser("summarize")
     summary.add_argument("--trace", type=Path, required=True)
     summary.add_argument("--helper-trace", type=Path)
+    summary.add_argument("--clock-uncertainty-ms", type=positive_int,
+                         help="maximum measured absolute Pi-to-Jetson wall-clock offset for coverage checks")
     summary.set_defaults(action=summarize)
     pair = commands.add_parser("pair")
     pair.add_argument("--baseline", type=Path, required=True)

@@ -3,9 +3,11 @@
 from collections import Counter
 import json
 import math
+import uuid
 
 
 SERVICE_TIMINGS = ("decode_ns", "preprocess_ns", "onnx_ns", "postprocess_ns", "service_ns")
+CLOCK_DOMAIN = ("hostname", "boot_id", "monotonic_clock")
 
 
 def read(path):
@@ -35,18 +37,28 @@ def elapsed_fields(rows, names):
 def check_replay(rows, run):
     offers = sorted((row for row in rows if row["event"] == "profile_offer"), key=lambda row: row["index"])
     outcomes = sorted((row for row in rows if row["event"] == "profile_outcome"), key=lambda row: row["index"])
-    if len(offers) != run["job_count"] or len(outcomes) != len(offers):
+    ending = one(rows, "profile_end")
+    if (not offers or len(offers) != run["job_count"] or len(outcomes) != len(offers)
+            or ending["run_id"] != run["run_id"] or ending["offer_count"] != len(offers)
+            or ending["outcome_count"] != len(outcomes)
+            or ending["statuses"] != Counter(row["status"] for row in outcomes)
+            or ending["ended_ns"] < max(row["completed_ns"] for row in outcomes)
+            or ending["ended_unix_ns"] < run["start_at_unix_ns"]):
         raise ValueError("each scheduled release must have one offer and one outcome")
-    fields = ("run_id", "index", "offset_ns", "observation_id", "jpeg_sha256", "release_ns", "handled_ns")
+    fields = ("run_id", "request_id", "index", "offset_ns", "observation_id", "jpeg_sha256", "release_ns", "handled_ns")
+    request_ids = set()
     for index, (offer, outcome) in enumerate(zip(offers, outcomes, strict=True)):
+        request_id = uuid.UUID(hex=offer["request_id"])
         if (offer["run_id"] != run["run_id"] or offer["index"] != index
+                or not request_id.int or request_id in request_ids
                 or any(offer[field] != outcome[field] for field in fields)
                 or offer["release_ns"] != run["start_ns"] + offer["offset_ns"]
                 or offer["handled_ns"] < offer["release_ns"]
                 or outcome["completed_ns"] < offer["handled_ns"]
                 or offer["in_flight_after_offer"] > run["in_flight_cap"]):
             raise ValueError(f"mismatched release/outcome or invalid timestamps/cap at index {index}")
-    return offers, outcomes
+        request_ids.add(request_id)
+    return offers, outcomes, ending
 
 
 def summarize_replay(run, offers, outcomes):
@@ -83,22 +95,67 @@ def peak_overlap(intervals):
     return peak
 
 
-def summarize_remote(run, outcomes, helper):
-    ready = one(helper, "helper_ready")
+def validate_helper_lifecycle(rows):
+    ready = one(rows, "helper_ready")
+    stopped = one(rows, "helper_stopped")
+    attempts = [row for row in rows if row["event"] == "helper_attempt"]
+    common = CLOCK_DOMAIN + ("site", "revision", "manifest_sha256", "weights_sha256", "helper_id")
+    if (not ready["boot_id"] or not ready["warmup_count"]
+            or any(ready[field] != stopped[field] for field in common)
+            or not ready["ready_ns"] < stopped["stop_requested_ns"] <= stopped["stopped_ns"]
+            or ready["ready_unix_ns"] >= stopped["stop_requested_unix_ns"]
+            or len(attempts) != stopped["attempt_count"]
+            or sum("dispatch_ns" in row for row in attempts) != stopped["dispatch_count"]
+            or sum("onnx_done_ns" in row for row in attempts) != stopped["onnx_completed_count"]):
+        raise ValueError("helper readiness, drain or attempt counts do not establish the same warmed helper lifecycle")
+    for row in attempts:
+        if (row["helper_id"] != ready["helper_id"]
+                or not ready["ready_ns"] <= row["enter_ns"] <= row["end_ns"] <= stopped["stopped_ns"]):
+            raise ValueError("helper attempt falls outside its logged lifecycle")
+        if "dispatch_ns" in row and not row["enter_ns"] <= row["dispatch_ns"] <= row["physical_done_ns"] <= row["end_ns"]:
+            raise ValueError("invalid physical helper worker interval")
+        if "onnx_done_ns" in row and not row["dispatch_ns"] <= row["onnx_start_ns"] < row["onnx_done_ns"] <= row["physical_done_ns"]:
+            raise ValueError("invalid helper ONNX execution interval")
+    return ready, stopped, attempts
+
+
+def same_clock(left, right):
+    return bool(left["boot_id"]) and all(left[field] == right[field] for field in CLOCK_DOMAIN)
+
+
+def covers_monotonic(ready, stopped, run, ending):
+    return ready["ready_ns"] <= run["start_ns"] and ending["ended_ns"] <= stopped["stop_requested_ns"]
+
+
+def summarize_remote(run, outcomes, ending, helper, uncertainty_ms):
+    ready, stopped, all_attempts = validate_helper_lifecycle(helper)
     if (ready["manifest_sha256"] != run["model_manifest_sha256"] or ready["port"] != run["port"]
-            or ready["bind"] != run["target"] or ready["revision"] != run["revision"] or not ready["warmup_count"]):
-        raise ValueError("helper trace must match the requester revision, target and model and show a warmup")
+            or ready["weights_sha256"] != run["weights_sha256"] or ready["bind"] != run["target"]
+            or ready["revision"] != run["revision"] or not run["boot_id"]):
+        raise ValueError("helper trace must match the requester revision, target and model")
+    if same_clock(ready, run):
+        covered = covers_monotonic(ready, stopped, run, ending)
+        coverage = {"clock": "same_host_boot_monotonic"}
+    else:
+        if uncertainty_ms is None:
+            raise ValueError("cross-host remote coverage requires a measured --clock-uncertainty-ms")
+        bound = uncertainty_ms * 1_000_000
+        covered = (ready["ready_unix_ns"] + bound <= run["start_at_unix_ns"]
+                   and ending["ended_unix_ns"] + bound <= stopped["stop_requested_unix_ns"])
+        coverage = {"clock": "wall_clock_coverage_only", "relative_clock_uncertainty_ms": uncertainty_ms}
+    if not covered:
+        raise ValueError("helper did not cover the complete measured requester window")
+    all_attempts = [row for row in all_attempts if row.get("run_id") == run["run_id"]]
     attempts = {}
-    for row in helper:
-        if row["event"] == "helper_attempt" and row.get("run_id") == run["run_id"]:
-            key = work_key(row)
-            if key in attempts:
-                raise ValueError("duplicate helper attempt in a first-attempt profile")
-            attempts[key] = row
+    for row in all_attempts:
+        key = work_key(row)
+        if key in attempts:
+            raise ValueError("duplicate helper attempt in a first-attempt profile")
+        attempts[key] = row
     rtt_residual = []
     joined_count = 0
     for client in outcomes:
-        if "request_id" not in client:
+        if "attempt_number" not in client:
             continue
         server = attempts.pop(work_key(client), None)
         if server is None:
@@ -114,11 +171,10 @@ def summarize_remote(run, outcomes, helper):
             rtt_residual.append(client["rpc_ns"] - (server["end_ns"] - server["enter_ns"]))
     if attempts:
         raise ValueError("helper ran an attempt with no corresponding requester outcome")
-    all_attempts = [row for row in helper if row["event"] == "helper_attempt" and row.get("run_id") == run["run_id"]]
     active = [row for row in all_attempts if "dispatch_ns" in row]
     intervals = [(row["dispatch_ns"], row["physical_done_ns"]) for row in active]
     return {
-        "helper_ready": ready, "joined_helper_attempts": joined_count,
+        "helper_ready": ready, "helper_stopped": stopped, "coverage": coverage, "joined_helper_attempts": joined_count,
         "helper_attempt_statuses": dict(Counter(row["status"] for row in all_attempts)),
         "helper_peak_overlapping_worker_intervals": peak_overlap(intervals),
         "helper_physical_dispatches": len(active),
@@ -142,12 +198,12 @@ def summarize(args, emit):
         result = {"run": run, "sample_count": len(samples), "successful_per_second": len(samples) * 1e9 / elapsed}
         emit(result | elapsed_fields(samples, SERVICE_TIMINGS))
         return
-    offers, outcomes = check_replay(rows, run)
-    result = summarize_replay(run, offers, outcomes)
+    offers, outcomes, ending = check_replay(rows, run)
+    result = summarize_replay(run, offers, outcomes) | {"profile_end": ending}
     if run["kind"] == "remote":
         if args.helper_trace is None:
             raise ValueError("remote summary requires the matching --helper-trace")
-        result |= summarize_remote(run, outcomes, read(args.helper_trace))
+        result |= summarize_remote(run, outcomes, ending, read(args.helper_trace), args.clock_uncertainty_ms)
     elif run["kind"] == "foreground":
         result |= foreground_results(run, outcomes)
     else:
@@ -174,43 +230,49 @@ def foreground_pair(args, emit):
     if (baseline["kind"], baseline["condition"], shared["kind"], shared["condition"]) != (
             "foreground", "helper-only", "foreground", "shared"):
         raise ValueError("expected one foreground helper-only run and a shared run")
-    common = ("hostname", "site", "revision", "schedule_sha256", "dataset_manifest_sha256", "deadline_ns",
+    common = CLOCK_DOMAIN + ("site", "revision", "schedule_sha256", "dataset_manifest_sha256", "deadline_ns",
               "in_flight_cap", "warmup_count", "manifest_sha256", "requested_providers", "session_provider_options",
               "intra_op_threads", "onnxruntime_version", "max_pixels", "max_jpeg_bytes")
     if any(baseline[key] != shared[key] for key in common):
         raise ValueError("foreground schedule or deployment changed between compared trials")
-    base_offers, base_outcomes = check_replay(baseline_rows, baseline)
-    share_offers, share_outcomes = check_replay(shared_rows, shared)
+    base_offers, base_outcomes, base_end = check_replay(baseline_rows, baseline)
+    share_offers, share_outcomes, share_end = check_replay(shared_rows, shared)
     keys = ("offset_ns", "observation_id", "jpeg_sha256")
     if ([tuple(row[key] for key in keys) for row in base_offers]
             != [tuple(row[key] for key in keys) for row in share_offers]):
         raise ValueError("foreground scheduled jobs differ between compared trials")
-    helper_base = read(args.baseline_helper)
-    helper_share = read(args.shared_helper)
-    ready_base = one(helper_base, "helper_ready")
-    ready_share = one(helper_share, "helper_ready")
-    helper_keys = ("hostname", "site", "revision", "manifest_sha256", "requested_providers", "session_provider_options",
+    ready_base, stopped_base, attempts_base = validate_helper_lifecycle(read(args.baseline_helper))
+    ready_share, stopped_share, attempts_share = validate_helper_lifecycle(read(args.shared_helper))
+    helper_keys = ("site", "revision", "manifest_sha256", "weights_sha256", "requested_providers", "session_provider_options",
                    "intra_op_threads", "onnxruntime_version", "bind", "pi_ip", "port", "warmup_count", "workers",
                    "warmup_dataset_sha256", "warmup_jpeg_sha256", "max_jpeg_bytes", "max_pixels")
-    if (any(ready_base[key] != ready_share[key] for key in helper_keys)
-            or ready_base["hostname"] != baseline["hostname"]
-            or ready_base["site"] != baseline["site"]
-            or ready_base["ready_ns"] >= baseline["start_ns"] or ready_share["ready_ns"] >= shared["start_ns"]):
-        raise ValueError("the matched helper must be ready before the foreground starts in both trials")
+    shared_keys = ("site", "revision", "manifest_sha256", "weights_sha256")
+    if any(ready_base[key] != ready_share[key] for key in helper_keys):
+        raise ValueError("matched trials need the same effective helper setup")
+    for ready, stopped, run, ending in ((ready_base, stopped_base, baseline, base_end),
+                                        (ready_share, stopped_share, shared, share_end)):
+        if (not same_clock(ready, run) or any(ready[key] != run[key] for key in shared_keys)
+                or not covers_monotonic(ready, stopped, run, ending)):
+            raise ValueError("helper must match the foreground host, boot, revision and model and cover its window")
 
-    def during(helper_rows, run, outcomes):
+    def during(attempts, run, outcomes):
         stop = max(row["completed_ns"] for row in outcomes)
-        return [row for row in helper_rows if row["event"] == "helper_attempt" and row["enter_ns"] < stop
-                and row["end_ns"] > run["start_ns"]]
+        return [row for row in attempts if row["enter_ns"] < stop and row["end_ns"] > run["start_ns"]]
 
-    if during(helper_base, baseline, base_outcomes):
+    if during(attempts_base, baseline, base_outcomes):
         raise ValueError("helper-only trial had borrowed RPC activity during the foreground run")
     share_stop = max(row["completed_ns"] for row in share_outcomes)
-    share_dispatches = [row for row in during(helper_share, shared, share_outcomes) if "dispatch_ns" in row
-                        and row["dispatch_ns"] < share_stop and row["physical_done_ns"] > shared["start_ns"]]
-    if not share_dispatches:
-        raise ValueError("shared trial had no overlapping borrowed dispatch")
+    borrowed_ort = [row for row in during(attempts_share, shared, share_outcomes) if "onnx_done_ns" in row
+                    and row["onnx_start_ns"] < share_stop and row["onnx_done_ns"] > shared["start_ns"]]
+    if not borrowed_ort:
+        raise ValueError("shared trial had no completed borrowed ONNX execution overlapping its foreground window")
+    foreground_ort = [row for row in share_outcomes if "onnx_done_ns" in row]
+    simultaneous = sum(any(borrowed["onnx_start_ns"] < foreground["onnx_done_ns"]
+                           and borrowed["onnx_done_ns"] > foreground["onnx_start_ns"] for foreground in foreground_ort)
+                       for borrowed in borrowed_ort)
     first = summarize_replay(baseline, base_offers, base_outcomes) | foreground_results(baseline, base_outcomes)
     second = summarize_replay(shared, share_offers, share_outcomes) | foreground_results(shared, share_outcomes)
-    emit({"baseline": first, "shared": second, "overlapping_borrowed_dispatches": len(share_dispatches),
+    emit({"baseline": first | {"profile_end": base_end}, "shared": second | {"profile_end": share_end},
+          "borrowed_onnx_executions_in_foreground_window": len(borrowed_ort),
+          "borrowed_onnx_executions_simultaneous_with_foreground_onnx": simultaneous,
           "foreground_miss_change_percentage_points": second["foreground_miss_pct"] - first["foreground_miss_pct"]})
