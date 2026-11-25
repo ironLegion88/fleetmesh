@@ -1,0 +1,322 @@
+[
+  {
+    "category_id": 1,
+    "name": "person"
+  },
+  {
+    "category_id": 2,
+    "name": "bicycle"
+  },
+  {
+    "category_id": 3,
+    "name": "car"
+  },
+  {
+    "category_id": 4,
+    "name": "motorcycle"
+  },
+  {
+    "category_id": 5,
+    "name": "airplane"
+  },
+  {
+    "category_id": 6,
+    "name": "bus"
+  },
+  {
+    "category_id": 7,
+    "name": "train"
+  },
+  {
+    "category_id": 8,
+    "name": "truck"
+  },
+  {
+    "category_id": 9,
+    "name": "boat"
+  },
+  {
+    "category_id": 10,
+    "name": "traffic light"
+  },
+  {
+    "category_id": 11,
+    "name": "fire hydrant"
+  },
+  {
+    "category_id": 13,
+    "name": "stop sign"
+  },
+  {
+    "category_id": 14,
+    "name": "parking meter"
+  },
+  {
+    "category_id": 15,
+    "name": "bench"
+  },
+  {
+    "category_id": 16,
+    "name": "bird"
+  },
+  {
+    "category_id": 17,
+    "name": "cat"
+  },
+  {
+    "category_id": 18,
+    "name": "dog"
+  },
+  {
+    "category_id": 19,
+    "name": "horse"
+  },
+  {
+    "category_id": 20,
+    "name": "sheep"
+  },
+  {
+    "category_id": 21,
+    "name": "cow"
+  },
+  {
+    "category_id": 22,
+    "name": "elephant"
+  },
+  {
+    "category_id": 23,
+    "name": "bear"
+  },
+  {
+    "category_id": 24,
+    "name": "zebra"
+  },
+  {
+    "category_id": 25,
+    "name": "giraffe"
+  },
+  {
+    "category_id": 27,
+    "name": "backpack"
+  },
+  {
+    "category_id": 28,
+    "name": "umbrella"
+  },
+  {
+    "category_id": 31,
+    "name": "handbag"
+  },
+  {
+    "category_id": 32,
+    "name": "tie"
+  },
+  {
+    "category_id": 33,
+    "name": "suitcase"
+  },
+  {
+    "category_id": 34,
+    "name": "frisbee"
+  },
+  {
+    "category_id": 35,
+    "name": "skis"
+  },
+  {
+    "category_id": 36,
+    "name": "snowboard"
+  },
+  {
+    "category_id": 37,
+    "name": "sports ball"
+  },
+  {
+    "category_id": 38,
+    "name": "kite"
+  },
+  {
+    "category_id": 39,
+    "name": "baseball bat"
+  },
+  {
+    "category_id": 40,
+    "name": "baseball glove"
+  },
+  {
+    "category_id": 41,
+    "name": "skateboard"
+  },
+  {
+    "category_id": 42,
+    "name": "surfboard"
+  },
+  {
+    "category_id": 43,
+    "name": "tennis racket"
+  },
+  {
+    "category_id": 44,
+    "name": "bottle"
+  },
+  {
+    "category_id": 46,
+    "name": "wine glass"
+  },
+  {
+    "category_id": 47,
+    "name": "cup"
+  },
+  {
+    "category_id": 48,
+    "name": "fork"
+  },
+  {
+    "category_id": 49,
+    "name": "knife"
+  },
+  {
+    "category_id": 50,
+    "name": "spoon"
+  },
+  {
+    "category_id": 51,
+    "name": "bowl"
+  },
+  {
+    "category_id": 52,
+    "name": "banana"
+  },
+  {
+    "category_id": 53,
+    "name": "apple"
+  },
+  {
+    "category_id": 54,
+    "name": "sandwich"
+  },
+  {
+    "category_id": 55,
+    "name": "orange"
+  },
+  {
+    "category_id": 56,
+    "name": "broccoli"
+  },
+  {
+    "category_id": 57,
+    "name": "carrot"
+  },
+  {
+    "category_id": 58,
+    "name": "hot dog"
+  },
+  {
+    "category_id": 59,
+    "name": "pizza"
+  },
+  {
+    "category_id": 60,
+    "name": "donut"
+  },
+  {
+    "category_id": 61,
+    "name": "cake"
+  },
+  {
+    "category_id": 62,
+    "name": "chair"
+  },
+  {
+    "category_id": 63,
+    "name": "couch"
+  },
+  {
+    "category_id": 64,
+    "name": "potted plant"
+  },
+  {
+    "category_id": 65,
+    "name": "bed"
+  },
+  {
+    "category_id": 67,
+    "name": "dining table"
+  },
+  {
+    "category_id": 70,
+    "name": "toilet"
+  },
+  {
+    "category_id": 72,
+    "name": "tv"
+  },
+  {
+    "category_id": 73,
+    "name": "laptop"
+  },
+  {
+    "category_id": 74,
+    "name": "mouse"
+  },
+  {
+    "category_id": 75,
+    "name": "remote"
+  },
+  {
+    "category_id": 76,
+    "name": "keyboard"
+  },
+  {
+    "category_id": 77,
+    "name": "cell phone"
+  },
+  {
+    "category_id": 78,
+    "name": "microwave"
+  },
+  {
+    "category_id": 79,
+    "name": "oven"
+  },
+  {
+    "category_id": 80,
+    "name": "toaster"
+  },
+  {
+    "category_id": 81,
+    "name": "sink"
+  },
+  {
+    "category_id": 82,
+    "name": "refrigerator"
+  },
+  {
+    "category_id": 84,
+    "name": "book"
+  },
+  {
+    "category_id": 85,
+    "name": "clock"
+  },
+  {
+    "category_id": 86,
+    "name": "vase"
+  },
+  {
+    "category_id": 87,
+    "name": "scissors"
+  },
+  {
+    "category_id": 88,
+    "name": "teddy bear"
+  },
+  {
+    "category_id": 89,
+    "name": "hair drier"
+  },
+  {
+    "category_id": 90,
+    "name": "toothbrush"
+  }
+]

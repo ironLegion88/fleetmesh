@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package fleetmesh.v1;
+
+service InferenceService {
+  rpc Infer(InferRequest) returns (InferResponse);
+}
+
+message AttemptIdentity {
+  bytes run_id = 1;
+  bytes request_id = 2;
+  optional uint32 attempt_number = 3;
+  optional uint64 observation_id = 4;
+  bytes jpeg_sha256 = 5;
+  bytes model_manifest_sha256 = 6;
+}
+
+message InferRequest {
+  AttemptIdentity identity = 1;
+  bytes jpeg = 2;
+  optional uint64 remaining_validity_ns = 3;
+}
+
+message Detection {
+  optional uint32 class_id = 1;
+  optional float confidence = 2;
+  optional float xmin = 3;
+  optional float ymin = 4;
+  optional float xmax = 5;
+  optional float ymax = 6;
+}
+
+enum WorkDisposition {
+  WORK_DISPOSITION_UNSPECIFIED = 0;
+  EXECUTED = 1;
+  ATTACHED = 2;
+  REPLAYED = 3;
+}
+
+message InferResponse {
+  AttemptIdentity identity = 1;
+  repeated Detection detections = 2;
+  optional WorkDisposition disposition = 3;
+  optional uint32 origin_attempt_number = 4;
+}
+
+enum FailureReason {
+  FAILURE_REASON_UNSPECIFIED = 0;
+  MALFORMED_REQUEST = 1;
+  INVALID_IMAGE = 2;
+  DIGEST_MISMATCH = 3;
+  MODEL_NOT_ALLOWED = 4;
+  RUN_NOT_ACTIVE = 5;
+  IDENTITY_CONFLICT = 6;
+  INGRESS_LIMIT = 7;
+  QUEUE_LIMIT = 8;
+  WORKER_CAPACITY = 9;
+  DEDUP_LIMIT = 10;
+  FIXED_ALLOWANCE = 11;
+  FOREGROUND_RISK = 12;
+  STALE_FOREGROUND_STATE = 13;
+  REQUEST_EXPIRED = 14;
+  PRIOR_WORK_CLOSED = 15;
+  WORK_EXECUTION_FAILED = 16;
+  CALL_CANCELLED = 17;
+}
+
+message InferenceFailure {
+  optional FailureReason reason = 1;
+  AttemptIdentity identity = 2;
+}

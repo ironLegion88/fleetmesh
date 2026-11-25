@@ -1,0 +1,127 @@
+{
+  "dataset": "COCO 2017 validation",
+  "split": "week1-smoke",
+  "purpose": "Matched Tiny smoke only",
+  "source": "https://cocodataset.org/#download",
+  "seed": "fleetmesh-week1-smoke-v1",
+  "selection": "First image is fixed COCO ID 139. Second image is the first with zero detections in the CPU Tiny smoke scan, sorted by ascending SHA-256 of UTF-8 seed:decimal image id (tie break numeric ID). Keep this published order.",
+  "selection_cpu_scan": [
+    {
+      "id": 186938,
+      "count": 2
+    },
+    {
+      "id": 262587,
+      "count": 2
+    },
+    {
+      "id": 408774,
+      "count": 8
+    },
+    {
+      "id": 154339,
+      "count": 4
+    },
+    {
+      "id": 453634,
+      "count": 3
+    },
+    {
+      "id": 410221,
+      "count": 1
+    },
+    {
+      "id": 8690,
+      "count": 5
+    },
+    {
+      "id": 215245,
+      "count": 9
+    },
+    {
+      "id": 8899,
+      "count": 2
+    },
+    {
+      "id": 244833,
+      "count": 12
+    },
+    {
+      "id": 139684,
+      "count": 13
+    },
+    {
+      "id": 494863,
+      "count": 3
+    },
+    {
+      "id": 309495,
+      "count": 2
+    },
+    {
+      "id": 200839,
+      "count": 2
+    },
+    {
+      "id": 350002,
+      "count": 2
+    },
+    {
+      "id": 360325,
+      "count": 12
+    },
+    {
+      "id": 417285,
+      "count": 8
+    },
+    {
+      "id": 473015,
+      "count": 2
+    },
+    {
+      "id": 404249,
+      "count": 2
+    },
+    {
+      "id": 205542,
+      "count": 2
+    },
+    {
+      "id": 284296,
+      "count": 4
+    },
+    {
+      "id": 359781,
+      "count": 1
+    },
+    {
+      "id": 308391,
+      "count": 0
+    }
+  ],
+  "image_base_url": "https://s3.amazonaws.com/images.cocodataset.org/",
+  "annotation": {
+    "revision": "COCO 2017 instances_val2017 from official train/val archive",
+    "path": "annotations/instances_val2017.json",
+    "sha256": "e8c7f7908f1d7278341fae127d0da654f102f11bd7b21d8aeefa635b8c810b6f",
+    "archive": {
+      "path": "annotations/annotations_trainval2017.zip",
+      "url": "https://s3.amazonaws.com/images.cocodataset.org/annotations/annotations_trainval2017.zip",
+      "sha256": "113a836d90195ee1f884e704da6304dfaaecff1f023f49b6ca93c4aaae470268"
+    }
+  },
+  "images": [
+    {
+      "id": 139,
+      "path": "val2017/000000000139.jpg",
+      "sha256": "ffe0f0cec3b2e27aab1967229cdf0a0d7751dcdd5800322f0b8ac0dffb3b8a8d",
+      "expected_result": "nonempty"
+    },
+    {
+      "id": 308391,
+      "path": "val2017/000000308391.jpg",
+      "sha256": "d8354109e93fbad0f960c257504855686edc56266c4d7048f5645e0adaef6701",
+      "expected_result": "empty"
+    }
+  ]
+}

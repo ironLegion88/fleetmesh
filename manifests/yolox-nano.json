@@ -1,0 +1,54 @@
+{
+  "model": "yolox-nano",
+  "release": "0.1.1rc0",
+  "upstream_demo_revision": "6ddff4824372906469a7fae2dc3206c7aa4bbaee",
+  "upstream_demo": "https://github.com/Megvii-BaseDetection/YOLOX/tree/6ddff4824372906469a7fae2dc3206c7aa4bbaee/demo/ONNXRuntime",
+  "weights": {
+    "path": "yolox_nano.onnx",
+    "url": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx",
+    "mirror": "https://huggingface.co/hr16/yolox-onnx/resolve/a124b32c3b7c5cebda1c7cd96178f0f9d2050125/yolox_nano.onnx",
+    "sha256": "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d",
+    "bytes": 3659407
+  },
+  "input": {
+    "width": 416,
+    "height": 416,
+    "layout": "NCHW",
+    "dtype": "float32",
+    "channels": "BGR",
+    "decoder": "OpenCV JPEG, encoded orientation",
+    "resize": "top-left aspect-ratio fit with OpenCV INTER_LINEAR and truncated dimensions (minimum one pixel)",
+    "pad": 114,
+    "scale": 1,
+    "mean": [
+      0,
+      0,
+      0
+    ],
+    "std": [
+      1,
+      1,
+      1
+    ]
+  },
+  "output": {
+    "layout": "1x3549x85, raw grid-relative xy/log-wh and 81 probabilities",
+    "strides": [
+      8,
+      16,
+      32
+    ],
+    "score": "objectness times highest class probability",
+    "score_threshold": 0.1,
+    "score_comparison": ">",
+    "nms": "class-agnostic pixel-inclusive IoU before clipping; reverse NumPy argsort score order",
+    "nms_threshold": 0.45,
+    "coordinates": "undo letterbox, clip xyxy to original bounds, normalize by original width and height, discard degenerate boxes"
+  },
+  "labels": {
+    "path": "coco-labels.json",
+    "sha256": "aecb98dcb3c41657c7141d2c8d61a78a794c87c97aacfc410be2e68f89290498",
+    "wire_id": "zero-based array index",
+    "upstream_order": "https://github.com/Megvii-BaseDetection/YOLOX/blob/6ddff4824372906469a7fae2dc3206c7aa4bbaee/yolox/data/datasets/coco_classes.py"
+  }
+}

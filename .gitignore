@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+artifacts/
+runs/
+fleetmesh/inference_pb2.py
+fleetmesh/inference_pb2_grpc.py
