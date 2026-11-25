@@ -348,6 +348,9 @@ def main():
     pair.add_argument("--shared", type=Path, required=True)
     pair.add_argument("--baseline-helper", type=Path, required=True)
     pair.add_argument("--shared-helper", type=Path, required=True)
+    pair.add_argument("--shared-remote", type=Path, required=True)
+    pair.add_argument("--clock-uncertainty-ms", type=positive_int,
+                      help="maximum measured absolute Pi-to-Jetson wall-clock offset for coverage checks")
     pair.set_defaults(action=foreground_pair)
     args = parser.parse_args()
     if args.command == "remote" and args.workers > args.in_flight_cap:

@@ -58,7 +58,21 @@ def check_replay(rows, run):
                 or offer["in_flight_after_offer"] > run["in_flight_cap"]):
             raise ValueError(f"mismatched release/outcome or invalid timestamps/cap at index {index}")
         request_ids.add(request_id)
+        if run["kind"] == "remote":
+            check_remote_attempt(outcome, run)
     return offers, outcomes, ending
+
+
+def check_remote_attempt(outcome, run):
+    rpc_fields = ("attempt_number", "model_manifest_sha256", "rpc_ns", "request_proto_bytes", "response_proto_bytes")
+    if outcome["status"] in ("OVERFLOW", "EXECUTION_ERROR"):
+        if (any(field in outcome for field in rpc_fields)
+                or (outcome["status"] == "OVERFLOW" and "dispatch_ns" in outcome)):
+            raise ValueError("overflow or pre-RPC failure cannot claim an RPC attempt")
+        return
+    if (outcome.get("attempt_number") != 1 or outcome.get("model_manifest_sha256") != run["model_manifest_sha256"]
+            or not all(field in outcome for field in ("dispatch_ns", "rpc_ns", "request_proto_bytes"))):
+        raise ValueError("RPC terminal outcome must carry first-attempt identity and timing")
 
 
 def summarize_replay(run, offers, outcomes):
@@ -127,8 +141,8 @@ def covers_monotonic(ready, stopped, run, ending):
     return ready["ready_ns"] <= run["start_ns"] and ending["ended_ns"] <= stopped["stop_requested_ns"]
 
 
-def summarize_remote(run, outcomes, ending, helper, uncertainty_ms):
-    ready, stopped, all_attempts = validate_helper_lifecycle(helper)
+def summarize_remote(run, outcomes, ending, helper_lifecycle, uncertainty_ms):
+    ready, stopped, all_attempts = helper_lifecycle
     if (ready["manifest_sha256"] != run["model_manifest_sha256"] or ready["port"] != run["port"]
             or ready["weights_sha256"] != run["weights_sha256"] or ready["bind"] != run["target"]
             or ready["revision"] != run["revision"] or not run["boot_id"]):
@@ -203,7 +217,8 @@ def summarize(args, emit):
     if run["kind"] == "remote":
         if args.helper_trace is None:
             raise ValueError("remote summary requires the matching --helper-trace")
-        result |= summarize_remote(run, outcomes, ending, read(args.helper_trace), args.clock_uncertainty_ms)
+        lifecycle = validate_helper_lifecycle(read(args.helper_trace))
+        result |= summarize_remote(run, outcomes, ending, lifecycle, args.clock_uncertainty_ms)
     elif run["kind"] == "foreground":
         result |= foreground_results(run, outcomes)
     else:
@@ -261,8 +276,18 @@ def foreground_pair(args, emit):
 
     if during(attempts_base, baseline, base_outcomes):
         raise ValueError("helper-only trial had borrowed RPC activity during the foreground run")
+    remote_rows = read(args.shared_remote)
+    remote = one(remote_rows, "profile_run")
+    if remote["kind"] != "remote":
+        raise ValueError("shared borrowed trace must be a remote profile")
+    remote_offers, remote_outcomes, remote_end = check_replay(remote_rows, remote)
+    remote_measurement = summarize_remote(remote, remote_outcomes, remote_end,
+                                          (ready_share, stopped_share, attempts_share), args.clock_uncertainty_ms)
     share_stop = max(row["completed_ns"] for row in share_outcomes)
-    borrowed_ort = [row for row in during(attempts_share, shared, share_outcomes) if "onnx_done_ns" in row
+    shared_window = during(attempts_share, shared, share_outcomes)
+    if any(row.get("run_id") != remote["run_id"] for row in shared_window):
+        raise ValueError("shared foreground window contains borrowed activity from another run")
+    borrowed_ort = [row for row in shared_window if "onnx_done_ns" in row
                     and row["onnx_start_ns"] < share_stop and row["onnx_done_ns"] > shared["start_ns"]]
     if not borrowed_ort:
         raise ValueError("shared trial had no completed borrowed ONNX execution overlapping its foreground window")
@@ -273,6 +298,7 @@ def foreground_pair(args, emit):
     first = summarize_replay(baseline, base_offers, base_outcomes) | foreground_results(baseline, base_outcomes)
     second = summarize_replay(shared, share_offers, share_outcomes) | foreground_results(shared, share_outcomes)
     emit({"baseline": first | {"profile_end": base_end}, "shared": second | {"profile_end": share_end},
+          "shared_remote": summarize_replay(remote, remote_offers, remote_outcomes) | remote_measurement | {"profile_end": remote_end},
           "borrowed_onnx_executions_in_foreground_window": len(borrowed_ort),
           "borrowed_onnx_executions_simultaneous_with_foreground_onnx": simultaneous,
           "foreground_miss_change_percentage_points": second["foreground_miss_pct"] - first["foreground_miss_pct"]})

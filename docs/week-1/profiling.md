@@ -6,11 +6,7 @@ Run the [matched physical smoke](setup.md) successfully first and retain its evi
 
 Create one trial directory under `runs/` for the exact revision, commanded parameters and evidence. Record the board models, OS and packages, Python and accelerator wheel digests, actual providers, link addresses, link profile, power modes, cooling and ambient conditions. Save `git rev-parse HEAD`, `python -m pip freeze`, `ip -br address`, `ip -s link`, `ethtool "$TEST_IF"` and `tc -s qdisc show dev "$TEST_IF"`. Save `nvpmodel -q` on Jetson if available. The Jetson `tegrastats` stream and Pi temperature/frequency from `/sys/class/thermal/thermal_zone*/temp` and `/sys/devices/system/cpu/cpufreq/policy*/scaling_cur_freq` can capture resource behavior. Use an explicit sampling interval and save the commands and timestamps with the trial. Keep collection settings consistent across the matched trials. [NVIDIA TegraStats documentation](https://docs.nvidia.com/jetson/archives/r36.4.4/DeveloperGuide/AT/JetsonLinuxDevelopmentTools/TegrastatsUtility.html)
 
-Save the resolved trial values in `draft-deployment.txt`, including the link parameters, provider, resource collection, load and deadline values. Keep the file beside the raw traces and save its digest along with the input and schedule digests.
-
-```sh
-sha256sum "$TRIAL/draft-deployment.txt" "$DATASET" "$TRIAL/remote-schedule.json" > "$TRIAL/config-sha256.txt"
-```
+Save the resolved trial values in `draft-deployment.txt`, including the link parameters, provider, resource collection, load and deadline values. Keep the file beside the raw traces.
 
 Measure transport on the isolated interface with ICMP and the real unary workload. Use `ping -I "$PI_IF" -c "$PING_COUNT" "$JETSON_IP"` and keep the raw output. Optional `iperf3` throughput tests use a separately opened Pi-only port on the same test interface and run separately from inference unless the chosen experiment explicitly includes competing traffic. Use a fixed packet-loss/delay/rate configuration for each approved constrained-link trial. Record `tc` before and after, and use the same documented link setup for any repeated condition.
 
@@ -63,6 +59,7 @@ Use a verified COCO dataset manifest. Generate and retain the exact schedule for
 python -m fleetmesh.profiling schedule --dataset "$DATASET" --regime "$REGIME" \
   --seed "$SEED" --period-ms "$PERIOD_MS" --jitter-ms "$JITTER_MS" --count "$COUNT" \
   --output "$TRIAL/remote-schedule.json" > "$TRIAL/remote-schedule-info.json"
+sha256sum "$TRIAL/draft-deployment.txt" "$DATASET" "$TRIAL/remote-schedule.json" > "$TRIAL/config-sha256.txt"
 ```
 
 On the Jetson, use the isolated helper setup and warm the actual helper session before it reports ready. Use the same settings and known input for warmup across trials. Keep this helper active until the requester and foreground processes have finished. Then stop from its foreground console with Ctrl-C or send `SIGTERM` to the background process. For scripted local shutdown, pass `--stop-file` with an initially absent path and create that marker after the replay ends. The service stops accepting new calls and drains physical workers, then records `helper_stopped`. Keep that final event and the attempts that preceded it. Endpoint request and response sizes in traces refer to Protobuf message sizes.
@@ -110,9 +107,10 @@ python -m fleetmesh.profiling foreground --site jetson --revision "$REV" --datas
 
 python -m fleetmesh.profiling pair --baseline "$PAIR/helper-only-foreground.jsonl" \
   --shared "$PAIR/shared-foreground.jsonl" --baseline-helper "$PAIR/helper-only-helper.jsonl" \
-  --shared-helper "$PAIR/shared-helper.jsonl" > "$PAIR/foreground-pair.json"
+  --shared-helper "$PAIR/shared-helper.jsonl" --shared-remote "$PAIR/shared-remote.jsonl" \
+  --clock-uncertainty-ms "$CLOCK_UNCERTAINTY_MS" > "$PAIR/foreground-pair.json"
 ```
 
-For shared runs, pass the same future `--start-at-unix-ns` to the Pi remote command instead of `--start-delay-ms`, and verify the boards' wall-clock alignment before using that shared coordinate. Each board converts the requested start into its own monotonic release schedule. Stop the helper and collect its drained trace in each arm after the foreground and optional borrowed replay have ended. The pair summary checks the helper's revision, model and host boot clock, confirms readiness through each replay and that the baseline recorded no borrowed activity in its measurement window. The shared arm needs a completed borrowed ONNX execution interval overlapping the foreground window on the Jetson clock. The summary also reports how many borrowed ONNX intervals overlapped actual foreground ONNX intervals. Each foreground completion at or after its release-relative deadline counts as a miss. Overflow and execution failure also count as misses. The pair summary recomputes both miss rates with all offered foreground jobs in the denominator and reports the shared-minus-helper-only change in percentage points.
+For shared runs, pass the same future `--start-at-unix-ns` to the Pi remote command instead of `--start-delay-ms`, and verify the boards' wall-clock alignment before using that shared coordinate. Each board converts the requested start into its own monotonic release schedule. Stop the helper and collect its drained trace in each arm after the foreground and optional borrowed replay have ended. The pair summary checks the helper's revision, model and host boot clock, confirms readiness through each replay and verifies that the baseline recorded zero borrowed activity in its measurement window. The shared arm needs a completed borrowed ONNX execution from the specified Pi remote run overlapping the foreground window on the Jetson clock. Borrowed activity from another run invalidates that pair. The summary also reports how many borrowed ONNX intervals overlapped actual foreground ONNX intervals. Each foreground completion at or after its release-relative deadline counts as a miss. Overflow and execution failure also count as misses. The pair summary recomputes both miss rates with all offered foreground jobs in the denominator and reports the shared-minus-helper-only change in percentage points.
 
 Use the resulting measurements to propose numeric settings with run IDs, sample counts, loads and provider/device observations. Attach raw data and keep any approval separate from draft proposals. The setup and profile commands record measurements and leave policy settings to the later milestones.
