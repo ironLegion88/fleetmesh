@@ -42,8 +42,6 @@ Use one direct cable or dedicated switch and a dedicated static IPv4 subnet, wit
 # Pi console
 sudo ip link set dev "$PI_IF" up
 sudo ip address add "$PI_IP/$PREFIX" dev "$PI_IF"
-ip route get "$JETSON_IP"
-ping -I "$PI_IF" -c 3 "$JETSON_IP"
 
 # Jetson console, before starting the helper
 sudo ip link set dev "$JETSON_IF" up
@@ -51,9 +49,13 @@ sudo ip address add "$JETSON_IP/$PREFIX" dev "$JETSON_IF"
 sudo iptables -I INPUT 1 -p tcp -d "$JETSON_IP" --dport "$PORT" -j DROP
 sudo iptables -I INPUT 1 -i "$JETSON_IF" -p tcp -s "$PI_IP" -d "$JETSON_IP" --dport "$PORT" -j ACCEPT
 sudo iptables -S INPUT
+
+# Back on Pi, after the Jetson address is assigned
+ip route get "$JETSON_IP"
+ping -I "$PI_IF" -c 3 "$JETSON_IP"
 ```
 
-Run the firewall commands once per deployment, or express the same two ordered rules in the installed firewall. A packet reaching the helper address and port must come from the Pi address over the dedicated interface. The gRPC server binds to the exact Jetson IPv4 address and independently checks the client IPv4 address. Confirm the actual listening socket with `ss -lntp`. The service uses plaintext gRPC on this isolated link.
+Run the firewall commands once per deployment, or express the same two ordered rules in the installed firewall. A packet reaching the helper address and port must come from the Pi address over the dedicated interface. The gRPC server binds to the exact Jetson IPv4 address and independently checks the client IPv4 address. This service-layer authorization check returns a bare gRPC `PERMISSION_DENIED` if a different peer reaches the handler. Application request and inference failures use the structured status details in the wire contract. Confirm the actual listening socket with `ss -lntp`. The service uses plaintext gRPC on this isolated link.
 
 ## Verify artifacts
 
