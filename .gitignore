@@ -3,5 +3,8 @@ __pycache__/
 .venv/
 artifacts/
 runs/
-fleetmesh/inference_pb2.py
-fleetmesh/inference_pb2_grpc.py
+/src/inference_pb2.py
+/src/inference_pb2_grpc.py
+/build/
+/dist/
+/*.egg-info/

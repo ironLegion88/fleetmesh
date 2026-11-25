@@ -1,4 +1,4 @@
-# Week 1 setup and matched inference
+# Testbed setup and matched inference
 
 Use the same Tiny model manifest and original JPEGs for Pi-local inference and the Jetson unary gRPC path. This smoke run checks the two paths before profiling. Both physical boards and the final board-specific settings are pending.
 
@@ -21,8 +21,8 @@ python -m pip install --only-binary=:all: -r requirements-cpu.txt
 # python -m pip install --only-binary=:all: -r requirements.txt
 # sha256sum "$JETSON_ORT_WHEEL"
 # python -m pip install "$JETSON_ORT_WHEEL"
+python -m pip install --no-deps --editable .
 python -m pip check
-python -m grpc_tools.protoc -I . --python_out=. --grpc_python_out=. fleetmesh/inference.proto
 mkdir -p runs
 python -m pip freeze > runs/python-environment.txt
 # Jetson, where available
@@ -33,6 +33,8 @@ python -m pip freeze > runs/python-environment.txt
 ```
 
 Choose a Jetson accelerator wheel based on the actual software and Python ABI. Record its origin, SHA-256, build options if locally built, and loaded native libraries. Install one ONNX Runtime distribution per virtual environment because the CPU and accelerator wheels share the `onnxruntime` import. Start with Pi CPU to establish the CPU path. A Jetson CPU smoke can establish interoperability while the accelerator environment is being prepared. [ONNX Runtime Jetson build guide](https://onnxruntime.ai/docs/build/eps.html) · [CUDA compatibility requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html)
+
+Run the package commands from the repository root. The editable install maps `src/` to `fleetmesh` and generates the Python bindings from `src/inference.proto` using the pinned build tools. Reinstall after changing the proto. For a wheel deployment, build with `python -m pip wheel --no-deps --wheel-dir dist .` and install the wheel from `dist/` in place of the editable install. The wheel includes the generated bindings and pinned manifests. Both installations provide `python -m fleetmesh` and `python -m fleetmesh.profiling`.
 
 ## Isolate wired Ethernet
 
@@ -115,4 +117,4 @@ python -m fleetmesh provider-probe --site "$BOARD_ROLE" --revision "$REV" --mode
   > "runs/ort-$BOARD_ROLE-$MODEL.jsonl"
 ```
 
-Keep board and link configuration, artifact retrieval output, provider profiles, smoke evidence, and the commit ID together under the run ID. Numeric smoke settings are separate from policy and experiment settings, which require profiling evidence and owner approval before freeze.
+Keep board and link configuration, artifact retrieval output, provider profiles, smoke evidence, and the commit ID together under the run ID. Use the [performance profiling guide](performance-profiling.md) after the physical smoke passes. Numeric smoke settings are separate from policy and experiment settings, which require profiling evidence and owner approval before freeze.

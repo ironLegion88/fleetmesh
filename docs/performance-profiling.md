@@ -1,6 +1,6 @@
-# Week 1 profiling
+# Performance profiling
 
-Run the [matched physical smoke](setup.md) successfully first and retain its evidence. Choose trial values based on the boards in use and record them as draft until approved. Keep workstation loopback runs labeled `workstation`. The commands below assume the same checkout and environment used for the smoke.
+Run the [matched physical smoke](testbed-setup.md) successfully first and retain its evidence. Choose trial values based on the boards in use and record them as draft until approved. Keep workstation loopback runs labeled `workstation`. The commands below assume the same checkout and environment used for the smoke.
 
 ## Record the deployment
 
@@ -39,7 +39,7 @@ Copy the same manifest to both boards. When using a separate artifact directory,
 
 ## Measure warm model service
 
-Run the model command separately for Tiny and Nano on the Pi and Tiny on the Jetson. Use the same argument construction for the [separate provider probe](setup.md#prove-which-providers-actually-executed), including the provider order and ORT thread settings. The model command uses one persistent session, warms it before emitting samples, and preloads the original JPEGs. Decode, preprocessing, ORT and postprocessing are still measured on each sample. Each process measures with its local monotonic clock.
+Run the model command separately for Tiny and Nano on the Pi and Tiny on the Jetson. Use the same argument construction for the [separate provider probe](testbed-setup.md#prove-which-providers-actually-executed), including the provider order and ORT thread settings. The model command uses one persistent session, warms it before emitting samples, and preloads the original JPEGs. Decode, preprocessing, ORT and postprocessing are still measured on each sample. Each process measures with its local monotonic clock.
 
 ```sh
 REV=$(git rev-parse HEAD)

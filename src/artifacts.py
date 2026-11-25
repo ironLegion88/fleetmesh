@@ -1,6 +1,7 @@
 """Verify and retrieve content-addressed inference inputs."""
 
 import hashlib
+from importlib.resources import files
 import json
 from pathlib import Path
 import shutil
@@ -8,7 +9,7 @@ import tempfile
 import urllib.request
 import zipfile
 
-MANIFESTS = Path(__file__).resolve().parent.parent / "manifests"
+MANIFESTS = files("fleetmesh.manifests")
 
 
 def file_digest(path):

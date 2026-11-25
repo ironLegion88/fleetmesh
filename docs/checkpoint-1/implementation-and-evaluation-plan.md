@@ -15,6 +15,8 @@ For each milestone retain commands, configurations, revision, results, test outc
 
 ## Workload and setup
 
+Use the [testbed setup guide](../testbed-setup.md) for installation, Ethernet and matched inference. Use the [performance profiling guide](../performance-profiling.md) for warm model measurements, remote load and paired Jetson foreground trials.
+
 1. Bootstrap both boards from documented OS, package, Python, ONNX Runtime, driver and model manifests. Capture active provider evidence with a real warmed run, including observed fallback to other providers where applicable. Record runtime options, versions, power mode and relevant resource configuration.
 2. Pin the upstream YOLOX release or revision, download source and exact ONNX file checksum for Tiny and Nano, and verify matching Tiny manifests on both boards. Record preprocessing, label mapping, confidence and postprocessing settings. Use the prepared artifacts for every frozen comparison. [Upstream YOLOX repository](https://github.com/Megvii-BaseDetection/YOLOX).
 3. Download the 2017 validation images and 2017 train/validation annotations from the COCO project. Extract the validation JPEGs and instance annotations locally. Reconstruct the deterministic calibration and held-out subsets from the published manifests and verify SHA-256 checksums for the annotation artifact and every used JPEG. The manifest records the seed, selection method, ordered image IDs and relative source paths, file digests, split and annotation revision. The run manifest records release ordering and offsets, including repeated observations. Keep dataset files separate. [COCO downloads](https://cocodataset.org/#download).

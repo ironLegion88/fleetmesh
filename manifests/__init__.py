@@ -1,0 +1,1 @@
+"""Pinned FleetMesh artifact manifests."""
