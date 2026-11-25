@@ -119,7 +119,10 @@ class InferenceService(binding.InferenceServiceServicer):
                 abort(grpc.StatusCode.DEADLINE_EXCEEDED, wire.REQUEST_EXPIRED)
             record["dispatch_ns"] = monotonic_ns()
             try:
-                detections, timings = self.detector.infer(request.jpeg, self.max_pixels)
+                try:
+                    detections, timings = self.detector.infer(request.jpeg, self.max_pixels)
+                finally:
+                    record["physical_done_ns"] = monotonic_ns()
                 record.update(timings)
                 response = wire.InferResponse(identity=identity, disposition=wire.EXECUTED, origin_attempt_number=1)
                 response.detections.extend(wire.Detection(**asdict(detection)) for detection in detections)

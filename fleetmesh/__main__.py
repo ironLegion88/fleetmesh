@@ -115,10 +115,22 @@ def helper(args, emit):
     from .rpc import serve
 
     detector = Detector("tiny", args.root, model_options(args))
+    warmup_record = {}
+    if (args.warmup is None) != (args.warmup_dataset is None):
+        raise ValueError("supply both --warmup and --warmup-dataset for helper warmup")
+    if args.warmup is not None:
+        dataset_digest, items = observations(args.warmup_dataset, args.root)
+        entry, path = items[0]
+        jpeg = load_jpeg(entry, path, args.max_jpeg_bytes)
+        for _ in range(args.warmup):
+            detector.infer(jpeg, args.max_pixels)
+        warmup_record = {"warmup_dataset_sha256": dataset_digest.hex(), "warmup_jpeg_sha256": entry["sha256"]}
     server = serve(detector, args.bind, args.port, args.pi_ip, args.max_jpeg_bytes,
                    args.max_pixels, args.workers, emit)
-    emit(platform_record(args) | detector.environment() | {"event": "helper_ready", "bind": args.bind,
-                                                          "port": args.port, "pi_ip": args.pi_ip})
+    emit(platform_record(args) | detector.environment() | warmup_record | {"event": "helper_ready",
+         "ready_ns": monotonic_ns(), "bind": args.bind, "port": args.port, "pi_ip": args.pi_ip,
+         "workers": args.workers, "warmup_count": args.warmup or 0,
+         "max_jpeg_bytes": args.max_jpeg_bytes, "max_pixels": args.max_pixels})
     try:
         server.wait_for_termination()
     except KeyboardInterrupt:
@@ -246,6 +258,8 @@ def main():
     service.add_argument("--pi-ip", required=True)
     service.add_argument("--port", type=positive_int, required=True)
     service.add_argument("--workers", type=positive_int, required=True)
+    service.add_argument("--warmup", type=positive_int)
+    service.add_argument("--warmup-dataset", type=Path)
     service.set_defaults(action=helper)
     requester = commands.add_parser("remote")
     add_run_args(requester)
