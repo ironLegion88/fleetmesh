@@ -1,6 +1,6 @@
 # Testbed setup and matched inference
 
-Use the same Tiny model manifest and original JPEGs for Pi-local inference and the Jetson unary gRPC path. This smoke run checks the two paths before profiling. Both boards have booted and have staged CPU environments and smoke inputs. The [commissioning record](checkpoint-1/implementation-and-evaluation-plan.md#testbed-commissioning-record) tracks the outstanding network, clock and smoke decisions.
+Use the same Tiny model manifest and original JPEGs for Pi-local inference and the Jetson unary gRPC path. The physical CPU smoke passed on the isolated Tenda switch before profiling. The [commissioning record](checkpoint-1/implementation-and-evaluation-plan.md#testbed-commissioning-record) records the run and remaining testbed checks.
 
 ## Prepare the boards
 
@@ -79,7 +79,7 @@ ssh fleetmesh-jetson hostnamectl --static status
 
 ## Commission isolated wired Ethernet
 
-Use the management path for SSH, installation and diagnostics. Run the first matched static IPv4 smoke on the isolated Tenda switched segment. Use direct isolated Ethernet for primary profiling after independent management reachability is verified. Keep the DHCP profiles for rollback across both cutovers. The Pi test adapter is `eth0` and the Jetson test adapter is `enP8p1s0`. NetworkManager was active on both adapters at bootstrap. The Jetson's separate static profiles are staged and inactive, with empty gateway and DNS settings. On the Pi, `fleetmesh-tenda` and `fleetmesh-direct` are staged and inactive with autoconnect disabled. The DHCP profile `Wired connection 1` remains active on `eth0`. Static cutover and post-reboot verification are pending. Keep the exact DHCP leases, static addresses, subnet and port in the local deployment evidence. This guide uses role-based placeholders for the addresses.
+Use the management path for SSH, installation and diagnostics. Run the first matched static IPv4 smoke on the isolated Tenda switch. Use direct isolated Ethernet for primary profiling after verifying that independent management stays reachable through the cutover. The Pi test adapter is `eth0` and the Jetson test adapter is `enP8p1s0`. In run `week1-tenda-c0c22b3-20261126T181830Z`, both adapters used the `fleetmesh-tenda` profile with no gateway or DNS and selected their Ethernet addresses for peer traffic. Both links negotiated 100 Mb/s full duplex with MTU 1500. Both boards remained reachable through a separate management link. The Tenda profiles are active with autoconnect disabled, and `Wired connection 1` remains available on each board for DHCP rollback. The direct profiles remain staged. Tenda persistence and post-reboot readbacks are pending. Keep the exact DHCP leases, static addresses, subnet and port in the local deployment evidence.
 
 1. Capture current connections, address and route information on both boards. Reserve a conflict-free test subnet and static pair after reviewing the Tenda DHCP lease pool. Confirm the selected physical link and the available rollback path before each cutover.
 2. Verify the staged measurement profile before activation. On a fresh setup, create a separate profile with autoconnect disabled. Use a manual address and prefix, with no gateway, DNS servers or default route on the measurement interface. Keep automatic DNS/route handling confined to the management profile. Use NetworkManager only on interfaces that it manages. For a different renderer, apply the same settings through its persistent configuration and inspect the resulting profile before activating it.
@@ -187,6 +187,8 @@ python -m fleetmesh compare --dataset "$SMOKE" --local-trace runs/pi-local.jsonl
 ```
 
 Success requires both original JPEG digests and the model manifest digest to match, both routes to validate, and one-to-one detection agreement within the recorded smoke tolerances. The empty reply must be a valid gRPC `OK` result with an empty detection list. Join each remote result with the helper event by run ID, request ID and attempt number. Helper timestamps use its monotonic clock. Use elapsed intervals for the separate hosts. The Week 1 endpoint runs first attempts only. The policy runtime, deduplication, scheduling and application cutoff semantics are subsequent work.
+
+On runtime revision `c0c22b324581349939a582fdcd4633b3a19901fe`, the Tenda CPU smoke returned 16 detections for COCO `139` and a valid empty result for `308391` on both paths. Scores and normalized coordinates matched exactly. The Jetson listened only on its assigned Ethernet address for the helper port. A controlled connection from the laptop increased the scoped drop counter, and both Pi requests executed on the helper through the Pi-only allow rule. The helper drained, its socket closed, and the temporary rules were removed. Clock qualification, profiling and accelerator verification remain pending.
 
 ## Prove which providers actually executed
 
