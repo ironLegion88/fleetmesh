@@ -28,6 +28,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `profiling.py` | Week 1 profiling CLI (`python -m fleetmesh.profiling`). Subcommands: `select`, `schedule`, `model`, `foreground`, `remote`, `summarize`, `pair`. |
 | `profile_summary.py` | Trace parsing, percentiles, replay and helper-lifecycle checks, remote summaries, paired foreground comparison. |
 | `clock_domain.py` | Host and boot identity recorded with monotonic timestamps. |
+| `clock_qualification.py` | Stdlib-only chrony diagnostics. `collect` samples tracking, sources and sourcestats with wall and monotonic anchors. `bound` computes `CLOCK_UNCERTAINTY_MS` and continuity checks. |
 
 ## Documents
 
