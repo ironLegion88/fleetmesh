@@ -1,0 +1,300 @@
+{
+ "license_note": "Extracted from the owner's Canva reference deck for internal presentation use; SVGs are original.",
+ "extracted_from_reference": [
+  {
+   "name": "cat-1",
+   "file": "stickers/cat-1.webp",
+   "source": "Red Bold Scrapbook Team Project Presentation.pdf page 1, embedded image xref 247 (+soft mask), extracted by tools/build_assets.py",
+   "size": [
+    647,
+    720
+   ],
+   "note": "peeking tabby, ears up, cream border, hard black shadow",
+   "class": "stk-cat-1"
+  },
+  {
+   "name": "cat-2",
+   "file": "stickers/cat-2.webp",
+   "source": "Red Bold Scrapbook Team Project Presentation.pdf page 3, embedded image xref 57 (+soft mask), extracted by tools/build_assets.py",
+   "size": [
+    720,
+    627
+   ],
+   "note": "tabby face, narrow eyes",
+   "class": "stk-cat-2"
+  },
+  {
+   "name": "cat-3",
+   "file": "stickers/cat-3.webp",
+   "source": "Red Bold Scrapbook Team Project Presentation.pdf page 4, embedded image xref 64 (+soft mask), extracted by tools/build_assets.py",
+   "size": [
+    712,
+    720
+   ],
+   "note": "cat with cat-eye sunglasses",
+   "class": "stk-cat-3"
+  },
+  {
+   "name": "cat-4",
+   "file": "stickers/cat-4.webp",
+   "source": "Red Bold Scrapbook Team Project Presentation.pdf page 5, embedded image xref 71 (+soft mask), extracted by tools/build_assets.py",
+   "size": [
+    720,
+    338
+   ],
+   "note": "cat face strip (paper-strip crop)",
+   "class": "stk-cat-4"
+  },
+  {
+   "name": "cat-5",
+   "file": "stickers/cat-5.webp",
+   "source": "Red Bold Scrapbook Team Project Presentation.pdf page 6, embedded image xref 78 (+soft mask), extracted by tools/build_assets.py",
+   "size": [
+    720,
+    337
+   ],
+   "note": "cat face in torn trapezoid",
+   "class": "stk-cat-5"
+  },
+  {
+   "name": "cat-6",
+   "file": "stickers/cat-6.webp",
+   "source": "Red Bold Scrapbook Team Project Presentation.pdf page 7, embedded image xref 88 (+soft mask), extracted by tools/build_assets.py",
+   "size": [
+    465,
+    720
+   ],
+   "note": "sitting cat, whiskers",
+   "class": "stk-cat-6"
+  },
+  {
+   "name": "cat-7",
+   "file": "stickers/cat-7.webp",
+   "source": "Red Bold Scrapbook Team Project Presentation.pdf page 8, embedded image xref 97 (+soft mask), extracted by tools/build_assets.py",
+   "size": [
+    658,
+    720
+   ],
+   "note": "cat with round glasses (large)",
+   "class": "stk-cat-7"
+  },
+  {
+   "name": "cat-8",
+   "file": "stickers/cat-8.webp",
+   "source": "Red Bold Scrapbook Team Project Presentation.pdf page 10, embedded image xref 124 (+soft mask), extracted by tools/build_assets.py",
+   "size": [
+    720,
+    642
+   ],
+   "note": "cat with glasses, whiskers, side-on",
+   "class": "stk-cat-8"
+  },
+  {
+   "name": "sticker-camera",
+   "file": "stickers/sticker-camera.webp",
+   "source": "Red Bold Scrapbook Team Project Presentation.pdf page 9, embedded image xref 111 (+soft mask), extracted by tools/build_assets.py",
+   "size": [
+    720,
+    457
+   ],
+   "note": "vintage camera cutout, torn white border",
+   "class": "stk-camera"
+  },
+  {
+   "name": "sticker-scribbles",
+   "file": "stickers/sticker-scribbles.webp",
+   "source": "Red Bold Scrapbook Team Project Presentation.pdf page 7, embedded image xref 92 (+soft mask), extracted by tools/build_assets.py",
+   "size": [
+    674,
+    720
+   ],
+   "note": "three torn black scribble patches",
+   "class": "stk-scribbles"
+  }
+ ],
+ "drawn_svg": [
+  {
+   "name": "arrow-curl",
+   "file": "stickers/svg/arrow-curl.svg",
+   "class": "stk-arrow-curl",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "arrow-loop",
+   "file": "stickers/svg/arrow-loop.svg",
+   "class": "stk-arrow-loop",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "arrow-straight",
+   "file": "stickers/svg/arrow-straight.svg",
+   "class": "stk-arrow-straight",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "bubble-round",
+   "file": "stickers/svg/bubble-round.svg",
+   "class": "stk-bubble-round",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "bubble",
+   "file": "stickers/svg/bubble.svg",
+   "class": "stk-bubble",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "cat-chip",
+   "file": "stickers/svg/cat-chip.svg",
+   "class": "stk-cat-chip",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py) - halftone cat variant, no reference image"
+  },
+  {
+   "name": "cat-headset",
+   "file": "stickers/svg/cat-headset.svg",
+   "class": "stk-cat-headset",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py) - halftone cat variant, no reference image"
+  },
+  {
+   "name": "cat-laptop",
+   "file": "stickers/svg/cat-laptop.svg",
+   "class": "stk-cat-laptop",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py) - halftone cat variant, no reference image"
+  },
+  {
+   "name": "cat-stopwatch",
+   "file": "stickers/svg/cat-stopwatch.svg",
+   "class": "stk-cat-stopwatch",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py) - halftone cat variant, no reference image"
+  },
+  {
+   "name": "chip",
+   "file": "stickers/svg/chip.svg",
+   "class": "stk-chip",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "circle-scribble",
+   "file": "stickers/svg/circle-scribble.svg",
+   "class": "stk-circle-scribble",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "circuit",
+   "file": "stickers/svg/circuit.svg",
+   "class": "stk-circuit",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "exclaim",
+   "file": "stickers/svg/exclaim.svg",
+   "class": "stk-exclaim",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "heart",
+   "file": "stickers/svg/heart.svg",
+   "class": "stk-heart",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "lightning",
+   "file": "stickers/svg/lightning.svg",
+   "class": "stk-lightning",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "paperclip",
+   "file": "stickers/svg/paperclip.svg",
+   "class": "stk-paperclip",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "plane",
+   "file": "stickers/svg/plane.svg",
+   "class": "stk-plane",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "question",
+   "file": "stickers/svg/question.svg",
+   "class": "stk-question",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "scribble",
+   "file": "stickers/svg/scribble.svg",
+   "class": "stk-scribble",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "server",
+   "file": "stickers/svg/server.svg",
+   "class": "stk-server",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "sparkle",
+   "file": "stickers/svg/sparkle.svg",
+   "class": "stk-sparkle",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "squiggle",
+   "file": "stickers/svg/squiggle.svg",
+   "class": "stk-squiggle",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "star-solid",
+   "file": "stickers/svg/star-solid.svg",
+   "class": "stk-star-solid",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "star",
+   "file": "stickers/svg/star.svg",
+   "class": "stk-star",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "truck",
+   "file": "stickers/svg/truck.svg",
+   "class": "stk-truck",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "underline",
+   "file": "stickers/svg/underline.svg",
+   "class": "stk-underline",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  },
+  {
+   "name": "wifi",
+   "file": "stickers/svg/wifi.svg",
+   "class": "stk-wifi",
+   "source": "original SVG drawn for FleetMesh (tools/build_svgs.py)"
+  }
+ ],
+ "paper": [
+  {
+   "file": "paper/paper-kraft.jpg",
+   "source": "seamless 1024px tile derived from the reference crumple map (PDF page 1 xref 241), shading boosted ~1.6x, tinted #F2DAAE"
+  },
+  {
+   "file": "paper/paper-dark.jpg"
+  },
+  {
+   "file": "paper/paper-light.jpg"
+  },
+  {
+   "file": "paper/torn-edge.webp",
+   "source": "procedural"
+  },
+  {
+   "file": "paper/tape.webp",
+   "source": "procedural"
+  }
+ ],
+ "notes": "PDF cats arrive already die-cut (cream border + hard black shadow baked into alpha). MP4 frames were not needed: every cat/sticker raster in the video is embedded in the PDF at higher resolution. The reference '!!' and '?' stickers are vector in the PDF; they are redrawn as exclaim.svg and question.svg."
+}

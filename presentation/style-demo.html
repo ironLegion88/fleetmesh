@@ -9,9 +9,9 @@
  .sw{height:84px;border:2px solid rgba(0,0,0,.25);display:flex;align-items:flex-end;padding:6px;font-size:14px}
  .stage{position:relative;height:420px;overflow:hidden;border:3px solid var(--maroon);margin-top:12px}
  .stage .abs{position:absolute}
- button.b{font-family:var(--font-label);text-transform:uppercase;background:var(--maroon);color:var(--paper-hi);border:0;padding:10px 18px;font-size:18px;cursor:pointer;margin-right:8px}
  .map{position:relative;height:300px;border:3px solid var(--maroon);background:var(--paper-hi);overflow:hidden}
  .map svg{position:absolute;inset:0;width:100%;height:100%}
+ .gal{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-end}
  .dot{position:absolute;width:16px;height:16px;border-radius:50%;background:var(--maroon);border:3px solid var(--sticker);box-shadow:2px 2px 0 var(--ink);transform:translate(-50%,-50%)}
 </style></head>
 <body class="paper">
@@ -30,9 +30,9 @@
   <div class="sw" style="background:var(--sticker)">--sticker #FBE4C8</div>
   <div class="sw" style="background:var(--polaroid)">--polaroid #FFF</div>
   <div class="sw" style="background:var(--tape-gray)">--tape-gray #DAD4C8</div>
-  <div class="sw" style="background:var(--brown-shadow)">--brown-shadow #C49C7C</div>
+  <div class="sw" style="background:var(--brown-shadow);color:var(--ink)">--brown-shadow #C49C7C</div>
   <div class="sw" style="background:var(--brick);color:#fff">derived --brick</div>
-  <div class="sw" style="background:var(--ochre)">derived --ochre</div>
+  <div class="sw" style="background:var(--ochre);color:var(--paper-hi)">derived --ochre</div>
   <div class="sw" style="background:var(--olive);color:#fff">derived --olive</div>
  </div>
 
@@ -61,26 +61,26 @@
  <div class="grid g4">
   <div class="tile"><span class="tape" style="left:20px;top:-14px"></span><div class="t-label">Fleet online</div><div class="t-val" data-count="128">128</div><div class="body">+4 since noon</div></div>
   <div class="tile"><div class="t-label">p95 latency</div><div class="t-val">41<small style="font-size:.4em"> ms</small></div></div>
-  <div class="tile" style="background:var(--maroon);color:var(--paper-hi)"><div class="t-label">Alerts</div><div class="t-val">3</div></div>
+  <div class="tile dark"><div class="t-label">Alerts</div><div class="t-val">3</div></div>
   <div class="tile"><div class="t-label">Accuracy</div><div class="t-val">94%</div></div>
  </div>
  <div class="grid g3" style="margin-top:24px">
   <div class="card">
    <div class="label" style="font-size:20px">Throughput by region</div>
    <svg viewBox="0 0 300 170" width="100%" style="display:block;margin-top:8px">
-    <g stroke="var(--maroon)" stroke-width="2" stroke-dasharray="4 5" opacity=".4"><path d="M20 140H290M20 100H290M20 60H290M20 20H290"/></g>
-    <g stroke="var(--maroon)" stroke-width="3" id="bars">
+    <g class="chart-grid"><path d="M20 140H290M20 100H290M20 60H290M20 20H290"/></g>
+    <g class="chart-bar" id="bars">
      <rect x="36" y="60" width="32" height="80" fill="var(--maroon)"/><rect x="76" y="90" width="32" height="50" fill="var(--brick)"/>
      <rect x="136" y="30" width="32" height="110" fill="var(--maroon)"/><rect x="176" y="70" width="32" height="70" fill="var(--ochre)"/>
      <rect x="236" y="80" width="32" height="60" fill="var(--maroon)"/>
     </g>
-    <path d="M20 120 L80 80 L140 95 L200 40 L270 55" fill="none" stroke="var(--ink)" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="400" stroke-dashoffset="400"><animate attributeName="stroke-dashoffset" to="0" dur="1.2s" fill="freeze"/></path>
+    <path d="M20 120 L80 80 L140 95 L200 40 L270 55" class="chart-line" stroke-dasharray="400" stroke-dashoffset="400"><animate attributeName="stroke-dashoffset" to="0" dur="1.2s" fill="freeze"/></path>
    </svg>
-   <div class="legend"><span><i style="background:var(--maroon)"></i>North</span><span><i style="background:var(--brick)"></i>South</span><span><i style="background:var(--ochre)"></i>East</span><span><i style="background:var(--ink)"></i>Trend</span></div>
+   <div class="legend"><span><i style="background:var(--maroon)"></i>North</span><span><i style="background:var(--brick)"></i>South</span><span><i style="background:var(--ochre)"></i>East</span><span><i style="background:var(--ink)"></i>Trend line</span></div>
   </div>
   <div class="card" style="grid-column:span 2;padding:0">
    <div class="map">
-    <svg viewBox="0 0 600 300" preserveAspectRatio="none"><g fill="none" stroke="var(--maroon)" stroke-opacity=".35" stroke-width="2"><path d="M0 80C120 40 200 140 320 100S520 30 600 90"/><path d="M0 220C100 180 240 260 360 210S520 190 600 240"/><path d="M150 0C170 100 120 180 180 300"/><path d="M430 0C400 90 470 160 440 300"/></g>
+    <svg viewBox="0 0 600 300" preserveAspectRatio="none"><g fill="none" stroke="var(--maroon)" stroke-opacity=".75" stroke-width="2.5"><path d="M0 80C120 40 200 140 320 100S520 30 600 90"/><path d="M0 220C100 180 240 260 360 210S520 190 600 240"/><path d="M150 0C170 100 120 180 180 300"/><path d="M430 0C400 90 470 160 440 300"/></g>
      <g stroke="var(--maroon)" stroke-width="2.5" stroke-dasharray="6 6" fill="none"><path d="M90 110L260 90L420 170L520 80"/></g></svg>
     <span class="dot" style="left:15%;top:37%"></span><span class="dot a-pop" style="left:43%;top:30%;background:var(--brick)"></span><span class="dot" style="left:70%;top:57%"></span><span class="dot" style="left:87%;top:27%;background:var(--ochre)"></span>
     <div class="band" style="position:absolute;left:14px;top:12px;font-size:16px">Live map</div>
@@ -89,16 +89,14 @@
  </div>
 
  <h2 class="display" data-jitter>Motion</h2>
- <button class="b" onclick="playIntro()">Replay intro entrance</button>
- <button class="b" onclick="playSlide()">Slide transition</button>
- <button class="b" onclick="document.querySelectorAll('#stage2 .a-pop').forEach(retrig)">Sticker pop</button>
- <span class="body">(hover the sticker to wiggle)</span>
+ <div><button class="btn" id="bIntro" onclick="playIntro()">Replay intro entrance</button><button class="btn" id="bSlide" onclick="playSlide()">Slide transition</button><button class="btn" id="bPop" onclick="playPop()">Sticker pop</button></div>
+ <p class="body legible" id="status" style="margin:4px 0 0">Press a button. Hover a sticker to wiggle. Status: <b id="stText">idle</b> (animations started: <b id="stN">0</b>)</p>
  <div class="stage paper" id="stage">
   <div id="slideA" class="abs" style="inset:0">
    <div class="abs display a-left" data-jitter style="left:50px;top:40px;font-size:96px;animation-delay:0ms">Team<br>Project</div>
    <div class="abs body a-left" style="left:50px;top:240px;width:420px;animation-delay:200ms;animation-duration:600ms">Body copy glides in about 200 ms after the title.</div>
    <div class="abs band a-left" style="left:50px;top:300px;animation-delay:300ms">Group 3</div>
-   <div class="abs a-right halftone cutout" style="right:-30px;top:60px;width:330px;height:330px;border-radius:44% 44% 40% 40%;--rot:0deg;animation-delay:420ms"></div>
+   <i class="abs stk stk-cat-1 a-right" style="right:20px;top:30px;--s:300px;--rot:0deg;animation-delay:420ms"></i>
    <div class="abs sticker-gray a-pop a-wiggle" style="right:300px;top:250px;animation-delay:800ms"><span class="display" style="font-size:60px;filter:none">!!</span></div>
   </div>
   <div id="slideB" class="abs" style="inset:0;transform:translateX(115%)">
@@ -110,16 +108,52 @@
    </div>
   </div>
  </div>
- <div id="stage2" style="display:none"><span class="a-pop"></span></div>
- <p class="body">Timings (inferred): intro entrance 700 ms ease-out with 100-200 ms stagger, slide transition ~850 ms ease-in-out, pop 520 ms overshoot, slide hold 3-6 s. See STYLE.md.</p>
+ 
+ <h2 class="display" data-jitter>Stickers</h2>
+ <p class="body">Every item is a reusable class. Hover any sticker for the pop. Cats are extracted from the reference (cream border and hard shadow baked in); doodles and drawn cats are SVG.</p>
+ <h3 class="label" style="font-size:26px;margin:22px 0 8px">Cats (extracted, <code>.stk-cat-1..8</code>)</h3>
+ <div class="gal" id="galCats"></div>
+ <h3 class="label" style="font-size:26px;margin:22px 0 8px">Cats (drawn halftone SVG, systems flavour)</h3>
+ <div class="gal" id="galCats2"></div>
+ <h3 class="label" style="font-size:26px;margin:22px 0 8px">Other cutouts and doodles</h3>
+ <div class="gal" id="galDoodles"></div>
+ <h3 class="label" style="font-size:26px;margin:22px 0 8px">Stamps, notes, bubbles, tape</h3>
+ <div class="gal" style="gap:34px;align-items:center">
+  <span class="stamp measured">Measured</span><span class="stamp simulated" style="--rot:4deg">Simulated</span><span class="stamp planned" style="--rot:-3deg">Planned</span><span class="stamp fallback" style="--rot:5deg">Fallback</span><span class="stamp missed" style="--rot:-5deg">Deadline missed</span>
+ </div>
+ <div class="gal" style="gap:40px;align-items:flex-start;padding-top:18px">
+  <div class="note">Sticky note: p95 = 41 ms on 128 nodes.</div>
+  <div class="note" style="--rot:4deg;background:#F2A9A0">Pink note. Fail over to cloud if link drops.</div>
+  <div class="bubble" style="margin-bottom:26px">Speech bubble: did the truck sync?</div>
+  <div style="position:relative;padding:22px 30px;background:var(--sticker);color:var(--ink);box-shadow:4px 4px 0 var(--ink);width:240px"><span class="tape-img corner"></span>Card with taped corner. <span class="u-scribble">Underlined</span> and <span class="u-squiggle">squiggled</span>.</div>
+  <div style="width:260px"><span class="tape-img"></span> <span class="tape-img" style="--rot:5deg"></span><div class="torn-edge" style="margin-top:14px"></div></div>
+ </div>
+ <p class="body" style="margin-top:20px">Paper variants (<code>.paper</code>, <code>.paper-dark</code>, <code>.paper-light</code>):</p>
+ <div class="grid g3"><div class="paper" style="height:140px;border:3px solid var(--maroon);padding:12px"><span class="label">paper-kraft (default)</span></div><div class="paper-dark" style="height:140px;border:3px solid var(--maroon);padding:12px"><span class="label">paper-dark</span></div><div class="paper-light" style="height:140px;border:3px solid var(--maroon);padding:12px"><span class="label">paper-light</span></div></div>
+<p class="body">Timings (inferred): intro entrance 700 ms ease-out with 100-200 ms stagger, slide transition ~850 ms ease-in-out, pop 520 ms overshoot, slide hold 3-6 s. See STYLE.md.</p>
 </div>
 <script>
 function jitter(el){const t=[...el.childNodes];el.innerHTML='';let n=0;t.forEach(x=>{if(x.nodeType===3){[...x.textContent].forEach(c=>{if(c===' '){el.append(' ');return}const s=document.createElement('span');s.className='ch';s.textContent=c;n++;s.style.setProperty('--r',((Math.sin(n*12.9)*3).toFixed(1))+'deg');s.style.setProperty('--y',((Math.cos(n*7.7)*2).toFixed(1))+'px');el.append(s)})}else el.append(x)})}
 document.querySelectorAll('[data-jitter]').forEach(jitter);
+/* ---- sticker gallery (generated from class names so the catalog stays in sync) ---- */
+function gal(id,items,opt){const box=document.getElementById(id);items.forEach((c,i)=>{const f=document.createElement('figure');f.style.cssText='margin:0;text-align:center';const e=document.createElement('i');e.className='stk stk-'+c+' pop stk-pop-in'+(opt&&opt.cat?' cat':'');e.style.setProperty('--s',(opt&&opt.s)||'110px');e.style.setProperty('--rot',((i%5)-2)*3+'deg');e.style.animationDelay=(i*60)+'ms';f.append(e);const l=document.createElement('figcaption');l.className='label';l.style.cssText='font-size:15px;margin-top:6px;color:var(--ink)';l.textContent='.stk-'+c;f.append(l);box.append(f)})}
+gal('galCats',['cat-1','cat-2','cat-3','cat-6','cat-7','cat-8'],{s:'180px',cat:1});
+gal('galCats2',['cat-headset','cat-chip','cat-stopwatch','cat-laptop'],{s:'180px',cat:1});
+gal('galDoodles',['cat-4','cat-5','camera','scribbles','star','star-solid','sparkle','arrow-curl','arrow-straight','arrow-loop','plane','lightning','wifi','chip','circuit','paperclip','scribble','underline','squiggle','circle-scribble','heart','question','exclaim','bubble','bubble-round','server','truck'],{s:'96px'});
+document.querySelectorAll('#galDoodles .stk-cat-4,#galDoodles .stk-cat-5').forEach(e=>e.style.setProperty('--s','200px'));
+/* ---- motion demo ---- */
+const $=id=>document.getElementById(id),stage=$('stage'),A=$('slideA'),B=$('slideB'),stT=$('stText'),stN=$('stN');let nAnim=0;
+document.addEventListener('animationstart',()=>{nAnim++;stN.textContent=nAnim},true);
 function retrig(e){e.style.animation='none';e.offsetHeight;e.style.animation=''}
-function playIntro(){const a=document.getElementById('slideA'),b=document.getElementById('slideB');a.className='abs';b.style.animation='none';b.style.transform='translateX(115%)';a.style.animation='none';a.style.transform='';a.querySelectorAll('.a-left,.a-right,.a-pop').forEach(retrig)}
-function playSlide(){const a=document.getElementById('slideA'),b=document.getElementById('slideB');a.style.animation='';b.style.animation='';a.style.transform='';b.style.transform='translateX(115%)';a.offsetHeight;
- a.style.animation='slide-out-left 850ms var(--ease-slide) forwards';b.style.animation='slide-in-right 850ms var(--ease-slide) forwards';
- b.querySelectorAll('.a-right').forEach(e=>{e.style.animation='enter-right 700ms var(--ease-out) both';e.style.animationDelay=(300+ (+e.style.getPropertyValue('--i'))*110)+'ms'})}
+function status(btn,label,ms){stT.textContent=label;btn.classList.add('running');clearTimeout(btn._t);btn._t=setTimeout(()=>{btn.classList.remove('running');stT.textContent='idle (done: '+label+')'},ms)}
+function resetStage(){A.style.animation='none';A.style.transform='none';B.style.animation='none';B.style.transform='translateX(115%)';B.querySelectorAll('*').forEach(e=>e.style.animation='none');A.offsetHeight}
+function playIntro(){resetStage();A.style.animation='';A.style.transform='';A.querySelectorAll('.a-left,.a-right,.a-pop').forEach(retrig);status($('bIntro'),'intro entrance',1500)}
+function playSlide(){resetStage();A.querySelectorAll('*').forEach(e=>e.style.animation='none');A.style.animation='slide-out-left 850ms var(--ease-slide) forwards';B.style.animation='slide-in-right 850ms var(--ease-slide) forwards';
+ B.querySelectorAll('.a-right').forEach(e=>{e.style.animation='enter-right 700ms var(--ease-out) both';e.style.animationDelay=(300+(+e.style.getPropertyValue('--i'))*110)+'ms'});status($('bSlide'),'slide transition',1700)}
+function playPop(){resetStage();A.style.animation='';A.style.transform='';A.querySelectorAll('.a-pop').forEach(e=>{e.style.animationDelay='0ms';retrig(e)});document.querySelectorAll('.stk-pop-in').forEach(retrig);status($('bPop'),'sticker pop',900)}
+if(location.hash==='#slide')setTimeout(()=>$('bSlide').click(),300);
+if(location.hash==='#autotest')setTimeout(async()=>{const r=[],w=ms=>new Promise(x=>setTimeout(x,ms)),f=()=>new Promise(x=>requestAnimationFrame(()=>requestAnimationFrame(x)));
+ for(const [n,id] of [['intro','bIntro'],['slide','bSlide'],['pop','bPop']]){$(id).click();await w(100);const live=document.getAnimations().filter(x=>stage.contains(x.effect.target)).length;const mid=getComputedStyle(B).transform;await w(1800);r.push(n+': stageAnimsAfterClick='+live+' B@0='+mid.slice(0,22)+' B@end='+getComputedStyle(B).transform.slice(0,22)+' A@end='+getComputedStyle(A).transform.slice(0,30)+' Aanim='+A.style.animation+' n='+A.getAnimations().length+' mq='+matchMedia('(prefers-reduced-motion:reduce)').matches)}
+ document.body.insertAdjacentHTML('beforeend','<pre id="autotest">'+r.join(' || ')+'</pre>')},300);
 </script>
 </body></html>

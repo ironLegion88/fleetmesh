@@ -10,7 +10,7 @@
   /* stickers / cards */
   --sticker:#FBE4C8; --sticker-hi:#FCEDE3; --polaroid:#FFFFFF; --polaroid-aged:#F1F1EB; --tape-gray:#DAD4C8;
   /* derived chart/status accents (NOT in reference; same warm family) */
-  --brick:#A3453A; --ochre:#C9923F; --olive:#6F7B46; --slate:#4F5B66;
+  --brick:#8E2D1F; --ochre:#7A5410; --olive:#4B5A28; --slate:#3E4A56;
   --ok:var(--olive); --warn:var(--ochre); --bad:var(--brick);
   /* type */
   --font-display:'Londrina Solid','NF Pagkaki','Impact',sans-serif;   /* reference uses NF Pagkaki (Canva only) */
@@ -21,13 +21,20 @@
   --t-slide:850ms; --t-enter:700ms; --stagger:110ms;
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);color:var(--maroon);font-family:var(--font-body);font-size:20px;line-height:1.45}
+body{margin:0;color:var(--maroon);font-family:var(--font-body);font-size:20px;line-height:1.45}
 
-/* ---------- paper texture (no image file): crumpled-paper lighting via SVG filter ---------- */
-.paper{position:relative;background-color:var(--paper);isolation:isolate}
-.paper::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:1;
-  background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='600'><filter id='c'><feTurbulence type='fractalNoise' baseFrequency='.006 .012' numOctaves='5' seed='7'/><feDiffuseLighting lighting-color='%23FBE2B4' surfaceScale='4'><feDistantLight azimuth='45' elevation='75'/></feDiffuseLighting></filter><rect width='100%25' height='100%25' filter='url(%23c)'/></svg>");
-  background-size:900px 600px}
+/* ---------- paper: real crumpled-kraft tile (assets/paper/*.jpg, seamless 1024px, derived from the Canva reference crumple map, boosted) ---------- */
+/* url() resolves relative to THIS file: keep tokens.css one level above assets/ (presentation/), or override --paper-img. */
+:root{--paper-img:url("assets/paper/paper-kraft.jpg");--paper-img-dark:url("assets/paper/paper-dark.jpg");--paper-img-light:url("assets/paper/paper-light.jpg");--paper-tile:1024px}
+body{background:var(--paper) var(--paper-img) 0 0/var(--paper-tile) var(--paper-tile)}
+.paper,.paper-kraft{position:relative;background:var(--paper) var(--paper-img) 0 0/var(--paper-tile) var(--paper-tile)}
+.paper-dark{background:var(--paper-lo) var(--paper-img-dark) 0 0/var(--paper-tile) var(--paper-tile)}
+.paper-light{background:var(--paper-hi) var(--paper-img-light) 0 0/var(--paper-tile) var(--paper-tile)}
+/* torn paper edge strip (cream, alpha): put at the top/bottom of a block */
+.torn-edge{display:block;height:54px;background:url("assets/paper/torn-edge.webp") repeat-x 0 0/auto 100%;filter:drop-shadow(0 3px 0 rgba(19,17,14,.35))}
+.torn-edge.flip{transform:scaleY(-1)}
+/* legibility helper: faint paper halo behind small text that sits over deep creases */
+.legible{text-shadow:0 0 5px var(--paper-hi),0 0 2px var(--paper-hi)}
 
 /* ---------- type ---------- */
 .display{font-family:var(--font-display);font-weight:900;text-transform:uppercase;letter-spacing:.01em;line-height:.92;color:var(--maroon);filter:url(#rough)}
@@ -83,3 +90,105 @@ table.scrap td{padding:6px 10px;border-bottom:2px dashed var(--maroon)}
 
 /* ---------- required once per page: jagged-edge filter for .display ---------- */
 /* <svg width="0" height="0"><filter id="rough"><feTurbulence baseFrequency=".04" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="3.5"/></filter></svg> */
+
+/* =====================================================================
+   v2 additions (contrast fixes, buttons, sticker library). Everything above keeps working.
+   Rule: light text (paper-hi / white) ONLY on maroon, ink, brick, olive, slate or ochre fills. On paper use maroon or ink.
+   Audit: python tools/contrast_check.py
+   ===================================================================== */
+.body{font-family:var(--font-body);color:var(--maroon)}
+.card,.tile{color:var(--maroon)}
+.tile.dark,.card.dark{background:var(--maroon);color:var(--paper-hi);border-color:var(--ink);box-shadow:6px 6px 0 var(--ink)}
+.tile.dark .t-label,.tile.dark .t-val,.card.dark .label{color:var(--paper-hi)}
+.tile.brick{background:var(--brick);color:#fff;border-color:var(--ink);box-shadow:6px 6px 0 var(--ink)}
+.band.ink{background:var(--ink)} .band.brick{background:var(--brick);color:#fff}
+.legend{color:var(--maroon);font-size:18px}
+.legend i{border-color:var(--ink)}
+/* chart helpers: strokes high enough contrast on paper (>=3:1) */
+.chart-grid{stroke:var(--maroon);stroke-opacity:.8;stroke-width:2;stroke-dasharray:4 5}
+.chart-line{stroke:var(--ink);stroke-width:4;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.chart-bar{stroke:var(--ink);stroke-width:3}
+.chart-axis-text{fill:var(--maroon);font-family:var(--font-label);font-size:13px}
+
+/* ---- real, obvious buttons (light text only on dark fill) ---- */
+.btn,button.b{font-family:var(--font-label);font-size:20px;letter-spacing:.05em;text-transform:uppercase;cursor:pointer;
+  background:var(--maroon);color:var(--paper-hi);border:3px solid var(--ink);padding:10px 20px 8px;box-shadow:5px 5px 0 var(--ink);
+  transition:transform 120ms var(--ease-out),box-shadow 120ms var(--ease-out),background 120ms;margin:0 10px 12px 0;display:inline-flex;align-items:center;gap:10px}
+.btn:hover,button.b:hover{background:var(--brick);transform:translate(-2px,-2px);box-shadow:7px 7px 0 var(--ink)}
+.btn:active,button.b:active{transform:translate(3px,3px);box-shadow:2px 2px 0 var(--ink)}
+.btn:focus-visible,button.b:focus-visible{outline:4px solid var(--ink);outline-offset:3px}
+.btn::before,button.b::before{content:"\25B6";font-size:.8em;color:var(--paper-hi)}
+.btn.running,button.b.running{background:var(--ink)}
+.btn.ghost{background:var(--paper-hi);color:var(--maroon)}
+.btn.ghost::before{color:var(--maroon)}
+
+/* ---- stickers: <i class="stk stk-star"></i>; size with --s (width) ---- */
+.stk{--s:80px;--ar:1;display:inline-block;width:var(--s);aspect-ratio:var(--ar);background:no-repeat center/contain;vertical-align:middle;transform:rotate(var(--rot,0deg));transition:transform 260ms var(--ease-pop),filter 260ms}
+.stk.pop:hover,.stk-hover:hover,.cat:hover{transform:rotate(calc(var(--rot,0deg) + 6deg)) scale(1.14) translateY(-4px)}
+.stk-pop-in{animation:pop 520ms var(--ease-pop) both}
+.stk.shadow,.stk.cut{filter:drop-shadow(3px 3px 0 var(--ink))}
+/* doodles (maroon line art) and flat shapes */
+.stk-star{background-image:url("assets/stickers/svg/star.svg")}
+.stk-star-solid{background-image:url("assets/stickers/svg/star-solid.svg")}
+.stk-sparkle{background-image:url("assets/stickers/svg/sparkle.svg")}
+.stk-arrow-curl{background-image:url("assets/stickers/svg/arrow-curl.svg")}
+.stk-arrow-straight{background-image:url("assets/stickers/svg/arrow-straight.svg")}
+.stk-arrow-loop{background-image:url("assets/stickers/svg/arrow-loop.svg")}
+.stk-plane{background-image:url("assets/stickers/svg/plane.svg")}
+.stk-lightning{background-image:url("assets/stickers/svg/lightning.svg")}
+.stk-wifi{background-image:url("assets/stickers/svg/wifi.svg")}
+.stk-chip{background-image:url("assets/stickers/svg/chip.svg")}
+.stk-circuit{background-image:url("assets/stickers/svg/circuit.svg")}
+.stk-paperclip{background-image:url("assets/stickers/svg/paperclip.svg");--ar:.9}
+.stk-scribble{background-image:url("assets/stickers/svg/scribble.svg")}
+.stk-underline{background-image:url("assets/stickers/svg/underline.svg");--ar:2.5}
+.stk-squiggle{background-image:url("assets/stickers/svg/squiggle.svg");--ar:2.5}
+.stk-circle-scribble{background-image:url("assets/stickers/svg/circle-scribble.svg")}
+.stk-heart{background-image:url("assets/stickers/svg/heart.svg")}
+.stk-question{background-image:url("assets/stickers/svg/question.svg")}
+.stk-exclaim{background-image:url("assets/stickers/svg/exclaim.svg")}
+.stk-bubble{background-image:url("assets/stickers/svg/bubble.svg")}
+.stk-bubble-round{background-image:url("assets/stickers/svg/bubble-round.svg")}
+.stk-server{background-image:url("assets/stickers/svg/server.svg")}
+.stk-truck{background-image:url("assets/stickers/svg/truck.svg")}
+/* extracted halftone cutouts (cream border + hard black shadow already baked in) */
+.stk-cat-1{background-image:url("assets/stickers/cat-1.webp");--ar:.899}
+.stk-cat-2{background-image:url("assets/stickers/cat-2.webp");--ar:1.148}
+.stk-cat-3{background-image:url("assets/stickers/cat-3.webp");--ar:.989}
+.stk-cat-4{background-image:url("assets/stickers/cat-4.webp");--ar:2.13}
+.stk-cat-5{background-image:url("assets/stickers/cat-5.webp");--ar:2.136}
+.stk-cat-6{background-image:url("assets/stickers/cat-6.webp");--ar:.646}
+.stk-cat-7{background-image:url("assets/stickers/cat-7.webp");--ar:.914}
+.stk-cat-8{background-image:url("assets/stickers/cat-8.webp");--ar:1.121}
+.stk-camera{background-image:url("assets/stickers/sticker-camera.webp");--ar:1.575}
+.stk-scribbles{background-image:url("assets/stickers/sticker-scribbles.webp");--ar:.936}
+/* drawn halftone cat variants (SVG, 224x224 box) */
+.stk-cat-headset{background-image:url("assets/stickers/svg/cat-headset.svg")}
+.stk-cat-chip{background-image:url("assets/stickers/svg/cat-chip.svg")}
+.stk-cat-stopwatch{background-image:url("assets/stickers/svg/cat-stopwatch.svg")}
+.stk-cat-laptop{background-image:url("assets/stickers/svg/cat-laptop.svg")}
+.cat{--s:200px}
+
+/* ---- stamps (live text, rotated, ink-stamp look; needs #rough filter on the page) ---- */
+.stamp{display:inline-block;font-family:var(--font-display);font-weight:900;text-transform:uppercase;letter-spacing:.08em;font-size:30px;line-height:1;
+  padding:.28em .6em .2em;border:4px solid currentColor;border-radius:6px;transform:rotate(var(--rot,-6deg));color:var(--maroon);
+  box-shadow:inset 0 0 0 2px var(--paper-hi),inset 0 0 0 4px currentColor;background:transparent;filter:url(#rough)}
+.stamp.measured{color:var(--maroon)} .stamp.simulated{color:var(--olive)} .stamp.planned{color:var(--slate)} .stamp.fallback{color:var(--ochre)}
+.stamp.missed{color:var(--paper-hi);background:var(--brick);border-color:var(--ink);box-shadow:4px 4px 0 var(--ink)}
+.stamp.sm{font-size:20px}.stamp.lg{font-size:44px}
+
+/* ---- sticky note, speech bubble, tape image, underline doodles ---- */
+.note{--rot:-3deg;display:inline-block;background:#F6DC6E;color:var(--ink);padding:26px 18px 16px;width:220px;position:relative;transform:rotate(var(--rot));
+  box-shadow:5px 6px 0 rgba(19,17,14,.35);background-image:linear-gradient(to bottom,rgba(0,0,0,.07),transparent 20%);font-size:20px}
+.note::before{content:"";position:absolute;left:50%;top:-12px;width:80px;height:26px;transform:translateX(-50%) rotate(2deg);background:url("assets/paper/tape.webp") center/100% 100% no-repeat}
+.bubble{display:inline-block;position:relative;background:var(--sticker);color:var(--ink);border:3px solid var(--ink);border-radius:22px;padding:12px 18px;box-shadow:5px 5px 0 var(--ink);font-family:var(--font-body);transform:rotate(var(--rot,-2deg))}
+.bubble::after{content:"";position:absolute;left:30px;bottom:-22px;width:22px;height:22px;background:var(--ink);clip-path:polygon(0 0,100% 0,0 100%)}
+.bubble::before{content:"";position:absolute;left:33px;bottom:-14px;width:16px;height:16px;background:var(--sticker);clip-path:polygon(0 0,100% 0,0 100%);z-index:1}
+.tape-img{display:inline-block;width:110px;height:32px;background:url("assets/paper/tape.webp") center/100% 100% no-repeat;transform:rotate(var(--rot,-6deg))}
+.tape-img.corner{position:absolute;top:-12px;left:-26px;--rot:-38deg}
+.u-scribble{background:url("assets/stickers/svg/underline.svg") no-repeat 0 100%/100% .55em;padding-bottom:.35em}
+.u-squiggle{background:url("assets/stickers/svg/squiggle.svg") no-repeat 0 100%/100% .55em;padding-bottom:.35em}
+
+/* ---- sticker hover motion ---- */
+@keyframes stk-bounce{0%{transform:scale(1) rotate(var(--rot,0deg))}35%{transform:scale(1.18) rotate(calc(var(--rot,0deg) - 8deg))}65%{transform:scale(.96) rotate(calc(var(--rot,0deg) + 4deg))}100%{transform:scale(1) rotate(var(--rot,0deg))}}
+.stk-bounce:hover{animation:stk-bounce 480ms var(--ease-pop)}

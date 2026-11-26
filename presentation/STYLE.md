@@ -18,7 +18,7 @@ Source: Canva template, 10 slides, 1440x810 (16:9), 36.5 s MP4 (1920x1080, 30 fp
 | `--tape-gray` | #DAD4C8 | torn-paper gray sticker behind doodles | <1% |
 | `--brown-shadow` | #C49C7C | soft shadow variant under cream stickers | <1% |
 
-Halftone photos render as black dots on cream (mid grays are dot density only). Derived accents NOT in the reference, for charts and status: `--brick #A3453A`, `--ochre #C9923F`, `--olive #6F7B46`, `--slate #4F5B66`. Keep them muted and always outlined in maroon. Never use blue, cool grays or pure white backgrounds.
+Halftone photos render as black dots on cream (mid grays are dot density only). Derived accents NOT in the reference, for charts and status: `--brick #8E2D1F`, `--ochre #7A5410`, `--olive #4B5A28`, `--slate #3E4A56` (darkened in v2 so every one is >=3:1 against crumpled paper; see section 8). Keep them muted and always outlined in maroon. Never use blue, cool grays or pure white backgrounds.
 
 ## 2. Fonts
 
@@ -27,9 +27,9 @@ Halftone photos render as black dots on cream (mid grays are dot density only). 
 - Label/band text: the reference uses a condensed handwriting-caps (small, in a solid maroon bar, cream text). Use Londrina Solid 400 uppercase, letter-spacing .05em.
 - Hierarchy (1440 px slide): display title 150-200 px (two lines, tight 0.92 leading; "STATISTIC"/"CONCLUSION" fill width), section sub-labels 24-28 px display caps (RESEARCH, names on polaroids), big numbers 56 px display (10% 40% 30%), body 20-22 px, tag/band 16-18 px, closing script line ("for your attention") 60 px Schoolbell lowercase.
 
-## 3. Textures and recipes (all in tokens.css, no image files)
+## 3. Textures and recipes (tokens.css plus assets/)
 
-- **Crumpled paper:** `.paper` = `--paper` fill plus an inline-SVG `feTurbulence` (baseFrequency .006 .012, 5 octaves) fed to `feDiffuseLighting` (lighting-color #FBE2B4, elevation 75). Tile 900x600. Verified average color ~ #F7DEB1 with +/-1 variance, soft creases.
+- **Crumpled paper (v2):** `body` and `.paper` use `assets/paper/paper-kraft.jpg`, a seamless 1024 px tile (83 KB) built from the reference crumple map with shading boosted ~1.6x (deep creases, directional light) over the same `--paper` colour. Variants: `.paper-dark` (`paper-dark.jpg`), `.paper-light` (`paper-light.jpg`). Override with `--paper-img`. Also `.torn-edge` strip, `.tape-img`. `url()` paths in tokens.css resolve relative to tokens.css, so link it from `presentation/` or copy `assets/` next to it. Rebuild: `python tools/build_assets.py <reference.pdf> assets`.
 - **Halftone photo:** `.halftone` = linear-gradient (dark to light) multiplied with a radial-gradient dot tile (7 px), then `filter: grayscale(1) contrast(9)`, `mix-blend-mode: multiply`. Real art uses actual photos pushed through a halftone; for FleetMesh use truck/map/robot imagery the same way, or this CSS on any gradient.
 - **Die-cut sticker:** `.cutout` = stacked `drop-shadow(+-3px 0 var(--sticker))` (cream border, 6 px) plus `drop-shadow(8px 8px 0 var(--ink))` hard black offset. `.cutout.soft` swaps black for `--brown-shadow` 5 px. Edges slightly irregular (use a polygon `clip-path` or irregular SVG mask).
 - **Tape:** semi-transparent #DECDAA with ragged clip-path ends (`.tape`). Implied in the reference by the cream strip photo frames (slides 5, 6: wide skewed paper strip with black offset shadow, like a torn photo strip; skewed `clip-path: polygon`).
@@ -58,9 +58,9 @@ Margins: ~60-100 px sides at 1440, content block vertically centered; overlap an
 - **Dashboard tile (`.tile`):** `--paper-hi` card, 3 px maroon border, 6 px hard maroon offset shadow, optional tape on a corner, label in Londrina caps, value in display 56 px. Alert tile = inverted (maroon fill, cream text). A tiny rotation (+/-1 deg) per tile helps.
 - **Card (`.card`, `.card.torn`):** as tile; torn variant uses `--sticker` fill with ragged clip-path.
 - **Band (`.band`):** solid maroon rectangle, cream caps, no radius. Use for section tags, status, buttons.
-- **Chart:** flat fills maroon / brick / ochre, 3 px maroon outline on each mark, dashed maroon gridlines at 40% opacity, line series in `--ink` with round joins, direct text in Schoolbell 16 px, legend swatches as outlined squares (`.legend`). No gradients, no shadows inside the plot.
+- **Chart:** flat fills maroon / brick / ochre, 3 px maroon outline on each mark, dashed maroon gridlines at 80% opacity (`.chart-grid`), line series `.chart-line` 4 px ink, line series in `--ink` with round joins, direct text in Schoolbell 16 px, legend swatches as outlined squares (`.legend`). No gradients, no shadows inside the plot.
 - **Table (`table.scrap`):** maroon header row with cream caps, 2 px dashed maroon row rules.
-- **Map/canvas:** `--paper-hi` field, roads as maroon strokes at 35% opacity, routes dashed maroon 2.5 px, nodes as circles with cream 3 px stroke + 2 px black offset shadow (maroon default, brick/ochre for states), band label in a corner. Sim canvas should clear to the paper texture.
+- **Map/canvas:** `--paper-hi` field, roads as maroon strokes at 75% opacity, routes dashed maroon 2.5 px, nodes as circles with cream 3 px stroke + 2 px black offset shadow (maroon default, brick/ochre for states), band label in a corner. Sim canvas should clear to the paper texture.
 - Numbers `10% 40% 30%` style: display font, maroon, centered above the paragraph.
 
 ## 6. Motion (inferred from 30 fps frames; timings +/-100 ms)
@@ -88,3 +88,18 @@ GSAP equivalent: `gsap.from(el,{x:-300,rotation:-8,opacity:0,duration:.7,ease:"e
 4. Prefer hard offset shadows over blurs, except polaroids.
 5. Keep animation to entrances and slide transitions; honor `prefers-reduced-motion` (included).
 6. Google Fonts used: Londrina Solid, Schoolbell, Gochi Hand (fallback). For offline, self-host them or fall back to Impact/Comic Sans.
+
+## 8. Contrast rules (v2, enforced by `python tools/contrast_check.py`)
+- Text on paper: `--maroon` or `--ink` only (4.66:1 worst case on the darkest 3% of the tile; 7+ typical). Never paper-hi, white, sticker or tape-gray text on paper.
+- Light text (`--paper-hi`, `#fff`) only on fills: maroon, ink, maroon-soft, brick, olive, slate, ochre. Classes: `.btn`, `.band`, `.tile.dark`, `.tile.brick`, `.stamp.missed`.
+- Chart marks and lines need >=3:1 on paper: use maroon/ink/brick/olive/slate/ochre (all pass), gridlines `.chart-grid` (maroon 80%), outlines 3 px ink.
+- Small text over deep creases: add `.legible` (paper halo). Checker covers 42 pairs: before v2 9 failed, after v2 0.
+
+## 9. Sticker catalog (assets/stickers, manifest in `assets/stickers/MANIFEST.json`)
+Use `<i class="stk stk-NAME" style="--s:160px;--rot:-4deg"></i>`. `--s` is the width; aspect ratio is built in. Add `.pop` (hover pop) or `.stk-pop-in` (entrance pop, 520 ms) or `.stk-bounce`. Cutouts have cream border + hard black shadow baked in; line doodles are maroon; add `.shadow` for a hard ink offset on doodles.
+- **Cats, extracted from the reference** (halftone, die-cut): `stk-cat-1` peeking tabby, `-2` narrow-eyed face, `-3` cat-eye sunglasses, `-4` face strip (wide), `-5` face in torn trapezoid (wide), `-6` sitting cat, `-7` round glasses, `-8` glasses + whiskers. Also `stk-camera`, `stk-scribbles`.
+- **Cats, drawn halftone SVG:** `stk-cat-headset`, `stk-cat-chip`, `stk-cat-stopwatch`, `stk-cat-laptop`.
+- **Doodles (SVG):** `star`, `star-solid`, `sparkle`, `arrow-curl`, `arrow-straight`, `arrow-loop`, `plane` (paper plane), `lightning`, `wifi`, `chip`, `circuit`, `paperclip`, `scribble`, `underline`, `squiggle`, `circle-scribble`, `heart`, `question`, `exclaim` (the `!!`), `bubble`, `bubble-round`, `server`, `truck` (all as `stk-NAME`).
+- **Live-text components:** stamps `.stamp.measured|simulated|planned|fallback|missed` (+ `.sm`, `.lg`; needs the `#rough` SVG filter on the page); sticky note `.note` (inline `background` for other colours); speech bubble `.bubble`; tape `.tape-img` (`.corner` for a card corner); text underlines `.u-scribble`, `.u-squiggle`; torn paper strip `.torn-edge`.
+- Total `assets/` weight is about 1.8 MB. Rebuild SVGs with `python tools/build_svgs.py assets`.
+- Source of extracted cats: the reference PDF embeds each cutout as an image with alpha (no GrabCut needed); the MP4 contains the same images at lower resolution, so no frames were used. Per-file provenance is in the manifest.
