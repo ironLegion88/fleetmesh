@@ -41,6 +41,8 @@ chronyc -n sourcestats -v
 ip -4 route get "$SELECTED_NTP_IPV4"
 ```
 
+Use only fresh samples that establish the expected clock state. For a board following a network reference, require synchronized `tracking`, the expected selected source in `sources`, and sample ages within the approved limit. An unsynchronized client, missing expected source or stale sample cannot support the bound. In isolated mode, apply that client check to the Pi. On the Jetson, verify chrony's explicit local-reference state in `tracking` (shown by reference ID `7F7F0101` with no external name or address), that chrony is serving on the approved interface, and that the fresh Pi samples select it. Check the Jetson's diagnostic freshness through the planned sampling cadence and service continuity. [chronyc tracking and sources](https://chrony-project.org/doc/latest/chronyc.html)
+
 Calculate and retain a per-trial bound using the time-stamped diagnostics. Use seconds for all time fields.
 
 1. For each usable sample, compute `E = abs(System time) + Root dispersion + Root delay / 2` from `tracking`. In common-reference mode, add each host's maximum usable `E` over the qualified window. This estimate assumes that the trusted reference is correct. In isolated mode, take the Pi's maximum usable `E` relative to the Jetson's served reference. Add the Jetson's maximum usable `abs(System time)` over that window. This is the offset between the Jetson OS wall clock and the NTP clock maintained and served by its `chronyd`. The Jetson's local root statistics do not establish UTC accuracy in this mode. [chronyc clock accuracy estimate](https://chrony-project.org/doc/latest/chronyc.html#tracking)

@@ -79,7 +79,7 @@ ssh fleetmesh-jetson hostnamectl --static status
 
 ## Commission isolated wired Ethernet
 
-Use the management path for SSH, installation and diagnostics. Use a dedicated static IPv4 link for the measurement path. The current isolated DHCP segment is useful for bootstrap and recovery. Preserve that DHCP configuration until the replacement profiles and the separate management or console recovery path are verified. The Pi test adapter is `eth0` and the Jetson test adapter is `enP8p1s0`. NetworkManager was active on both adapters at bootstrap. Confirm the active manager and profile on each board at commissioning. Record actual role addresses, interface names, subnet and port in the local deployment record.
+Use the management path for SSH, installation and diagnostics. Use a dedicated static IPv4 link for the measurement path. The current isolated DHCP segment is useful for bootstrap and recovery. Preserve that DHCP configuration until the replacement profiles and the separate management or console recovery path are verified. The Pi test adapter is `eth0` and the Jetson test adapter is `enP8p1s0`. NetworkManager was active on both adapters at bootstrap. Confirm the active manager and profile on each board at commissioning. Keep the exact DHCP lease addresses and proposed static addresses, interface names, subnet and port in the local deployment evidence. This guide uses role-based placeholders for the addresses.
 
 1. Capture current connections, address and route information on both boards. Reserve a conflict-free test subnet and static pair after reviewing the DHCP lease pool. Confirm the selected direct cable, switch or isolated router segment and the available recovery console.
 2. Stage the persistent measurement profile with autoconnect disabled. Use a manual address and prefix, with no gateway, DNS servers or default route on the measurement interface. Keep automatic DNS/route handling confined to the management profile. Use NetworkManager only on interfaces that it manages. For a different renderer, apply the same settings through its persistent configuration and inspect the resulting profile before activating it.
@@ -111,10 +111,11 @@ sudo nmcli connection up "$TEST_PROFILE" ifname "$TEST_IF"
 # sudo nmcli connection modify "$TEST_PROFILE" connection.autoconnect yes connection.autoconnect-priority "$TEST_PRIORITY"
 ```
 
-After the approved activation and again after reboot, verify that the peer route selects the test interface and static source address, that the default route (if any) uses the management interface, and that DNS settings on the test interface are empty. Check the peer in both directions and keep the output with the run evidence. On a NetworkManager host, use `nmcli device show` to verify the active profile and effective DNS. Check the link speed and counters with `ethtool` and `ip -s link`.
+After the approved activation and again after reboot, run the unforced peer-route lookup on both boards. Check `dev` and `src` for the test interface and static source address. This verifies the route and source selected for a connection such as gRPC that leaves the source unbound. Check that the default route (if any) uses the management interface and that DNS settings on the test interface are empty. Keep the readbacks and reachability checks with the run evidence. On a NetworkManager host, use `nmcli device show` to verify the active profile and effective DNS. Check the link speed and counters with `ethtool` and `ip -s link`.
 
 ```sh
 ip -4 address show dev "$TEST_IF"
+ip -4 route get "$PEER_TEST_IP"
 ip -4 route get "$PEER_TEST_IP" from "$TEST_IP"
 ip -4 route show default
 ip -6 route show default
