@@ -118,7 +118,7 @@ def loadfig(d):
     ax.plot(xs, ys, "o-", color="#0072B2", lw=1.3, ms=4, label="Ramp, 30 s steps")
     if sw:
         ax.plot([s["offered_per_s"] for s in sw], [s["success_per_s"] for s in sw], "s", mfc="white", mec=RED, ms=5,
-                label="Sweep trials so far, 60 s (partial)")
+                label="Sweep trials (21), 60 s")
     ax.set_xlabel("Offered rate (requests/s)"); ax.set_ylabel("Successful responses/s")
     ax.grid(color="#eeeeee"); ax.set_axisbelow(True); ax.legend(frameon=False, fontsize=7.5, loc="upper left")
     save(fig, "fig-load")
