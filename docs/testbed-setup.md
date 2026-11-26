@@ -40,13 +40,13 @@ For local development, use `python -m pip install --no-deps --editable . --confi
 
 ## Name the boards and verify SSH access
 
-The Pi already reports `fleetmesh-pi`. The Jetson currently reports `localhost.localdomain`, and its intended persistent hostname is `fleetmesh-jetson`. Apply the name during commissioning from the Jetson console or an existing SSH session by IP. Keep DHCP in place until the separate network cutover. Review `/etc/hosts` and update a stale local hostname entry if one exists. If local resolution is absent, add `127.0.1.1 fleetmesh-jetson`. Preserve the existing `localhost` and IPv6 loopback entries. Verify the static name, its local resolution and the SSH fingerprint before updating workstation aliases. [systemd hostnamectl](https://www.freedesktop.org/software/systemd/man/247/hostnamectl.html)
+The Pi reports `fleetmesh-pi`. The Jetson's static name is `fleetmesh-jetson`, verified with `hostnamectl --static` and `getent hosts`. For a replacement Jetson with a default hostname, apply the name from its console or an existing SSH session by IP. Keep DHCP in place until the separate network cutover. Review `/etc/hosts` and update a stale local hostname entry if one exists. If local resolution is absent, add `127.0.1.1 fleetmesh-jetson`. Preserve the existing `localhost` and IPv6 loopback entries. Verify the static name, its local resolution and the SSH fingerprint before updating workstation aliases. [systemd hostnamectl](https://www.freedesktop.org/software/systemd/man/247/hostnamectl.html)
 
 ```sh
 hostnamectl status
 cat /etc/hostname
 cat /etc/hosts
-# Jetson console or existing SSH session by IP, during commissioning
+# Only for a replacement Jetson that still has a default hostname
 sudo hostnamectl --static set-hostname fleetmesh-jetson
 # After reviewing the local hostname entry in /etc/hosts
 hostnamectl --static status
@@ -79,9 +79,9 @@ ssh fleetmesh-jetson hostnamectl --static status
 
 ## Commission isolated wired Ethernet
 
-Use the management path for SSH, installation and diagnostics. Use a dedicated static IPv4 link for the measurement path. The current isolated DHCP segment is useful for bootstrap and recovery. Preserve that DHCP configuration until the replacement profiles and the separate management or console recovery path are verified. The Pi test adapter is `eth0` and the Jetson test adapter is `enP8p1s0`. NetworkManager was active on both adapters at bootstrap. Confirm the active manager and profile on each board at commissioning. Keep the exact DHCP lease addresses and proposed static addresses, interface names, subnet and port in the local deployment evidence. This guide uses role-based placeholders for the addresses.
+Use the management path for SSH, installation and diagnostics. Run the first matched static IPv4 smoke on the isolated Tenda switched segment. Use direct isolated Ethernet for primary profiling after independent management reachability is verified. Keep the DHCP profiles for rollback across both cutovers. The Pi test adapter is `eth0` and the Jetson test adapter is `enP8p1s0`. NetworkManager was active on both adapters at bootstrap. The Jetson's separate static profiles are staged and inactive, with empty gateway and DNS settings. Pi profile staging remains pending. Keep the exact DHCP leases, static addresses, subnet and port in the local deployment evidence. This guide uses role-based placeholders for the addresses.
 
-1. Capture current connections, address and route information on both boards. Reserve a conflict-free test subnet and static pair after reviewing the DHCP lease pool. Confirm the selected direct cable, switch or isolated router segment and the available recovery console.
+1. Capture current connections, address and route information on both boards. Reserve a conflict-free test subnet and static pair after reviewing the Tenda DHCP lease pool. Confirm the selected physical link and the available rollback path before each cutover.
 2. Stage the persistent measurement profile with autoconnect disabled. Use a manual address and prefix, with no gateway, DNS servers or default route on the measurement interface. Keep automatic DNS/route handling confined to the management profile. Use NetworkManager only on interfaces that it manages. For a different renderer, apply the same settings through its persistent configuration and inspect the resulting profile before activating it.
 3. During the approved cutover, use the console or independent management path to switch one interface at a time. Keep each management session reachable after its cutover, then test the static peer route when both boards have switched. Reactivate the recorded DHCP profile if the cutover fails. After both peers pass the readbacks, configure the approved measurement profile to win autoconnect on that adapter and repeat the readbacks after reboot.
 
