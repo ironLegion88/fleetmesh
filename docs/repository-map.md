@@ -55,4 +55,4 @@ python -m fleetmesh.profiling --help
 - Run IDs name directories under `runs/`, for example `week1-direct-<revision>-<UTC timestamp>`. Docs and reports cite them. Keep a new directory per attempt, including failed ones.
 - Each run directory should carry the commands, revision, input digests, raw output and a short README or runbook. Board access details stay in `runs/`, not in public docs.
 - Pin the exact revision on the boards before a run. Record workstation and board runs separately.
-- One topic branch per task from `main`. Delete a branch after it merges.
+- Commit small changes directly to `main`. Use one branch per larger work stream, merge it with `git merge --no-ff` and a Conventional merge commit, then delete it.
