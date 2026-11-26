@@ -10,9 +10,18 @@ per interval. Wall and monotonic anchors are taken on the board immediately befo
 request is written and after the reply line is read, so each sample records the whole
 request-to-reply span. Sources, sourcestats and chronyd identity are gathered on a slower
 cadence by separate spawns and are never inside a charged span. ``bound`` applies the
-documented per-sample bound E = |System time| + root dispersion + root delay / 2, adds a
-drift allowance and the full measured span of the tracking exchange of both hosts, and
-checks source continuity. The spans are collector latency, reported separately.
+documented per-sample bound E = |System time| + root dispersion + root delay / 2 and adds
+a drift allowance. The tracking spans are collector latency: they are reported, not gated.
+
+Bound model (owner decision 2026-11-27, drift-based):
+    bound = max client E + max reference |System time|
+            + rate * max(worst sample gap, worst source age) + rate * max sample span
+rounded up to whole milliseconds, minimum 1 ms. For each host, rate is the largest
+(|Frequency| + Skew) among its tracking samples, in ppm. Frequency is the correction
+chrony is applying and Skew is the uncertainty of that estimate, so together they bound
+how fast the clock would walk if the correction stopped holding. The relative rate is the
+sum over the two hosts. A fixed 10 ppm comparison and the half-span and full-span
+sampling comparisons are reported next to the result.
 """
 import argparse
 import json
@@ -135,6 +144,11 @@ def load(path):
     with open(path) as handle:
         for line in handle:
             rec = json.loads(line)
+            if "kind" not in rec:
+                # Records from the first three-call collector (run week1-clock-20261126T201632Z).
+                slow = dict(rec, kind="slow", wall_ns=rec["wall_ns_start"], mono_ns=rec["mono_ns_start"])
+                rec = dict(rec, kind="tracking", span_ns=rec["call_ns"]["tracking"])
+                rows.append(slow)
             if rec["kind"] == "tracking":
                 rec["t"] = parse_tracking(rec["tracking_csv"])
             rows.append(rec)
@@ -196,9 +210,12 @@ def host_summary(rows, phases, expect_ref, expect_source):
         "max_root_dispersion_s": max(r["t"]["root_dispersion_s"] for r in usable),
         "max_root_delay_s": max(r["t"]["root_delay_s"] for r in usable),
         "max_skew_ppm": max(r["t"]["skew_ppm"] for r in usable),
+        "max_abs_frequency_ppm": max(abs(r["t"]["freq_ppm"]) for r in usable),
+        "rate_ppm": max(abs(r["t"]["freq_ppm"]) + r["t"]["skew_ppm"] for r in usable),
         "max_reference_age_s": max(ages), "max_source_lastrx_s": max(lastrx) if lastrx else None,
         "max_step_check_ms": max([abs((c["wall_ns_start"] - p["wall_ns_start"]) - (c["mono_ns_start"] - p["mono_ns_start"])) / 1e6
                                   for p, c in zip(usable, usable[1:])] or [0.0]),
+        "max_source_age_s": max(max(ages), max(lastrx) if lastrx else 0.0),
         "collector_latency_s": {"p50": _pct(spans, 0.5), "p95": _pct(spans, 0.95), "max": max(spans)},
         "problems": problems,
     }
@@ -216,21 +233,36 @@ def bound(args):
     else:
         base = client["max_E_s"] + ref["max_E_s"]
     gap = max(client["worst_gap_s"], ref["worst_gap_s"])
-    # Drift basis: the longer of the worst sample gap and the oldest reference data in the window.
-    drift_basis_s = max(gap, client["max_reference_age_s"], ref["max_reference_age_s"] if args.mode == "common" else 0.0)
-    drift = drift_basis_s * args.drift_ppm * 1e-6
-    # Full-span model: the whole request-to-reply span of each host's tracking exchange.
-    sampling = client["collector_latency_s"]["max"] + ref["collector_latency_s"]["max"]
-    total_s = base + drift + sampling
-    bound_ms = max(1, math.ceil(total_s * 1000 - 1e-9))
+    # Age basis: the client's source age. A local reference has no source of its own, and
+    # common mode includes both hosts.
+    age = max(client["max_source_age_s"], ref["max_source_age_s"] if args.mode == "common" else 0.0)
+    basis_s = max(gap, age)
+    span_s = max(client["collector_latency_s"]["max"], ref["collector_latency_s"]["max"])
+    rate_ppm = client["rate_ppm"] + ref["rate_ppm"]
+    drift = rate_ppm * 1e-6 * (basis_s + span_s)
+    total_s = base + drift
+
+    def ms(seconds):
+        return max(1, math.ceil(seconds * 1000 - 1e-9))
+
+    bound_ms = ms(total_s)
+    spans_sum = client["collector_latency_s"]["max"] + ref["collector_latency_s"]["max"]
+    ten_drift = args.comparison_ppm * 1e-6 * basis_s
+    comparisons_ms = {
+        "fixed_%gppm_drift_model" % args.comparison_ppm: ms(base + args.comparison_ppm * 1e-6 * (basis_s + span_s)),
+        "half_span_with_fixed_drift": ms(base + ten_drift + spans_sum / 2),
+        "full_span_with_fixed_drift": ms(base + ten_drift + spans_sum),
+    }
     problems = ["client: " + p for p in client["problems"]] + ["reference: " + p for p in ref["problems"]]
     result = {
         "arguments": {"mode": args.mode, "client": args.client, "reference": args.reference,
-                      "drift_ppm": args.drift_ppm, "expect_source": args.expect_source,
+                      "comparison_ppm": args.comparison_ppm, "expect_source": args.expect_source,
                       "phases": args.phases, "timing_margin_ms": args.timing_margin_ms},
         "client": client, "reference": ref,
-        "base_s": base, "drift_basis_s": drift_basis_s, "drift_allowance_s": drift,
-        "sampling_model": "full-span", "sampling_allowance_s": sampling,
+        "base_s": base, "drift_rate_ppm": rate_ppm, "drift_basis_s": basis_s,
+        "worst_gap_s": gap, "worst_source_age_s": age, "max_sample_span_s": span_s,
+        "drift_allowance_s": drift, "bound_model": "drift-based",
+        "comparisons_ms": comparisons_ms, "collector_latency_reported_separately": True,
         "total_s": total_s, "CLOCK_UNCERTAINTY_MS": bound_ms,
         "meets_5ms": bound_ms <= 5 and not problems, "continuity_problems": problems,
     }
@@ -258,7 +290,7 @@ def main(argv=None):
     b.add_argument("--mode", choices=["local", "common"], default="local")
     b.add_argument("--client", required=True, help="JSONL from the Pi (the client)")
     b.add_argument("--reference", required=True, help="JSONL from the Jetson (local reference or second client)")
-    b.add_argument("--drift-ppm", type=float, default=10.0, help="conservative relative drift rate")
+    b.add_argument("--comparison-ppm", type=float, default=10.0, help="fixed drift rate for the comparison figures only")
     b.add_argument("--expect-source", help="numerical address the client must select")
     b.add_argument("--timing-margin-ms", type=float, help="smallest cross-host timing margin for the 10 percent check")
     b.add_argument("--phases", help="comma-separated phases to include, for example before,during,after")
