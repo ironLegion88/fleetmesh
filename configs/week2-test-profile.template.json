@@ -1,0 +1,33 @@
+{
+  "status": null,
+  "requester": {
+    "deadline_ms": null,
+    "freshness_ms": null,
+    "inflight_cap": null,
+    "local_workers": null,
+    "local_intra_op_threads": null,
+    "local_max_pending": null,
+    "local_service_estimate_ms": null,
+    "validation_estimate_ms": null,
+    "remote_attempt_estimate_ms": null,
+    "connect_timeout_ms": null,
+    "reconnect_backoff_ms": null
+  },
+  "helper": {
+    "workers": null,
+    "provider": null,
+    "intra_op_threads": null,
+    "max_pending": null,
+    "ingress_limit": null,
+    "ingress_headroom": null,
+    "waiter_limit": null,
+    "dedup_max_keys": null,
+    "cache_max_entries": null,
+    "cache_max_bytes": null,
+    "max_detections": null
+  },
+  "shared": {
+    "max_jpeg_bytes": null,
+    "max_pixels": null
+  }
+}

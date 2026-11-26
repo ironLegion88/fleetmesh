@@ -8,7 +8,8 @@ A quick orientation for people and agents. Read this before searching the tree. 
 | --- | --- |
 | `src/` | Implementation, installed as the `fleetmesh` package (`package-dir` in `pyproject.toml`). |
 | `manifests/` | Pinned JSON for models, labels and the COCO smoke subset. Packaged as `fleetmesh.manifests`. |
-| `tests/` | Workstation tests. Currently `test_probability_rounding.py` only. |
+| `tests/` | Workstation unit tests (`python -m unittest discover tests`). |
+| `configs/` | Run configuration templates. `week2-test-profile.template.json` is all nulls until the owner approves a profile. |
 | `docs/` | Public guides and the Checkpoint 1 documents. |
 | `runs/` | Local evidence, one directory per run ID. Ignored by Git. |
 | `artifacts/` | Downloaded model and dataset files. Ignored by Git. |
@@ -29,6 +30,10 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `profile_summary.py` | Trace parsing, percentiles, replay and helper-lifecycle checks, remote summaries, paired foreground comparison. |
 | `clock_domain.py` | Host and boot identity recorded with monotonic timestamps. |
 | `clock_qualification.py` | Stdlib-only chrony diagnostics. `collect` samples tracking, sources and sourcestats with wall and monotonic anchors. `bound` computes `CLOCK_UNCERTAINTY_MS` and continuity checks. |
+| `wire_status.py` | Week 2 failure reason to gRPC status map, `abort_with`, and client `AttemptOutcome` classification. |
+| `telemetry.py` | Week 2 schema-v1 JSONL `TraceWriter` with field validation. |
+| `runtime_config.py` | Week 2 strict JSON config loader producing frozen objects (ms in files, ns in objects). |
+| `faults.py` | Gated fault-plan loader and hook queries (`allow=True` required). |
 
 ## Documents
 
