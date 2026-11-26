@@ -72,11 +72,11 @@ Chrony is installed on both boards (Pi 4.6.1-3+deb13u2, Jetson 4.5-1ubuntu4.2) f
 - **History.** Half-span was picked after a first result, then rejected by the owner and the Reviewer. The owner first required full-span, then on 2026-11-27 chose drift-based. Run `week1-clock-20261126T201632Z` is the half-span record, with a 50 ms step threshold and no source-age term. Its data was recomputed under the final model. The Reviewer fixes (1 ms step threshold, source age, recorded arguments) apply to later runs.
 - **Decision.** Drift-based model, owner, 2026-11-27. Collector latency is reported, not gated.
 - **Supports.** Relative alignment of the Pi to the Jetson clock for shared starts and coverage checks. **Does not support.** Any absolute UTC claim, or a bound under link shaping.
-- **Open.** The 10% of the smallest cross-host timing margin check after the load pilot supplies the margin.
+- **Margin check.** The load pilot `week1-load-pilot-20261126T214615Z` supplied the margin: the smallest cross-host coverage margin was 2.18 s over 33 trials, so the 10 percent limit is 218 ms and the bound (at most 3 ms in those trials) passes.
 
 **Result under the frozen model: `CLOCK_UNCERTAINTY_MS` = 2, below the 5 ms bound** (run `week1-clock-20261126T205355Z`, 12 minute window, 145 samples per board at 5 s, no step, restart, reboot or source change, Pi selected the Jetson throughout). Terms: max Pi E 0.198 ms, Jetson |System time| 0.03 us, drift rate 37.6 ppm (Pi |Frequency| 26.8 + Skew 1.1, Jetson 10.3 + 0), worst gap 5.0 s, worst source age 47.7 s, max span 4.1 ms, drift allowance 1.79 ms. Comparisons: fixed 10 ppm 1 ms, half-span 4 ms, full-span 7 ms. Collector latency (reported, not gating): Pi median 0.17 ms and maximum 4.1 ms, Jetson median 0.81 ms and maximum 1.6 ms. A Pi management outage of about 5 minutes preceded the window and did not reboot or restart anything. Load stayed below 1.0 on both boards.
 
-The 10% of the smallest cross-host timing margin criterion needs the margin from the approved pilot. The bound supports relative alignment only, not absolute UTC.
+The 10% of the smallest cross-host timing margin criterion is evaluated in the load pilot result below. The bound supports relative alignment only, not absolute UTC.
 
 Collect diagnostics with `src/clock_qualification.py`: `collect` writes tracking records with anchors and spans plus slower sources snapshots before, during and after a window, and `bound` applies the formulas above and the continuity checks. Raw evidence stays under `runs/`.
 
@@ -179,6 +179,32 @@ python -m fleetmesh.profiling summarize --trace "$TRIAL/remote.jsonl" --helper-t
 For a physical two-host profile, supply the full-run [clock bound](#establish-and-verify-clock-alignment) as `CLOCK_UNCERTAINTY_MS`. The summary uses it to verify that the helper covered the requester measurement interval. It uses host-local monotonic intervals for all latency calculations. On a single-host loopback run, omit the uncertainty argument and use the shared boot and monotonic clock.
 
 Repeat at multiple draft rates covering light load through saturation, on both the normal and constrained Ethernet conditions. Compare offered and successful counts, achieved throughput, tails, refusals and overflows across the saved summaries. Summary percentiles use nearest rank. The requester RPC interval minus the whole matched helper handler interval is an **unattributed residual**. It can contain transport, gRPC parsing and framing, scheduling outside the handler and other instrumentation gaps. The helper's entry-to-dispatch interval covers handler validation. gRPC-internal queue depth, framework time before handler entry and one-way transport are unavailable in these traces.
+
+### Remote load pilot result (draft settings)
+
+Run `week1-load-pilot-20261126T214615Z` (Pi requester to the Jetson helper over the direct link, normal condition, no shaping). Method: the helper ran in the CUDA venv (onnxruntime-gpu 1.32.0, CUDA then CPU provider, 6 threads, 1 worker, 10 warmups before it reported ready), the Pi used its CPU venv with steady schedules, 5 s RPC timeout, 4 client workers and an in-flight cap of 4, 30 s ramp steps and 60 s sweep trials. Every trial started a fresh warm helper, drained it with a `helper_stopped` check, and collected Pi and Jetson clock diagnostics before, during and after. Jetson power mode read 25 W before and after every trial (67 reads). Pi `get_throttled` read `0x0` in all 67 snapshots. All 33 accepted trials qualified under the drift-based bound (1 to 3 ms, maximum 3 ms, below the 5 ms bound).
+
+**Ramp (4 client workers).** The successful-request rate follows the offered rate up to 16.1 per second with every request answered `OK`. At 23.8 per second, 24.5 percent are refused with `RESOURCE_EXHAUSTED`. At 32.3 per second only 16.2 per second succeed (50.2 percent), at 47.6 per second 23.5 and at 62.5 per second 29.0 (46.3 percent). The completed rate rises again under heavy overload because the single-worker helper has no waiting room and refuses whatever arrives while it is busy, so it is not capacity in the usual sense. The driver's stop rule (success flattening) did not trigger on this non-monotonic curve, so the ramp ran all 12 rates; its automatic capacity (28.97 per second, the maximum delivered) is the overload ceiling, not the knee.
+
+**Sweep.** Offered rates of 0.25, 0.5, 0.8, 1, 1.25, 1.5 and 2 times a reference of 16 per second (the highest clean ramp rate, chosen by the Implementer from the ramp; owner approval pending), three balanced blocks (randomized, rotated and alternating order), 21 trials, `normal` arm only. Latency is for successful responses (Pi submission to validated reply), median of the three per-trial percentiles in milliseconds.
+
+| Offered per s | Completed per s | Success | p50 | p95 | p99 |
+| --- | --- | --- | --- | --- | --- |
+| 4.00 | 4.01 | 100 % | 52.2 | 58.8 | 62.4 |
+| 8.00 | 8.01 | 100 % | 52.0 | 58.1 | 63.4 |
+| 12.82 | 12.83 | 100 % | 47.6 | 56.7 | 61.3 |
+| 16.13 | 16.11 | 99.9 % | 43.8 | 54.5 | 58.7 |
+| 20.00 | 19.46 | 97.3 % | 38.9 | 50.1 | 55.5 |
+| 23.81 | 20.44 | 85.8 % | 35.3 | 52.0 | 54.7 |
+| 32.26 | 16.23 | 50.3 % | 43.7 | 54.0 | 57.7 |
+
+All failures were helper `RESOURCE_EXHAUSTED` refusals (gRPC admission with one worker). There were no timeouts, expiries or client overflows, and per-rate completed rates varied by under 0.4 per second between blocks except at 23.8 per second (19.4 to 22.1). The knee is between 16 and 20 offered requests per second: 99.9 percent success at 16.1 and 97.3 percent at 20. Completed throughput peaks near 20 per second in the sweep.
+
+- **Latency falls as load rises.** The helper's worker time per request p50 drops from 47 ms at 4 per second to 31 ms at 24 per second and 26.6 ms at 62.5 per second, close to the 25 ms of the local CUDA profile. The Jetson GPU governor idles at low clocks between sparse requests, so a lightly loaded helper is slower than the busy-state profile. Pace estimates and any reservation policy should not use the busy-state 25 ms for sparse requests.
+- **4 versus 8 workers.** Not run. The peak in-flight count at offer time never exceeded 2 against a cap of 4 at any rate (including 62.5 per second), and the refusals come from the helper, not from the client cap, so more client workers have no headroom to use. A single 8-worker repeat would only add queueing at the helper.
+- **Clock and margin.** Smallest cross-host timing margins over all 33 trials: helper ready to scheduled start 65.6 s, last requester outcome to helper stop request 2.18 s (trial `b1-normal-p50-w4`). The smallest overall is 2.18 s, so 10 percent is 218 ms against a bound of at most 3 ms, and the 10 percent check passes. The margin here is the coverage margin the summary tests, not an RPC timing margin. The bound is for relative alignment of the Pi to the Jetson only.
+- **Driver faults found and fixed.** The summaries were written as UTF-16 by PowerShell redirection, so the capacity step read nothing (capacity blank in the log); the readers now accept UTF-8 and UTF-16 and the driver writes UTF-8. A `job-status` ssh call hung for over four minutes in trial `b1-normal-p125-w4` and exceeded the 210 s limit. That attempt is kept as failed, with its raw data, and it was repeated as `-a2`. All driver ssh and scp calls now run with redirected stdio and a hard timeout. Both fixes are in the ignored driver directory.
+- **Caveats.** Single ambient condition, one helper process per trial, the Pi at its CPU governor defaults, draft sweep reference of 16 per second.
 
 ## Pair Jetson foreground trials
 
