@@ -5,10 +5,14 @@ Stdlib only, so it can run on a board without the FleetMesh environment.
     python3 clock_qualification.py collect --out pi.jsonl --interval 5 --duration 600 --phase during
     python3 clock_qualification.py bound --mode local --client pi.jsonl --reference jetson.jsonl
 
-``collect`` appends one JSON record per sample with wall and monotonic anchors, boot
-and chronyd identity, and raw ``chronyc -c`` tracking, sources and sourcestats output.
-``bound`` applies the documented per-sample bound E = |System time| + root dispersion +
-root delay / 2, adds a drift and sampling allowance, and checks source continuity.
+``collect`` keeps one persistent ``chronyc -c`` process and sends ``tracking`` to it once
+per interval. Wall and monotonic anchors are taken on the board immediately before the
+request is written and after the reply line is read, so each sample records the whole
+request-to-reply span. Sources, sourcestats and chronyd identity are gathered on a slower
+cadence by separate spawns and are never inside a charged span. ``bound`` applies the
+documented per-sample bound E = |System time| + root dispersion + root delay / 2, adds a
+drift allowance and the full measured span of the tracking exchange of both hosts, and
+checks source continuity. The spans are collector latency, reported separately.
 """
 import argparse
 import json
@@ -17,15 +21,18 @@ import subprocess
 import sys
 import time
 
+# Wall-versus-monotonic disagreement between consecutive samples above this means a step.
+# Chrony slews at tens of ppm in practice (about 0.15 ms per 5 s), and the recorded
+# disagreement is a few microseconds, so 1 ms separates a step from slewing.
+STEP_THRESHOLD_MS = 1.0
+
 
 def _run(cmd):
-    t0 = time.monotonic_ns()
     try:
         out = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
-        text = out.stdout.strip() if out.returncode == 0 else "ERR rc=%d %s" % (out.returncode, out.stderr.strip())
+        return out.stdout.strip() if out.returncode == 0 else "ERR rc=%d %s" % (out.returncode, out.stderr.strip())
     except (OSError, subprocess.TimeoutExpired) as exc:
-        text = "ERR %s" % exc
-    return text, time.monotonic_ns() - t0
+        return "ERR %s" % exc
 
 
 def _read(path):
@@ -41,50 +48,86 @@ def parse_tracking(line):
     f = line.split(",")
     if len(f) < 14:
         return None
+    try:
+        return {
+            "ref_id": f[0], "ref_name": f[1], "stratum": int(f[2]), "ref_time": float(f[3]),
+            "system_time_s": float(f[4]), "last_offset_s": float(f[5]), "rms_offset_s": float(f[6]),
+            "freq_ppm": float(f[7]), "resid_freq_ppm": float(f[8]), "skew_ppm": float(f[9]),
+            "root_delay_s": float(f[10]), "root_dispersion_s": float(f[11]),
+            "update_interval_s": float(f[12]), "leap": f[13],
+        }
+    except ValueError:
+        return None
+
+
+class Reader:
+    """Persistent chronyc session: one spawn, then one request and one reply line per sample."""
+
+    def __init__(self):
+        self.proc = subprocess.Popen(["chronyc", "-c"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     text=True, bufsize=1)
+
+    def tracking(self):
+        wall0, mono0 = time.time_ns(), time.monotonic_ns()
+        self.proc.stdin.write("tracking\n")
+        self.proc.stdin.flush()
+        line = self.proc.stdout.readline().strip()
+        mono1, wall1 = time.monotonic_ns(), time.time_ns()
+        return line, wall0, mono0, wall1, mono1
+
+    def close(self):
+        try:
+            self.proc.stdin.close()
+            self.proc.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            self.proc.kill()
+
+
+def tracking_record(reader, phase, label, boot_id, host):
+    line, wall0, mono0, wall1, mono1 = reader.tracking()
     return {
-        "ref_id": f[0], "ref_name": f[1], "stratum": int(f[2]), "ref_time": float(f[3]),
-        "system_time_s": float(f[4]), "last_offset_s": float(f[5]), "rms_offset_s": float(f[6]),
-        "freq_ppm": float(f[7]), "resid_freq_ppm": float(f[8]), "skew_ppm": float(f[9]),
-        "root_delay_s": float(f[10]), "root_dispersion_s": float(f[11]),
-        "update_interval_s": float(f[12]), "leap": f[13],
+        "kind": "tracking", "label": label, "phase": phase, "host": host, "boot_id": boot_id,
+        "wall_ns_start": wall0, "mono_ns_start": mono0, "wall_ns_end": wall1, "mono_ns_end": mono1,
+        "span_ns": mono1 - mono0, "tracking_csv": line,
     }
 
 
-def sample(phase, label):
-    wall0 = time.time_ns()
-    mono0 = time.monotonic_ns()
-    tracking, d1 = _run(["chronyc", "-c", "tracking"])
-    sources, d2 = _run(["chronyc", "-c", "sources"])
-    sourcestats, d3 = _run(["chronyc", "-c", "sourcestats"])
-    # Anchor again after the calls so the sample spans [mono0, mono1].
-    wall1 = time.time_ns()
-    mono1 = time.monotonic_ns()
-    pid, _ = _run(["systemctl", "show", "chrony", "-p", "MainPID", "--value"])
-    started, _ = _run(["systemctl", "show", "chrony", "-p", "ActiveEnterTimestampMonotonic", "--value"])
+def slow_record(phase, label, boot_id):
     return {
-        "label": label, "phase": phase, "host": _read("/etc/hostname"),
-        "boot_id": _read("/proc/sys/kernel/random/boot_id"),
-        "wall_ns_start": wall0, "mono_ns_start": mono0, "wall_ns_end": wall1, "mono_ns_end": mono1,
-        "call_ns": {"tracking": d1, "sources": d2, "sourcestats": d3},
-        "chronyd_pid": pid, "chrony_active_enter_mono_us": started,
-        "tracking_csv": tracking, "sources_csv": sources.splitlines(), "sourcestats_csv": sourcestats.splitlines(),
+        "kind": "slow", "label": label, "phase": phase, "boot_id": boot_id,
+        "wall_ns": time.time_ns(), "mono_ns": time.monotonic_ns(),
+        "chronyd_pid": _run(["systemctl", "show", "chrony", "-p", "MainPID", "--value"]),
+        "chrony_active_enter_mono_us": _run(["systemctl", "show", "chrony", "-p", "ActiveEnterTimestampMonotonic", "--value"]),
+        "sources_csv": _run(["chronyc", "-c", "sources"]).splitlines(),
+        "sourcestats_csv": _run(["chronyc", "-c", "sourcestats"]).splitlines(),
     }
 
 
 def collect(args):
-    deadline = time.monotonic() + args.duration if args.duration else None
-    next_tick = time.monotonic()
-    with open(args.out, "a") as out:
-        while True:
-            phase = (_read(args.phase_file) if args.phase_file else "") or args.phase
-            out.write(json.dumps(sample(phase, args.label)) + "\n")
-            out.flush()
-            next_tick += args.interval
-            if deadline is not None and next_tick > deadline:
-                break
-            time.sleep(max(0.0, next_tick - time.monotonic()))
-            if args.stop_file and _read(args.stop_file):
-                break
+    host = _read("/etc/hostname")
+    boot_id = _read("/proc/sys/kernel/random/boot_id")
+    reader = Reader()
+    start = time.monotonic()
+    deadline = start + args.duration if args.duration else None
+    next_tick, count = start, 0
+    try:
+        with open(args.out, "a") as out:
+            while True:
+                phase = (_read(args.phase_file) if args.phase_file else "") or args.phase
+                out.write(json.dumps(tracking_record(reader, phase, args.label, boot_id, host)) + "\n")
+                if count % args.slow_every == 0:
+                    # Runs after the charged exchange. The next tick absorbs the time it takes.
+                    out.write(json.dumps(slow_record(phase, args.label, boot_id)) + "\n")
+                out.flush()
+                count += 1
+                next_tick += args.interval
+                if deadline is not None and next_tick > deadline:
+                    break
+                time.sleep(max(0.0, next_tick - time.monotonic()))
+                if args.stop_file and _read(args.stop_file):
+                    break
+    finally:
+        reader.close()
 
 
 def load(path):
@@ -92,33 +135,34 @@ def load(path):
     with open(path) as handle:
         for line in handle:
             rec = json.loads(line)
-            rec["t"] = parse_tracking(rec["tracking_csv"]) if not rec["tracking_csv"].startswith("ERR") else None
+            if rec["kind"] == "tracking":
+                rec["t"] = parse_tracking(rec["tracking_csv"])
             rows.append(rec)
     return rows
 
 
+def _pct(values, q):
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, max(0, math.ceil(q * len(ordered)) - 1))]
+
+
 def host_summary(rows, phases, expect_ref, expect_source):
-    usable, problems = [], []
-    for rec in rows:
-        if phases and rec["phase"] not in phases:
-            continue
-        if rec["t"] is None:
-            problems.append("unreadable tracking at mono %d" % rec["mono_ns_start"])
-            continue
-        usable.append(rec)
+    keep = [r for r in rows if not phases or r["phase"] in phases]
+    usable = [r for r in keep if r["kind"] == "tracking" and r["t"] is not None]
+    slow = [r for r in keep if r["kind"] == "slow"]
+    problems = ["unreadable tracking at mono %d" % r["mono_ns_start"]
+                for r in keep if r["kind"] == "tracking" and r["t"] is None]
     if not usable:
         return None
     mono = [r["mono_ns_start"] for r in usable]
     gaps = [(b - a) / 1e9 for a, b in zip(mono, mono[1:])] or [0.0]
     for key in ("boot_id", "chronyd_pid", "chrony_active_enter_mono_us"):
-        if len({r[key] for r in usable}) > 1:
+        if len({r.get(key) for r in keep if key in r}) > 1:
             problems.append("%s changed (reboot or daemon restart)" % key)
     for prev, cur in zip(usable, usable[1:]):
         wall_d = (cur["wall_ns_start"] - prev["wall_ns_start"]) / 1e6
         mono_d = (cur["mono_ns_start"] - prev["mono_ns_start"]) / 1e6
-        # Slewing at the chrony maximum of 83333 ppm is far above ordinary corrections;
-        # a wall-versus-monotonic discrepancy above 50 ms per interval means a step.
-        if abs(wall_d - mono_d) > 50.0:
+        if abs(wall_d - mono_d) > STEP_THRESHOLD_MS:
             problems.append("wall clock stepped %.3f ms near mono %d" % (wall_d - mono_d, cur["mono_ns_start"]))
     refs = {r["t"]["ref_id"] for r in usable}
     if len(refs) > 1:
@@ -128,20 +172,34 @@ def host_summary(rows, phases, expect_ref, expect_source):
     if any(r["t"]["leap"] != "Normal" for r in usable):
         problems.append("leap status not Normal")
     if expect_source:
-        for r in usable:
+        if not slow:
+            problems.append("no sources snapshot to confirm the selected source")
+        for r in slow:
             sel = [l.split(",") for l in r["sources_csv"] if l.split(",")[1:2] == ["*"]]
             if not sel or sel[0][2] != expect_source:
-                problems.append("expected source %s not selected at mono %d" % (expect_source, r["mono_ns_start"]))
+                problems.append("expected source %s not selected at mono %d" % (expect_source, r["mono_ns"]))
                 break
+    # Age of the data behind each sample: wall anchor minus chrony's reference time.
+    ages = [r["wall_ns_start"] / 1e9 - r["t"]["ref_time"] for r in usable]
+    lastrx = []
+    for r in slow:
+        for l in r["sources_csv"]:
+            f = l.split(",")
+            if len(f) > 6 and f[6].lstrip("-").isdigit():
+                lastrx.append(int(f[6]))
+    spans = [r["span_ns"] / 1e9 for r in usable]
     e_terms = [abs(r["t"]["system_time_s"]) + r["t"]["root_dispersion_s"] + r["t"]["root_delay_s"] / 2 for r in usable]
     return {
-        "samples": len(usable), "window_s": (mono[-1] - mono[0]) / 1e9, "worst_gap_s": max(gaps),
-        "max_E_s": max(e_terms), "max_abs_system_time_s": max(abs(r["t"]["system_time_s"]) for r in usable),
+        "samples": len(usable), "slow_snapshots": len(slow), "window_s": (mono[-1] - mono[0]) / 1e9,
+        "worst_gap_s": max(gaps), "max_E_s": max(e_terms),
+        "max_abs_system_time_s": max(abs(r["t"]["system_time_s"]) for r in usable),
         "max_root_dispersion_s": max(r["t"]["root_dispersion_s"] for r in usable),
         "max_root_delay_s": max(r["t"]["root_delay_s"] for r in usable),
         "max_skew_ppm": max(r["t"]["skew_ppm"] for r in usable),
-        "max_call_s": max(sum(r["call_ns"].values()) for r in usable) / 1e9,
-        "max_tracking_call_s": max(r["call_ns"]["tracking"] for r in usable) / 1e9,
+        "max_reference_age_s": max(ages), "max_source_lastrx_s": max(lastrx) if lastrx else None,
+        "max_step_check_ms": max([abs((c["wall_ns_start"] - p["wall_ns_start"]) - (c["mono_ns_start"] - p["mono_ns_start"])) / 1e6
+                                  for p, c in zip(usable, usable[1:])] or [0.0]),
+        "collector_latency_s": {"p50": _pct(spans, 0.5), "p95": _pct(spans, 0.95), "max": max(spans)},
         "problems": problems,
     }
 
@@ -158,25 +216,28 @@ def bound(args):
     else:
         base = client["max_E_s"] + ref["max_E_s"]
     gap = max(client["worst_gap_s"], ref["worst_gap_s"])
-    drift = gap * args.drift_ppm * 1e-6
-    # The tracking reply is an instant inside the tracking call, which starts at the wall anchor.
-    # tracking-half-span: anchor at the call midpoint, so each host adds half its call span.
-    # full-span: add the whole collection (all three chronyc calls) per host, most conservative.
-    if args.sampling_model == "full-span":
-        sampling = client["max_call_s"] + ref["max_call_s"]
-    else:
-        sampling = (client["max_tracking_call_s"] + ref["max_tracking_call_s"]) / 2
+    # Drift basis: the longer of the worst sample gap and the oldest reference data in the window.
+    drift_basis_s = max(gap, client["max_reference_age_s"], ref["max_reference_age_s"] if args.mode == "common" else 0.0)
+    drift = drift_basis_s * args.drift_ppm * 1e-6
+    # Full-span model: the whole request-to-reply span of each host's tracking exchange.
+    sampling = client["collector_latency_s"]["max"] + ref["collector_latency_s"]["max"]
     total_s = base + drift + sampling
     bound_ms = max(1, math.ceil(total_s * 1000 - 1e-9))
     problems = ["client: " + p for p in client["problems"]] + ["reference: " + p for p in ref["problems"]]
     result = {
-        "mode": args.mode, "client": client, "reference": ref,
-        "base_s": base, "drift_ppm": args.drift_ppm, "drift_allowance_s": drift,
-        "sampling_model": args.sampling_model, "sampling_allowance_s": sampling, "total_s": total_s, "CLOCK_UNCERTAINTY_MS": bound_ms,
+        "arguments": {"mode": args.mode, "client": args.client, "reference": args.reference,
+                      "drift_ppm": args.drift_ppm, "expect_source": args.expect_source,
+                      "phases": args.phases, "timing_margin_ms": args.timing_margin_ms},
+        "client": client, "reference": ref,
+        "base_s": base, "drift_basis_s": drift_basis_s, "drift_allowance_s": drift,
+        "sampling_model": "full-span", "sampling_allowance_s": sampling,
+        "total_s": total_s, "CLOCK_UNCERTAINTY_MS": bound_ms,
         "meets_5ms": bound_ms <= 5 and not problems, "continuity_problems": problems,
     }
     if args.timing_margin_ms:
         result["meets_10pct_of_margin"] = bound_ms <= 0.1 * args.timing_margin_ms and not problems
+    else:
+        result["meets_10pct_of_margin"] = "not evaluated: smallest cross-host timing margin not yet known"
     print(json.dumps(result, indent=2))
     return 0 if not problems else 2
 
@@ -191,6 +252,7 @@ def main(argv=None):
     c.add_argument("--phase", default="during", help="before, during or after")
     c.add_argument("--phase-file", help="file whose content overrides --phase on each sample")
     c.add_argument("--stop-file")
+    c.add_argument("--slow-every", type=int, default=6, help="samples between sources and identity snapshots")
     c.add_argument("--label", default="")
     b = sub.add_parser("bound")
     b.add_argument("--mode", choices=["local", "common"], default="local")
@@ -199,7 +261,6 @@ def main(argv=None):
     b.add_argument("--drift-ppm", type=float, default=10.0, help="conservative relative drift rate")
     b.add_argument("--expect-source", help="numerical address the client must select")
     b.add_argument("--timing-margin-ms", type=float, help="smallest cross-host timing margin for the 10 percent check")
-    b.add_argument("--sampling-model", choices=["tracking-half-span", "full-span"], default="tracking-half-span")
     b.add_argument("--phases", help="comma-separated phases to include, for example before,during,after")
     args = parser.parse_args(argv)
     if args.cmd == "collect":
