@@ -132,11 +132,15 @@ class Detector:
     def _detections(self, values, ratio, image_width, image_height):
         if not np.isfinite(values).all():
             raise RuntimeError("non-finite YOLOX output")
-        if np.any((values[:, 4:] < 0) | (values[:, 4:] > 1)):
-            raise RuntimeError("YOLOX scores outside the pinned probability range")
-        best_ids = values[:, 5:].argmax(axis=1)
-        scores = values[:, 4] * values[np.arange(len(values)), 5 + best_ids]
         settings = self.model["output"]
+        tolerance = settings["probability_rounding_tolerance"]
+        probabilities = values[:, 4:]
+        if np.any((probabilities < -tolerance) | (probabilities > 1 + tolerance)):
+            raise RuntimeError("YOLOX scores outside the pinned probability range")
+        probabilities = np.clip(probabilities, 0, 1)
+        class_probabilities = probabilities[:, 1:]
+        best_ids = class_probabilities.argmax(axis=1)
+        scores = probabilities[:, 0] * class_probabilities[np.arange(len(values)), best_ids]
         chosen = scores > settings["score_threshold"]
         centers = (values[chosen, :2] + self.grid[chosen]) * self.strides[chosen]
         sizes = np.exp(values[chosen, 2:4]) * self.strides[chosen]

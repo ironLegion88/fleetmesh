@@ -38,7 +38,8 @@
       16,
       32
     ],
-    "score": "objectness times highest class probability",
+    "probability_rounding_tolerance": 1.1920928955078125e-7,
+    "score": "clamp tolerated objectness and class probabilities to [0,1] before ranking classes and multiplying objectness by the highest class probability",
     "score_threshold": 0.1,
     "score_comparison": ">",
     "nms": "class-agnostic pixel-inclusive IoU before clipping; reverse NumPy argsort score order",
