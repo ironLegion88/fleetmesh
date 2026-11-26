@@ -39,3 +39,12 @@ A running record of owner decisions with the options considered and the reasons,
 - **Plan approved** with a spike on gRPC reset behavior first, eight tasks landing one at a time, and board tests after the Week 1 sweep, run on the CUDA helper.
 - **Fault injection:** flagged hooks and a no-root Pi proxy, with fault plans rejected only for E1 to E3. Why: forced expiry and overflow stay deterministic and Week 4 failure runs stay possible.
 - **Still to approve at the first task:** test profile, E4 scale, margin, repeats, connect-time allowance, and the late-reply test delay.
+
+## Load pilot and later trials (27 Nov)
+
+- **Result.** The CUDA helper completed every request up to about 16 requests/s. The knee is between 16 and 20/s, where the helper refuses work. All failures were helper-side `RESOURCE_EXHAUSTED` refusals, with no timeouts, expiries or client overflow (`week1-load-pilot-20261126T214615Z`). Latency falls as load rises, apparently from GPU clock idling at low load.
+- **Eight workers not run.** Peak client in-flight never exceeded 2 against a cap of 4, and the refusals come from the helper, so more client workers cannot add capacity.
+- **Clock check closed.** All 33 accepted trials qualified with a bound of 1 to 3 ms. The 10%-of-margin limit holds under the coverage-margin reading (2.18 s margin) and under any deadline above 30 ms.
+- **Paired foreground trials** (27 Nov). Options: 8/s primary then 16/s if time, both rates, or skip. Chosen: 8/s primary (125 ms period, 100% success), 16/s stress only if time allows. Foreground at 100 ms period, 40 ms jitter, 100 ms deadline, cap 2, 300 offers, 3 repeats, CUDA. Why: above the knee the helper only refuses, so 8/s measures the realistic effect of borrowing on the Jetson's own task.
+- **Constrained link** (27 Nov). Chosen: 10 Mbit/s with +20 ms and no extra loss on Pi egress, NTP unshaped, offered 4, 8, 12.8 and 16/s, run only if time allows. Why: the mean request is 154 KB, so 10 Mbit/s caps the link near 8/s and shows the case the fallback policies exist for.
+- **Talking point:** the helper's capacity limit is a policy problem, not a network one. Past 16/s it fails fast instead of queuing, which is why admission and fallback matter.
