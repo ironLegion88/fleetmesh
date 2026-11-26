@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetMesh Sim Viewer</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="view.css">
+<script>window.FM={D:{},put:function(s,p,o){this.D[s+'|'+p]=o;}};</script>
+<script src="data/index.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><filter id="rough"><feTurbulence baseFrequency=".04" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.5"/></filter></svg>
+<div id="vp"><div id="stage" class="paper">
+  <header id="top">
+    <h1 class="display" id="title" data-jitter>FleetMesh Sim</h1>
+    <nav id="scen" aria-label="Scenario"></nav>
+    <div id="topr">
+      <button class="band btn" id="cmpbtn" aria-pressed="false">Compare</button>
+    </div>
+  </header>
+  <div id="banner" role="note">
+    <span class="bn-star star"></span>
+    <b>SIMULATION</b> calibrated from measured Week 1 numbers, not a measured result
+    <button class="btn bn-btn" id="calbtn" aria-expanded="false" aria-controls="calpanel">What is measured vs assumed</button>
+  </div>
+  <main id="main"></main>
+  <footer id="ctl">
+    <button class="band btn" id="play" title="Play / pause (space)">Play</button>
+    <button class="band btn alt" id="rewind" title="Restart (Home)">Restart</button>
+    <div id="scrub"><canvas id="scrubc"></canvas><input id="seek" type="range" min="0" max="1000" value="0" aria-label="Timeline"></div>
+    <div id="clock" class="label">t 0.0 s</div>
+    <div id="speeds" role="group" aria-label="Speed"></div>
+  </footer>
+  <aside id="calpanel" class="card" hidden></aside>
+  <div id="err" hidden></div>
+</div></div>
+<script src="calib.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

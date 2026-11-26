@@ -1,0 +1,88 @@
+/* FleetMesh "Red Bold Scrapbook" tokens + utilities.
+   Source: Canva "Red Bold Scrapbook Team Project Presentation". Needs the SVG #rough filter (see STYLE.md / style-demo.html) for jagged display letters. */
+@font-face{font-family:'Londrina Solid';font-weight:900;src:url(fonts/LondrinaSolid-Black.ttf)}
+@font-face{font-family:'Londrina Solid';font-weight:400;src:url(fonts/LondrinaSolid-Regular.ttf)}
+@font-face{font-family:'Schoolbell';font-weight:400;src:url(fonts/Schoolbell-Regular.ttf)}
+
+/* local copy of ../tokens.css: fonts self-hosted, Google import removed */
+:root{
+  /* paper (kraft/cream, crumpled) */
+  --paper:#F2DAAE; --paper-hi:#F6E0B4; --paper-lo:#E4CCA4; --paper-crease:#D9BE92;
+  /* ink */
+  --maroon:#662121; --maroon-soft:#753630; --ink:#13110E; --brown-shadow:#C49C7C;
+  /* stickers / cards */
+  --sticker:#FBE4C8; --sticker-hi:#FCEDE3; --polaroid:#FFFFFF; --polaroid-aged:#F1F1EB; --tape-gray:#DAD4C8;
+  /* derived chart/status accents (NOT in reference; same warm family) */
+  --brick:#A3453A; --ochre:#C9923F; --olive:#6F7B46; --slate:#4F5B66;
+  --ok:var(--olive); --warn:var(--ochre); --bad:var(--brick);
+  /* type */
+  --font-display:'Londrina Solid','NF Pagkaki','Impact',sans-serif;   /* reference uses NF Pagkaki (Canva only) */
+  --font-body:'Schoolbell','Gochi Hand','Comic Sans MS',cursive;
+  --font-label:'Londrina Solid','Impact',sans-serif;
+  /* motion */
+  --ease-slide:cubic-bezier(.65,0,.35,1); --ease-out:cubic-bezier(.22,1,.36,1); --ease-pop:cubic-bezier(.34,1.56,.64,1);
+  --t-slide:850ms; --t-enter:700ms; --stagger:110ms;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--maroon);font-family:var(--font-body);font-size:20px;line-height:1.45}
+
+/* ---------- paper texture (no image file): crumpled-paper lighting via SVG filter ---------- */
+.paper{position:relative;background-color:var(--paper);isolation:isolate}
+.paper::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:1;
+  background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='900' height='600'><filter id='c'><feTurbulence type='fractalNoise' baseFrequency='.006 .012' numOctaves='5' seed='7'/><feDiffuseLighting lighting-color='%23FBE2B4' surfaceScale='4'><feDistantLight azimuth='45' elevation='75'/></feDiffuseLighting></filter><rect width='100%25' height='100%25' filter='url(%23c)'/></svg>");
+  background-size:900px 600px}
+
+/* ---------- type ---------- */
+.display{font-family:var(--font-display);font-weight:900;text-transform:uppercase;letter-spacing:.01em;line-height:.92;color:var(--maroon);filter:url(#rough)}
+.display .ch{display:inline-block;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}
+.label{font-family:var(--font-label);font-weight:400;text-transform:uppercase;letter-spacing:.04em}
+.script{font-family:var(--font-body);font-size:2.2em}
+.justify{text-align:justify}
+
+/* ---------- components ---------- */
+.band{display:inline-block;background:var(--maroon);color:var(--paper-hi);padding:.35em 1.1em;font-family:var(--font-label);text-transform:uppercase;letter-spacing:.05em}
+.polaroid{background:var(--polaroid);padding:12px 12px 52px;box-shadow:0 6px 14px rgba(70,40,10,.28),0 1px 2px rgba(0,0,0,.25);transform:rotate(var(--rot,-3deg));position:relative}
+.polaroid.aged{background:var(--polaroid-aged)}
+.polaroid>.photo{aspect-ratio:1/1;background-color:var(--paper-lo);display:block;width:100%;overflow:hidden}
+.polaroid>.cap{position:absolute;left:0;right:0;bottom:14px;text-align:center;font-family:var(--font-display);font-weight:900;text-transform:uppercase;color:var(--maroon);font-size:20px}
+/* die-cut sticker: cream border + hard black offset shadow */
+.cutout{filter:drop-shadow(3px 0 0 var(--sticker)) drop-shadow(-3px 0 0 var(--sticker)) drop-shadow(0 3px 0 var(--sticker)) drop-shadow(0 -3px 0 var(--sticker)) drop-shadow(8px 8px 0 var(--ink))}
+.cutout.soft{filter:drop-shadow(3px 0 0 var(--sticker)) drop-shadow(-3px 0 0 var(--sticker)) drop-shadow(0 3px 0 var(--sticker)) drop-shadow(0 -3px 0 var(--sticker)) drop-shadow(5px 5px 0 var(--brown-shadow))}
+.sticker-gray{background:var(--tape-gray);padding:14px;display:inline-block;clip-path:polygon(2% 6%,30% 0,60% 4%,98% 2%,100% 40%,97% 96%,60% 100%,25% 97%,0 100%,3% 50%);transform:rotate(var(--rot,-6deg))}
+/* halftone (threshold trick): gradient x dot tile, then crank contrast. Multiply onto paper. */
+.halftone{--dot:7px;background:linear-gradient(var(--ang,160deg),#8c8c8c 0%,#c2c2c2 50%,#f4f4f4 100%),radial-gradient(circle at 50% 50%,#000 0,#fff 72%) 0 0/var(--dot) var(--dot);background-blend-mode:multiply;filter:grayscale(1) contrast(9);mix-blend-mode:multiply}
+.tape{position:absolute;width:90px;height:26px;background:rgba(222,205,170,.7);box-shadow:0 1px 2px rgba(0,0,0,.2);transform:rotate(var(--rot,-8deg));clip-path:polygon(0 8%,4% 0,8% 10%,100% 0,96% 50%,100% 100%,6% 92%,0 100%,3% 50%)}
+.card,.tile{background:var(--paper-hi);border:3px solid var(--maroon);box-shadow:6px 6px 0 var(--maroon);padding:14px 16px;position:relative}
+.card.torn{border:0;box-shadow:none;background:var(--sticker);clip-path:polygon(0 2%,12% 0,30% 2%,55% 0,80% 2%,100% 0,99% 40%,100% 98%,70% 100%,40% 98%,15% 100%,0 97%,1% 50%)}
+.tile .t-label{font-family:var(--font-label);text-transform:uppercase;font-size:14px;letter-spacing:.06em}
+.tile .t-val{font-family:var(--font-display);font-weight:900;font-size:56px;line-height:1}
+.num-bullet{font-family:var(--font-display);font-weight:900;font-size:34px}
+.star{width:48px;height:48px;display:inline-block;background:no-repeat center/contain url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 50 50'><path d='M25 3l6 15 16 1-12 10 4 16-14-9-14 9 4-16L3 19l16-1z' fill='none' stroke='%23662121' stroke-width='2.2' stroke-linejoin='round'/></svg>")}
+table.scrap{border-collapse:collapse;width:100%}
+table.scrap th{background:var(--maroon);color:var(--paper-hi);font-family:var(--font-label);text-transform:uppercase;text-align:left;padding:6px 10px;font-weight:400}
+table.scrap td{padding:6px 10px;border-bottom:2px dashed var(--maroon)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:16px}
+.legend i{display:inline-block;width:14px;height:14px;margin-right:6px;border:2px solid var(--maroon);vertical-align:-2px}
+
+/* ---------- motion ---------- */
+@keyframes enter-left{from{opacity:0;transform:translateX(-120%) rotate(-8deg)}to{opacity:1;transform:none}}
+@keyframes enter-right{from{opacity:0;transform:translateX(120%) rotate(6deg)}to{opacity:1;transform:rotate(var(--rot,0deg))}}
+@keyframes enter-up{from{opacity:0;transform:translateY(60px)}to{opacity:1;transform:none}}
+@keyframes pop{0%{opacity:0;transform:scale(.2) rotate(-25deg)}70%{opacity:1;transform:scale(1.12) rotate(4deg)}100%{transform:scale(1) rotate(var(--rot,0deg))}}
+@keyframes slide-out-left{to{transform:translateX(-115%)}}
+@keyframes slide-in-right{from{transform:translateX(115%)}to{transform:none}}
+@keyframes wiggle{0%,100%{transform:rotate(var(--rot,0deg))}25%{transform:rotate(calc(var(--rot,0deg) - 3deg))}75%{transform:rotate(calc(var(--rot,0deg) + 3deg))}}
+@keyframes boil{0%{transform:rotate(-.6deg)}33%{transform:rotate(.5deg) translate(1px,-1px)}66%{transform:rotate(-.3deg) translate(-1px,1px)}100%{transform:rotate(-.6deg)}}
+.a-left{animation:enter-left var(--t-enter) var(--ease-out) both}
+.a-right{animation:enter-right var(--t-enter) var(--ease-out) both}
+.a-up{animation:enter-up var(--t-enter) var(--ease-out) both}
+.a-pop{animation:pop 520ms var(--ease-pop) both}
+.a-wiggle:hover,.a-wiggle.on{animation:wiggle 420ms ease-in-out 2}
+.a-boil{animation:boil 600ms steps(1) infinite} /* optional, not seen in reference */
+.stagger>*{animation-delay:calc(var(--i,0)*var(--stagger))}
+.slide-out{animation:slide-out-left var(--t-slide) var(--ease-slide) both}
+.slide-in{animation:slide-in-right var(--t-slide) var(--ease-slide) both}
+@media (prefers-reduced-motion:reduce){*{animation-duration:1ms!important;animation-delay:0ms!important}}
+
+/* ---------- required once per page: jagged-edge filter for .display ---------- */
+/* <svg width="0" height="0"><filter id="rough"><feTurbulence baseFrequency=".04" numOctaves="2" seed="3"/><feDisplacementMap in="SourceGraphic" scale="3.5"/></filter></svg> */
