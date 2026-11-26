@@ -3,7 +3,7 @@
   "slides": [
     {"id":"title","layout":"cover","title":"Fleet|Mesh",
      "sub":"Borrow a nearby helper's compute, or fail safely.",
-     "band":"ML Systems / Monsoon 2026",
+     "band":"ML Systems / Sarthak Rathi",
      "bullets":["Pi 5 requester","Jetson Orin Nano helper","A deadline on every request","Local fallback"],
      "tags":[{"type":"measured","text":"Week 1 numbers"},{"type":"planned","text":"Weeks 2-4 design"}],
      "notes":"Open with the one-line idea. A Raspberry Pi 5 stands in for a vehicle or robot with limited compute. A Jetson Orin Nano is the nearby helper. Every request has a deadline, and if the helper cannot make it, the Pi runs the model itself. Say up front: Week 1 results are measured; Weeks 2 to 4 are design only."},
