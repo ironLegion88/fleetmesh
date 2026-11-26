@@ -1,0 +1,41 @@
+# Decisions and talking points
+
+A running record of owner decisions with the options considered and the reasons, written to be lifted into the report and slides. Dates are 2026 and decisions are the owner's. Run IDs name evidence under `runs/`. Update this file as decisions are made.
+
+## Clock alignment
+
+- **Reference source** (27 Nov). Options: Cloudflare NTP, wait for another management source, or the Jetson as the Pi's local reference over the direct link. Chosen: the Jetson, restricted to the Pi, NTP never shaped. Why: Cloudflare's best root delay was about 164 ms against a 5 ms budget, so no external source could qualify. Evidence: `week1-direct-c0c22b3`.
+- **Acceptance criteria** (27 Nov). Approved as drafted: bound of 5 ms or less, at most 10% of the smallest cross-host timing margin, 5 s sampling, no step, restart, reboot or source switch inside a measured window. The result supports relative alignment, not an absolute UTC claim.
+- **Sampling-error model** (27 Nov). Options: half-span, full-span, drift-based. Half-span (4 ms) was picked by the implementer after seeing a first result and was rejected. Full-span (7 ms to 16 ms depending on accounting) charges the time `chronyc` takes to start, which is collector latency, not clock error. Chosen: drift-based, which charges the gap and source age at the measured drift rate. Why: it is what physically limits alignment, the model was frozen before the final data, and an independent reviewer recomputed it. Result: 2 ms, passing (`week1-clock-20261126T205355Z`). Open: the 10% check needs the load pilot's smallest margin.
+- **Talking point:** a pass is only meaningful if the method was fixed before the data, so the post-hoc choice was disclosed and reversed.
+
+## Direct link
+
+- **Cable change** (27 Nov). The owner swapped the direct cable for CAT6A. The link went from 100 Mb/s to 1000 Mb/s with about 0.29 ms ICMP round trip. No cause is claimed. Earlier runs are labeled old-cable.
+- **Management path.** A laptop Wi-Fi change dropped the hotspot the boards use. The hotspot was restored and the boards rejoined. A later Pi dropout of about five minutes was recorded without a reboot or clock effect.
+
+## Profiling
+
+- **Warm profiling sizes** (27 Nov). Approved 10 warmups and about 64 images at 10 repetitions (640 samples per configuration) at one thread and all cores. Why: per-repetition p50 drift was 0.3 ms or less, so the sample is adequate. Evidence: `week1-cpu-warm-c0c22b3-20261126T205636Z`.
+- **Load and shaping drafts** (27 Nov). Approved offered rates of about 0.25 to 2 times capacity, 1 helper worker, 4 then 8 client workers if headroom exists, 60 s intervals, at least 3 balanced blocks, and a constrained arm of +20 ms on Pi egress with NTP unshaped. NTP stays unshaped through a band layout that bypasses UDP 123, an implementation detail.
+- **Power mode** (27 Nov). Options: keep 25 W, switch to maximum, or 25 W with a labeled maximum repeat later. Chosen: keep 25 W for comparability and add a repeat under separate approval. Why: Jetson CPU Tiny roughly ties the Pi (100.7 ms against 103.7 ms), and changing a board setting mid-evidence breaks comparability.
+
+## Accelerator
+
+- **Jetson CUDA** (27 Nov). Options: CPU only, CUDA, also TensorRT. Chosen: CUDA with ONNX Runtime 1.32.0 and 19 pinned NVIDIA packages in a separate environment. TensorRT deferred to extensions because its runtime adds 2.4 GB. Result: Tiny 24.8 ms p50 against 100.7 ms for six CPU threads, with all 2178 profiled nodes on CUDA and no CPU fallback (`week1-jetson-accel-3fea0df-20261126T212015Z`). Version 1.31.1 fails with no kernels for this GPU, a finding worth showing.
+- **Cross-provider tolerance** (27 Nov). Options: 1e-3, or disable TF32. Chosen: 1e-3 on confidence and normalized coordinates for Pi CPU against Jetson CUDA only, with TF32 on. Exact agreement stays for same-provider checks. Observed maxima were 3.4e-4 and 1.2e-4 (`week1-smoke-xprov-c0c22b3-20261126T214407Z`).
+- **Primary Jetson provider** (27 Nov). CUDA, so helper capacity is measured where it matters. The CPU profiles remain the baseline.
+- **Talking point:** borrowing only pays off with the accelerator, since CPU-only borrowing gave no advantage.
+
+## Process and engineering
+
+- **Agents and usage** (26 to 27 Nov). Five roles on cheaper models, Planner and Reviewer on Opus or Sol and the rest on Sonnet or Terra, with handoffs passed on unchanged, short contexts and warm reuse. Why: usage limits.
+- **Git** (26 to 27 Nov). Small changes go directly to `main`. A branch is used only for a larger work stream, merged with `--no-ff` and a conventional merge commit, then deleted. Why: owner dislikes many branches and wants explicit merge records.
+- **Credentials.** Leave the shared board password as is. Why: isolated link, key-based SSH, sudo only. A brief stray write to a config file was checked and cleared.
+- **Independent review caught real issues** in the clock model, the Week 2 retry and channel behavior, and the pre-admission pixel check, each fixed before use.
+
+## Week 2 (27 Nov)
+
+- **Plan approved** with a spike on gRPC reset behavior first, eight tasks landing one at a time, and board tests after the Week 1 sweep, run on the CUDA helper.
+- **Fault injection:** flagged hooks and a no-root Pi proxy, with fault plans rejected only for E1 to E3. Why: forced expiry and overflow stay deterministic and Week 4 failure runs stay possible.
+- **Still to approve at the first task:** test profile, E4 scale, margin, repeats, connect-time allowance, and the late-reply test delay.
