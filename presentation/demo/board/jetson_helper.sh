@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# Jetson: start/stop/restart the fleetmesh helper (CUDA first, CPU second) for the live demo.
-# Run later, when the boards are free. Needs no sudo. Output goes to $DEMO_DIR/helper.jsonl, which
-# stats_agent.py tails. Same flags as docs/testbed-setup.md; set the variables below.
+# Jetson: start/stop/restart the fleetmesh helper (CUDA first, CPU second) for the live demo. No sudo.
+# start/restart return only after the helper has warmed up and logged helper_ready (or fail after 90 s).
+# Output goes to $DEMO_DIR/helper.jsonl, which stats_agent.py tails.
 set -euo pipefail
-DEMO_DIR="${DEMO_DIR:-$HOME/fleetmesh-demo}"
-FM_DIR="${FM_DIR:-$HOME/fleetmesh}"                 # checkout with artifacts/
-VENV="${VENV:-$FM_DIR/.venv-accel}"                  # accelerator venv (onnxruntime-gpu 1.32.0)
-: "${JETSON_IP:?}" "${PI_IP:?}"
-PORT="${PORT:-50051}"; WORKERS="${WORKERS:-2}"; THREADS="${JETSON_THREADS:-2}"
-MAX_JPEG_BYTES="${MAX_JPEG_BYTES:-2000000}"; MAX_PIXELS="${MAX_PIXELS:-2000000}"
+. "$(dirname "$0")/env.sh"
+VENV="${VENV:-$HOME/fleetmesh-accel/venv-1.32.0}"     # onnxruntime-gpu 1.32.0 (CUDA), fleetmesh c0c22b3
+PORT="${PORT:-50051}"; WORKERS="${WORKERS:-2}"; THREADS="${JETSON_THREADS:-2}"; WARMUP="${WARMUP:-5}"
 PIDFILE="$DEMO_DIR/helper.pid"
 stop() {
   if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
@@ -20,17 +17,24 @@ stop() {
 }
 start() {
   stop
-  cd "$FM_DIR"
-  nohup "$VENV/bin/python" -m fleetmesh --root "$FM_DIR/artifacts" helper --site jetson --revision demo \
+  cd "$HANDOFF"
+  setsid nohup "$VENV/bin/python" -B -m fleetmesh --root "$ASSETS" helper --site jetson --revision demo \
     --bind "$JETSON_IP" --port "$PORT" --pi-ip "$PI_IP" \
     --provider CUDAExecutionProvider --provider CPUExecutionProvider --intra-op-threads "$THREADS" \
-    --max-jpeg-bytes "$MAX_JPEG_BYTES" --max-pixels "$MAX_PIXELS" --workers "$WORKERS" \
-    --warmup 5 --warmup-dataset "$FM_DIR/manifests/coco-val2017-smoke.json" \
+    --max-jpeg-bytes 2097152 --max-pixels 4194304 --workers "$WORKERS" \
+    --warmup "$WARMUP" --warmup-dataset "$DATASET" \
     > "$DEMO_DIR/helper.jsonl" 2> "$DEMO_DIR/helper.err" < /dev/null &
   echo $! > "$PIDFILE"
+  for _ in $(seq 90); do
+    grep -q '"helper_ready"' "$DEMO_DIR/helper.jsonl" 2>/dev/null && { echo "helper ready pid $(cat "$PIDFILE")"; return 0; }
+    kill -0 "$(cat "$PIDFILE")" 2>/dev/null || { echo "helper exited"; tail -n 5 "$DEMO_DIR/helper.err"; return 1; }
+    sleep 1
+  done
+  echo "helper not ready in 90 s"; return 1
 }
 case "${1:-}" in
   start|restart) start ;;
-  stop) stop ;;
-  *) echo "usage: $0 start|stop|restart" >&2; exit 2 ;;
+  stop) stop; echo "helper stopped" ;;
+  status) if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then echo "helper up pid $(cat "$PIDFILE")"; else echo "helper down"; fi ;;
+  *) echo "usage: $0 start|stop|restart|status" >&2; exit 2 ;;
 esac

@@ -81,7 +81,8 @@ class Backend:
         from fleetmesh.artifacts import MANIFESTS, model_paths, observations
         from fleetmesh.detector import Detector, ModelOptions
         root = Path(args.root)
-        _, items = observations(MANIFESTS / "coco-val2017-smoke.json", root)
+        manifest_path = Path(args.dataset) if args.dataset else MANIFESTS / "coco-val2017-smoke.json"
+        _, items = observations(manifest_path, root)
         self.images = []
         for entry, path in items:
             jpeg = path.read_bytes()
@@ -97,8 +98,14 @@ class Backend:
 
     def open_remote(self):
         from fleetmesh import inference_pb2_grpc as binding
-        from fleetmesh.rpc import open_channel
-        self.channel = open_channel(self.args.jetson_ip, self.args.port, self.args.max_jpeg_bytes)
+        import grpc
+        from fleetmesh.rpc import endpoint, transport_options
+        # Same channel as fleetmesh.rpc.open_channel plus short reconnect backoff, so the demo notices a restarted
+        # helper within about half a second (gRPC's default backoff grows to minutes after a few refused connects).
+        reconnect = (("grpc.initial_reconnect_backoff_ms", 200), ("grpc.min_reconnect_backoff_ms", 200),
+                     ("grpc.max_reconnect_backoff_ms", 500))
+        self.channel = grpc.insecure_channel(endpoint(self.args.jetson_ip, self.args.port),
+                                             options=transport_options(self.args.max_jpeg_bytes) + reconnect)
         self.stub = binding.InferenceServiceStub(self.channel)
         self.run_id = uuid.uuid4()
 
@@ -164,6 +171,7 @@ def main(argv=None):
     p.add_argument("--root", default="artifacts")
     p.add_argument("--jetson-ip", default="127.0.0.1")
     p.add_argument("--port", type=int, default=50051)
+    p.add_argument("--dataset", help="pinned COCO manifest to cycle through (default: the 2-image smoke manifest)")
     p.add_argument("--policy", choices=POLICIES, default="FALLBACK")
     p.add_argument("--rate", type=float, default=2.0, help="requests per second")
     p.add_argument("--deadline-ms", type=float, default=400.0)
@@ -172,7 +180,7 @@ def main(argv=None):
     p.add_argument("--warmup", type=int, default=3)
     p.add_argument("--max-jpeg-bytes", type=int, default=2_000_000)
     p.add_argument("--max-pixels", type=int, default=2_000_000)
-    p.add_argument("--local-est-ms", type=float, default=250.0, help="initial local latency estimate")
+    p.add_argument("--local-est-ms", type=float, default=110.0, help="initial local latency estimate")
     p.add_argument("--telemetry", help="tcp://host:port or http://host:port/ingest")
     p.add_argument("--events-file", help="also append events as JSONL here")
     p.add_argument("--autostart", action="store_true", help="start streaming without a dashboard command")

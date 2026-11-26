@@ -154,6 +154,10 @@ class Hub:
                         await asyncio.sleep(max(0.0, rts - last) / speed)
                         last = rts
                         type_ = msg.pop("type", None)
+                        if type_ == "meta":      # provenance line written by the recorder: shown in the band, not streamed
+                            self.state["replay"]["meta"] = {k: v for k, v in msg.items() if k != "ws_seq"}
+                            await self.publish_state()
+                            continue
                         if type_ in (None, "hello", "state"):
                             continue
                         msg.pop("ws_seq", None)
@@ -195,7 +199,7 @@ class Hub:
 
 
 hub = Hub("live")
-ARGS = argparse.Namespace(mock=False, ingest_port=9100, host="0.0.0.0", port=8000, record=None)
+ARGS = argparse.Namespace(mock=False, ingest_port=9100, ingest_host="127.0.0.1", host="0.0.0.0", port=8000, record=None)
 
 
 async def handle_ingest_conn(reader, writer):
@@ -217,7 +221,9 @@ async def handle_ingest_conn(reader, writer):
 @asynccontextmanager
 async def lifespan(app):
     hub.state["mode"] = hub.live_mode = "mock" if ARGS.mock else "live"
-    tcp = await asyncio.start_server(handle_ingest_conn, ARGS.host, ARGS.ingest_port)
+    if not ARGS.mock:   # board-measured demo setting: see RUNBOOK.md (Pi local Tiny ~103 ms, Jetson CUDA remote ~50 ms)
+        hub.state["rate"], hub.state["deadline_ms"] = 6.0, 200.0
+    tcp = await asyncio.start_server(handle_ingest_conn, ARGS.ingest_host, ARGS.ingest_port)
     mock = MockSource(hub)
     task = asyncio.create_task(mock.run())
     if ARGS.record:
@@ -394,6 +400,7 @@ def main():
     p.add_argument("--host", default="0.0.0.0")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--ingest-port", type=int, default=9100)
+    p.add_argument("--ingest-host", default="127.0.0.1", help="board telemetry bind; loopback because boards arrive through ssh -R tunnels")
     p.add_argument("--record", help="record the session to recordings/<name>.jsonl from startup")
     p.parse_args(namespace=ARGS)
     uvicorn.run(app, host=ARGS.host, port=ARGS.port, log_level="warning")

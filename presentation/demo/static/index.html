@@ -251,7 +251,7 @@ const $=id=>document.getElementById(id);
 const qs=new URLSearchParams(location.search);
 const EMBED=qs.get('embed')==='1'; if(EMBED)document.documentElement.classList.add('embed'),document.body.classList.add('embed');
 const COL={local:'#7A5410',remote:'#4B5A28',local_fallback:'#8E2D1F'};
-const WIN=45, NWIN=60;
+const WIN=30, NWIN=60;   // 30 s chart window: shows the 50 ms to 105 ms fallback step and the recovery at 6 req/s
 const S={state:null,reqs:[],total:0,det:null,detTotal:0,lastReqSrc:null,lastHelperSrc:null,
   boards:{pi:null,jetson:null},helperDown:null,fbSince:0,helperInfo:null,offset:0,lastStampAt:0,connected:false};
 
@@ -294,7 +294,7 @@ function applyState(st){
   const mb=$('modeBand');mb.style.background='';
   const replayMock=mode==='replay'&&isMock(S.lastReqSrc);
   if(mode==='mock'||replayMock){mb.className='band mock';mb.textContent=mode==='replay'?'REPLAY of MOCK - not measured':'MOCK DATA - not measured'}
-  else if(mode==='replay'){mb.className='band replay';const r=st.replay||{};mb.textContent='REPLAY '+(r.speed||1)+'x - recorded, measured'}
+  else if(mode==='replay'){mb.className='band replay';const r=st.replay||{};const mt=r.meta;mb.textContent='REPLAY '+(r.speed||1)+'x - '+(mt?'MEASURED '+mt.date+', run '+mt.run_id:'recorded, measured')}
   else{mb.className='band live';mb.textContent='LIVE - measured on boards'}
   const rc=$('runChip');rc.hidden=!(mode!=='replay'&&!st.running);rc.textContent='paused';
   document.querySelectorAll('#policy .btn').forEach(b=>b.classList.toggle('on',b.dataset.p===st.policy));
@@ -382,7 +382,7 @@ function onStats(m){
   paintBoards();refreshSources();
 }
 function paintBoards(){
-  const j=S.boards.jetson,p=S.boards.pi,now=performance.now(),fresh=b=>b&&now-b.at<6000;
+  const j=S.boards.jetson,p=S.boards.pi,now=performance.now(),fresh=b=>b&&now-b.at<3500;
   const set=(key,v)=>{setNum(N[key],fresh2(v));const b=bars[key];b[0].style.width=(v==null?0:Math.max(0,Math.min(100,v/b[1]*100)))+'%';b[0].className=(v!=null&&v/b[1]>.8)?'hot':''};
   function fresh2(v){return v}
   const g=fresh(j)?j.gpu:null,jc=fresh(j)?j.cpu:null,jt=fresh(j)?j.temp:null,pc=fresh(p)?p.cpu:null,pt=fresh(p)?p.temp:null;
@@ -506,7 +506,7 @@ async function applyWant(){
   try{
     if(w==='replay'){
       let f=qs.get('rec');
-      if(!f){const l=await (await fetch('/api/recordings')).json();f=l.includes('deck-demo.jsonl')?'deck-demo.jsonl':l[l.length-1]}
+      if(!f){const l=await (await fetch('/api/recordings')).json();f=l.find(x=>x.indexOf('board-helper-kill')===0)||(l.includes('deck-demo.jsonl')?'deck-demo.jsonl':l[l.length-1])}
       if(!f)return toast('No recordings to replay');
       await post('/api/replay/start',{file:f,speed:+(qs.get('speed')||1),loop:true});
     }else if(S.state.mode==='replay')await post('/api/replay/stop');

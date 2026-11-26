@@ -59,8 +59,8 @@
      "notes":"[1:00] The question that decides whether borrowing is a fair deal: does serving the Pi make the helper miss its own deadlines? We run the foreground stream alone, then with borrowed work, paired with matching helper-only controls, and report the percentage-point change. Not measured yet, so nothing is claimed. B4 in the roadmap is the policy that reacts to this."},
 
     {"id":"live","budget":210,"layout":"scene","title":"Live Demo","scene":"dashboard",
-     "url":"http://localhost:8000/?embed=1","replay_param":"mode=replay",
-     "start_hint":"cd presentation/demo, then: python server.py --mock",
+     "url":"http://localhost:8000/?embed=1","replay_param":"mode=replay&rec=board-helper-kill-20261127.jsonl",
+     "start_hint":"Live: see presentation/demo/RUNBOOK.md (python server.py, then scripts/demo_ctl.sh up). Replay needs only: cd presentation/demo, python server.py --mock",
      "tags":[{"type":"planned","text":"Demo prototype, not the Week 2 runtime"}],
      "notes":"[3:30] Switch to the dashboard. Say what the viewer is seeing: LIVE means the real boards, REPLAY means a recorded run, and mock data would be simulated. This is a prototype of the fallback idea: no dedup, no bounded queue contract. Show LOCAL, REMOTE, FALLBACK, then kill the helper and watch UNAVAILABLE turn into local_fallback. If the dashboard is offline, use the Replay switch or the fallback panel and say so."},
 

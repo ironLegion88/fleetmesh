@@ -9,7 +9,7 @@ DEMO PROTOTYPE OF THE FALLBACK IDEA. Not the reviewed Week 2 runtime. Lives outs
 | `stats_agent.py` | Read-only 1 Hz CPU/GPU/temperature and helper-log tail (Pi or Jetson). |
 | `server.py`, `mock.py`, `record.py`, `static/index.html` | Laptop FastAPI + WebSocket server, mock source, recorder, placeholder UI. |
 | `fake_helper.py` | Loopback gRPC helper with a stub detector (workstation only). |
-| `board/*.sh`, `scripts/helper_ctl.sh` | Board start scripts (not yet run) and laptop-side kill/restart over key-based ssh. |
+| `board/*.sh`, `scripts/helper_ctl.sh` | Board start scripts (run on the boards 2026-11-27) and laptop-side `demo_ctl.sh`, `env.sh`, kill/restart over key-based ssh. |
 
 Setup (workstation): `python -m venv .venv`, install `fleetmesh/requirements-cpu.txt`, `fastapi uvicorn websockets`, then `pip install --no-deps <copy of fleetmesh>`. Run from this folder with the venv python.
 
@@ -23,14 +23,8 @@ Setup (workstation): `python -m venv .venv`, install `fleetmesh/requirements-cpu
 
 Requester behaviour: REMOTE gets the whole remaining deadline. FALLBACK gives remote `remaining - estimated local latency` (EWMA of local runs); if that is under 15 ms it skips remote (`SKIPPED_BUDGET`). Any non-OK remote status runs local Tiny. No retries, no dedup, no queue contract.
 
-## Board test plan (do not run until the owner or Orchestrator says the boards are free)
-1. Copy `demo/` to `~/fleetmesh-demo` on both boards (scp, key auth). Confirm the fleetmesh install in each venv imports (`python -c "import fleetmesh.rpc"`) and the artifacts verify (`python -m fleetmesh fetch ...`). The Jetson helper still needs the Pi-only firewall rule from testbed-setup.
-2. Laptop: `python server.py` (live). Export `JETSON_SSH`.
-3. Jetson: `JETSON_IP=.. PI_IP=.. board/jetson_helper.sh start`, wait for `helper_ready` in `helper.jsonl`, then `LAPTOP_MGMT=.. board/jetson_agent.sh`. Check `gpu_pct` and `temp_c` arrive (tegrastats without sudo; else sysfs fallback).
-4. Pi: `JETSON_IP=.. LAPTOP_MGMT=.. board/pi_start.sh`. From the dashboard run 1 req/s per policy: LOCAL, REMOTE, FALLBACK. Expect REMOTE faster than LOCAL and GPU load rising on REMOTE.
-5. FALLBACK with helper kill via `/api/helper/kill`: expect `UNAVAILABLE` then `local_fallback` with deadlines mostly met; restart and expect return to `remote`. Verify the stats agent keeps following the helper log after truncation on restart.
-6. Tune `--deadline-ms` and the initial `--local-est-ms` from observed Pi Tiny latency; check Pi CPU load does not distort stats at the chosen rate; record a rehearsal with `record.py`.
-7. Stop everything (`board/jetson_helper.sh stop`, Ctrl-C the Pi script). Never put the board sudo password in any file or script; nothing here needs sudo.
+## Board test (done 2026-11-27)
+Run on the real boards; operating steps, the chosen setting (deadline 200 ms, 6 req/s) and measured latencies are in [RUNBOOK.md](RUNBOOK.md). Telemetry reaches the laptop through ssh reverse tunnels opened by `scripts/demo_ctl.sh` (`server.py` ingest binds 127.0.0.1 by default; use `--ingest-host 0.0.0.0` only if you add a firewall rule yourself). Board scripts default to the Week 1 handoff layout (`board/env.sh`). The requester takes `--dataset` (the 64-image calibration manifest on the boards) and a short gRPC reconnect backoff so a restarted helper is noticed within a few seconds. Recordings in `recordings/` start with a `meta` line (label, run ID, date) that the replay band shows.
 
 ## Dashboard assets and deck embedding
 `server.py` mounts `presentation/assets` at `/assets` (paper tile, tape, cats, doodles); the page still works offline without it (fonts are embedded, the paper falls back to an SVG texture). Embedded in the deck: `/?embed=1&mode=replay[&rec=file.jsonl][&speed=1]` plays a recording in a loop (default `deck-demo.jsonl`, a 46 s mock session with a helper kill and restart); `postMessage({type:'fleetmesh-deck',cmd:'replay'|'live'})` does the same at runtime. During replay the helper Down/Up stamp and cats are driven by the recorded request routes. Navigation keys are forwarded to the parent deck as `fleetmesh-key`.

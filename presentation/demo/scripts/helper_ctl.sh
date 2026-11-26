@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Laptop-side helper kill/restart for the dashboard server (DEMO ONLY; do not run while another
-# agent owns the boards). Uses key-based ssh; never put a password in this file or on a command line.
-#   JETSON_SSH=user@jetson-mgmt-ip scripts/helper_ctl.sh kill|restart
+# Laptop-side helper kill/restart for the dashboard server (DEMO ONLY). Key-based ssh; never put a
+# password in this file or on a command line. Source scripts/env.sh first (or set JETSON_SSH yourself).
+#   scripts/helper_ctl.sh kill|restart|status
 set -euo pipefail
-: "${JETSON_SSH:?set JETSON_SSH to user@jetson-management-address}"
-REMOTE_DIR="${JETSON_DEMO_DIR:-\$HOME/fleetmesh-demo}"
+: "${JETSON_SSH:?set JETSON_SSH (or source scripts/env.sh)}"
+SSH="${DEMO_SSH_BIN:-ssh}"
+OPTS=(-o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAliveCountMax=3)
+[ -n "${DEMO_SSH_KEY:-}" ] && OPTS+=(-F NUL -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o IdentitiesOnly=yes -i "$DEMO_SSH_KEY")
+[ -n "${DEMO_SSH_BIND:-}" ] && OPTS+=(-b "$DEMO_SSH_BIND")
+[ -n "${JETSON_HOSTKEY_ALIAS:-}" ] && OPTS+=(-o "HostKeyAlias=$JETSON_HOSTKEY_ALIAS")
+CTL='bash $HOME/fleetmesh-demo/board/jetson_helper.sh'
 case "${1:-}" in
-  kill)    ssh -o BatchMode=yes "$JETSON_SSH" "bash $REMOTE_DIR/board/jetson_helper.sh stop" ;;
-  restart) ssh -o BatchMode=yes "$JETSON_SSH" "bash $REMOTE_DIR/board/jetson_helper.sh restart" ;;
-  *) echo "usage: $0 kill|restart" >&2; exit 2 ;;
+  kill)    "$SSH" "${OPTS[@]}" "$JETSON_SSH" "$CTL stop" ;;
+  restart) "$SSH" "${OPTS[@]}" "$JETSON_SSH" "$CTL restart" ;;
+  status)  "$SSH" "${OPTS[@]}" "$JETSON_SSH" "$CTL status" ;;
+  *) echo "usage: $0 kill|restart|status" >&2; exit 2 ;;
 esac
