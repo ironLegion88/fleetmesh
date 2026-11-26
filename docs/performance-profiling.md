@@ -109,6 +109,24 @@ python -m fleetmesh.profiling summarize --trace "$TRIAL/model-$BOARD_ROLE-$MODEL
   > "$TRIAL/model-$BOARD_ROLE-$MODEL-summary.json"
 ```
 
+### Warm CPU result (draft settings)
+
+Run `week1-cpu-warm-c0c22b3-20261126T205636Z` ran every configuration host-locally on the pinned CPU environments at revision `c0c22b3` (installed archive digest and both manifest digests verified on each board before the run). Draft settings, pending owner confirmation of adequacy: seeded selection (seed `20261127`, 64 non-smoke COCO val2017 images), 10 warmups, 10 repetitions (640 samples per configuration), persistent session, preloaded original JPEGs, `CPUExecutionProvider`, intra-op threads 1 and all cores (Pi 4, Jetson 6), run on the Wi-Fi management path with the test link idle. Ambient temperature was not measured. Service is decode plus preprocess plus ONNX plus postprocess in milliseconds, p50 / p95 / p99.
+
+| Board | Model | Threads | Service p50 / p95 / p99 | ONNX p50 |
+| --- | --- | --- | --- | --- |
+| Pi | Tiny | 1 | 273.7 / 275.8 / 278.3 | 265.8 |
+| Pi | Tiny | 4 | 103.7 / 107.0 / 120.6 | 95.1 |
+| Pi | Nano | 1 | 90.4 / 92.2 / 94.2 | 82.5 |
+| Pi | Nano | 4 | 50.9 / 53.1 / 54.7 | 42.4 |
+| Jetson | Tiny | 1 | 419.6 / 423.3 / 427.1 | 407.6 |
+| Jetson | Tiny | 6 | 100.7 / 107.6 / 129.0 | 87.9 |
+
+- **Providers.** A matching probe per configuration kept the raw ORT JSON profile. Configured and session providers were `CPUExecutionProvider` only. Available providers were `CPUExecutionProvider` and `AzureExecutionProvider` and every profiled node ran on the CPU provider (2167 Tiny and 2827 Nano operator events). No fallback occurred. The Jetson accelerator is not exercised.
+- **Stability.** Per-repetition p50 drifted at most 0.3 ms across the ten repetitions in every configuration and no block showed throttling. Pi `get_throttled` read `0x0` in all 306 two-second samples. Pi CPU stayed at 2.4 GHz under load (ondemand governor), peak 55.7 C (Tiny, 4 threads). The Jetson ran NV Power Mode 25W with the CPU capped at 1.344 GHz (schedutil governor) and peaked at 52 C. The all-core tails have larger p99 (maximum 177.6 ms Jetson, 141.4 ms Pi, single-sample outliers).
+- **Reading.** Four threads on the Pi Tiny give 2.6 times lower service time than one thread. The Jetson CPU at 25W is 1.5 times slower than the Pi on one thread and matches the Pi at all cores (100.7 versus 103.7 ms), so CPU-only borrowing does not beat local Pi Tiny. Nano at all cores is about half the Pi Tiny service time. Accelerator execution is the later phase.
+- **Caveat.** `chronyd` was running on both boards, as configured by the clock phase. Host-local timing used the local monotonic clock and was unaffected by wall-clock steps.
+
 ## Replay a remote load profile
 
 Use a verified COCO dataset manifest. Generate and retain the exact schedule for each offered rate, then reuse it for matching link conditions. The published smoke manifest can verify the mechanics with its two images. Use designed input selections for measurements intended to support calibration. Set `JITTER_MS=0` for steady release periods. Variable schedules use seeded integer period deviations with positive `JITTER_MS` less than `PERIOD_MS`.
