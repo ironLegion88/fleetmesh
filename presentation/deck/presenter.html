@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetMesh Presenter</title>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/tokens.css">
+<style>
+ html,body{height:100%;margin:0;overflow:hidden}
+ body{display:grid;grid-template-columns:1.55fr 1fr;grid-template-rows:1fr auto;gap:18px;padding:18px;background:var(--paper);font-size:22px}
+ .frame{position:relative;width:100%;flex:none;aspect-ratio:16/9;border:4px solid var(--maroon);box-shadow:6px 6px 0 var(--maroon);background:var(--paper);overflow:hidden}
+ .frame iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+ .left{display:flex;flex-direction:column;gap:10px;min-height:0;width:min(100%,calc((100vh - 190px) / .96))}
+ .right{display:flex;flex-direction:column;gap:12px;min-height:0}
+ .lab{font-family:var(--font-label);text-transform:uppercase;letter-spacing:.06em;font-size:20px}
+ .next{width:70%}
+ .notes{flex:1;min-height:0;overflow:auto;background:var(--sticker);padding:16px 20px;font-size:25px;line-height:1.4;border:3px solid var(--maroon)}
+ .bar{grid-column:1/3;display:flex;align-items:center;gap:20px;background:var(--maroon);color:var(--paper-hi);padding:8px 20px;font-family:var(--font-label);text-transform:uppercase;letter-spacing:.06em}
+ .bar .t{font-family:var(--font-display);font-weight:900;font-size:56px;line-height:1}
+ .bar .t.over{color:var(--ochre)}
+ button{font-family:var(--font-label);text-transform:uppercase;letter-spacing:.06em;font-size:22px;background:var(--paper-hi);color:var(--maroon);border:0;padding:6px 16px 3px;cursor:pointer}
+ button:hover{background:var(--ochre)}
+ .sp{flex:1}
+ .hint{font-size:16px;opacity:.85;text-transform:none;letter-spacing:0;font-family:var(--font-body)}
+</style></head>
+<body>
+<div class="left"><div class="lab"><span id="pos">Slide</span> (current, mirrors the deck window)</div><div class="frame"><iframe id="cur" src="index.html?follower=1"></iframe></div>
+  <div class="lab">Next</div><div class="frame next"><iframe id="nxt" src="index.html?follower=1&static=1&offset=1"></iframe></div></div>
+<div class="right"><div class="lab">Speaker notes</div><div class="notes" id="notes">Waiting for the deck window. Open index.html and press S, or keep this window open and navigate there.</div></div>
+<div class="bar"><span class="t" id="clock">00:00</span><span id="rem">left</span><button id="pp">Start</button><button id="rs">Reset</button>
+  <span class="sp"></span><button id="prev">Prev</button><button id="nextb">Next</button><button id="rp">Replay builds</button>
+  <span class="hint">Keys here: arrows, space, PageUp/PageDown, T timer</span></div>
+<script>
+const ch=new BroadcastChannel('fleetmesh-deck');let slides=[],total=0,n=0,meta={talk_minutes:15};
+fetch('slides.json').then(r=>r.json()).then(j=>{slides=j.slides;meta=j.meta||meta;render()});
+function render(){if(!slides.length)return;const s=slides[n];document.getElementById('pos').textContent=`Slide ${n+1} of ${slides.length}: ${s.title.replace('|',' ')}`;
+ document.getElementById('notes').textContent=s.notes||'(no notes)';document.title=`Presenter ${n+1}/${slides.length}`}
+ch.onmessage=e=>{if(e.data.type==='state'){n=e.data.n;total=e.data.total;render()}};
+ch.postMessage({type:'hello'});
+const send=c=>ch.postMessage({type:'cmd',cmd:c});
+prev.onclick=()=>send('prev');nextb.onclick=()=>send('next');rp.onclick=()=>send('replay');
+addEventListener('keydown',e=>{const k=e.key;if(['ArrowRight','ArrowDown','PageDown',' '].includes(k)){send('next');e.preventDefault()}else if(['ArrowLeft','ArrowUp','PageUp'].includes(k)){send('prev');e.preventDefault()}else if(k==='t')toggle()});
+let t0=0,acc=0,run=false;const fmt=s=>{s=Math.abs(Math.round(s));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+function tick(){const el=acc+(run?(Date.now()-t0)/1000:0),tot=meta.talk_minutes*60;clock.textContent=fmt(el);const left=tot-el;rem.textContent=left>=0?fmt(left)+' left':fmt(left)+' over';clock.classList.toggle('over',left<0)}
+function toggle(){if(run){acc+=(Date.now()-t0)/1000;run=false;pp.textContent='Resume'}else{t0=Date.now();run=true;pp.textContent='Pause'}}
+pp.onclick=toggle;rs.onclick=()=>{acc=0;run=false;pp.textContent='Start';tick()};setInterval(tick,250);tick();
+</script></body></html>

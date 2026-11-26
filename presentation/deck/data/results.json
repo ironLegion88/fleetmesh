@@ -1,0 +1,22 @@
+{
+  "schema": "fleetmesh-results/1",
+  "about": "Single source of numbers for the deck. See README.md in this folder. label is MEASURED, SIMULATED or PLANNED. A null value renders as PENDING.",
+  "values": {
+    "pi_nano_p50":        {"value": 50.9,  "unit": "ms", "label": "MEASURED", "run_id": "week1-cpu-warm-c0c22b3-20261126T205636Z", "text": "Pi 5, YOLOX-Nano, 4 threads, service p50", "extra": {"p95": 53.1, "p99": 54.7}},
+    "pi_tiny_p50":        {"value": 103.7, "unit": "ms", "label": "MEASURED", "run_id": "week1-cpu-warm-c0c22b3-20261126T205636Z", "text": "Pi 5, YOLOX-Tiny, 4 threads, service p50", "extra": {"p95": 107.0, "p99": 120.6}},
+    "jetson_cpu_tiny_p50":{"value": 100.7, "unit": "ms", "label": "MEASURED", "run_id": "week1-cpu-warm-c0c22b3-20261126T205636Z", "text": "Jetson Orin Nano CPU (25 W mode), YOLOX-Tiny, 6 threads, service p50", "extra": {"p95": 107.6, "p99": 129.0}},
+    "jetson_cuda_tiny_p50":{"value": 24.8, "unit": "ms", "label": "MEASURED", "run_id": "week1-jetson-accel-3fea0df-20261126T212015Z", "text": "Jetson Orin Nano CUDA (ORT 1.32.0), YOLOX-Tiny, service p50", "extra": {"p95": 27.5, "p99": 30.4}},
+    "cuda_speedup":       {"value": 4.0,   "unit": "x",  "label": "MEASURED", "run_id": "week1-jetson-accel-3fea0df-20261126T212015Z", "text": "CUDA service time vs six-thread Jetson CPU (100.7 / 24.8)"},
+    "cuda_nodes":         {"value": 2178,  "unit": "nodes", "label": "MEASURED", "run_id": "week1-jetson-accel-3fea0df-20261126T212015Z", "text": "Profiled graph nodes, all on CUDA, no CPU fallback"},
+    "clock_bound":        {"value": 2,     "unit": "ms", "label": "MEASURED", "run_id": "week1-clock-20261126T205355Z", "text": "Drift-based clock alignment bound, Pi vs Jetson, passing (limit 5 ms)"},
+    "clock_limit":        {"value": 5,     "unit": "ms", "label": "PLANNED",  "run_id": null, "text": "Approved acceptance bound for clock alignment"},
+    "link_rate":          {"value": 1000,  "unit": "Mb/s", "label": "MEASURED", "run_id": null, "text": "Direct Pi to Jetson link after CAT6A swap (decisions doc, 27 Nov; run ID not recorded there)"},
+    "link_rtt":           {"value": 0.29,  "unit": "ms", "label": "MEASURED", "run_id": null, "text": "ICMP round trip on the direct link, about (decisions doc, 27 Nov; run ID not recorded there)"},
+    "load_capacity":      {"value": null, "unit": "req/s", "label": "PLANNED", "run_id": null, "text": "Helper capacity from the load pilot", "pending": "Load pilot not yet run"},
+    "load_knee":          {"value": null, "unit": "req/s", "label": "PLANNED", "run_id": null, "text": "Offered rate where timely results fall off", "pending": "Load pilot not yet run"},
+    "load_curve":         {"value": null, "unit": "", "label": "PLANNED", "run_id": null, "text": "Optional: array of [offered_req_s, timely_pct] points for the knee chart", "pending": "Load pilot not yet run"},
+    "fg_miss_alone":      {"value": null, "unit": "%", "label": "PLANNED", "run_id": null, "text": "Jetson foreground deadline misses, foreground alone", "pending": "Paired foreground run not yet done"},
+    "fg_miss_borrowed":   {"value": null, "unit": "%", "label": "PLANNED", "run_id": null, "text": "Jetson foreground deadline misses while serving borrowed work", "pending": "Paired foreground run not yet done"},
+    "fg_delta":           {"value": null, "unit": "pp", "label": "PLANNED", "run_id": null, "text": "Percentage-point change in foreground misses", "pending": "Paired foreground run not yet done"}
+  }
+}
