@@ -1,0 +1,57 @@
+# Repository map
+
+A quick orientation for people and agents. Read this before searching the tree. Update it in the same commit that moves or adds a module, command, or guide.
+
+## Layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/` | Implementation, installed as the `fleetmesh` package (`package-dir` in `pyproject.toml`). |
+| `manifests/` | Pinned JSON for models, labels and the COCO smoke subset. Packaged as `fleetmesh.manifests`. |
+| `tests/` | Workstation tests. Currently `test_probability_rounding.py` only. |
+| `docs/` | Public guides and the Checkpoint 1 documents. |
+| `runs/` | Local evidence, one directory per run ID. Ignored by Git. |
+| `artifacts/` | Downloaded model and dataset files. Ignored by Git. |
+| `build/`, `*.egg-info/`, `__pycache__/` | Build output. Ignored by Git. |
+
+Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` come from `src/inference.proto` during `pip install` (`setup.py`). Edit the `.proto`, never the stubs.
+
+## Source modules (`src/`)
+
+| Module | Role |
+| --- | --- |
+| `__main__.py` | CLI entry (`python -m fleetmesh`). Subcommands: `fetch`, `local`, `provider-probe`, `helper`, `remote`, `compare`. |
+| `detector.py` | Shared YOLOX ONNX Runtime path: JPEG decode, preprocessing, inference, score bounds and clipping, NMS. Used by requester and helper. |
+| `rpc.py` | Unary gRPC transport: identity, response validation, the helper `InferenceService`, client call. |
+| `inference.proto` | Wire contract. Matches `docs/checkpoint-1/architecture-and-contracts.md`. |
+| `artifacts.py` | Manifest loading, SHA-256 checks, download and materialize of models and COCO inputs. |
+| `profiling.py` | Week 1 profiling CLI (`python -m fleetmesh.profiling`). Subcommands: `select`, `schedule`, `model`, `foreground`, `remote`, `summarize`, `pair`. |
+| `profile_summary.py` | Trace parsing, percentiles, replay and helper-lifecycle checks, remote summaries, paired foreground comparison. |
+| `clock_domain.py` | Host and boot identity recorded with monotonic timestamps. |
+
+## Documents
+
+| Document | Use it for |
+| --- | --- |
+| `docs/testbed-setup.md` | Board preparation, static Ethernet, helper restriction, artifact checks, matched smoke, provider proof. |
+| `docs/performance-profiling.md` | Deployment record, clock alignment, input pinning, warm service profiling, remote load replay, paired foreground trials. |
+| `docs/checkpoint-1/specification.md` | Scope, requirements, acceptance evidence. |
+| `docs/checkpoint-1/architecture-and-contracts.md` | Wire format, clocks, queues, admission, failure behavior. |
+| `docs/checkpoint-1/implementation-and-evaluation-plan.md` | Milestones, policies, controls, and the testbed commissioning record with pending decisions. |
+
+## Common commands
+
+```sh
+python -m pip install -r requirements-cpu.txt   # CPU environment
+python -m pip install -e .                      # builds gRPC stubs
+python -m unittest discover tests               # workstation tests
+python -m fleetmesh --help
+python -m fleetmesh.profiling --help
+```
+
+## Conventions
+
+- Run IDs name directories under `runs/`, for example `week1-direct-<revision>-<UTC timestamp>`. Docs and reports cite them. Keep a new directory per attempt, including failed ones.
+- Each run directory should carry the commands, revision, input digests, raw output and a short README or runbook. Board access details stay in `runs/`, not in public docs.
+- Pin the exact revision on the boards before a run. Record workstation and board runs separately.
+- One topic branch per task from `main`. Delete a branch after it merges.
