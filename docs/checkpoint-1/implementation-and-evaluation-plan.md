@@ -35,6 +35,8 @@ The Pi's pinned Tiny run at that revision reached ONNX inference. Its raw probab
 
 The owner approved a fixed tolerance of `2⁻²³` for both Tiny and Nano. The implementation accepts finite raw objectness and class probabilities within `[-2⁻²³, 1 + 2⁻²³]` and clips them to `[0, 1]` before class ranking and score multiplication. It rejects non-finite output and scores outside that tolerance. This changes both model manifest digests, so paired runs must use the updated manifests on both boards. The ONNX weight and label-map digests remain the same. The earlier diagnostic provides the rationale for this change. Matched physical inference on the updated implementation, profiling and accelerator verification remain pending. Physical measurement settings are still draft.
 
+The workstation provenance run `upstream-asset-verification/official-20261126` downloaded the official GitHub release Tiny and Nano ONNX files. Both downloads matched the pinned SHA-256 digests and were byte-for-byte identical to the mirror files used to stage the boards. The run also verified the official COCO 2017 train/validation annotation ZIP and its `instances_val2017.json` member against the pins. The extracted member matched the annotation in the bootstrap archive used to stage both boards.
+
 | Pending decision | Evidence and alternatives |
 | --- | --- |
 | Static test-link commissioning | Verify the staged profiles and cut over to the Tenda link. Confirm routing, Pi-only ingress, DHCP rollback and persistence across reboot. Verify independent management reachability before moving to direct Ethernet for primary profiling. |
