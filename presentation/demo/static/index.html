@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FleetMesh Demo (placeholder)</title>
+<style>body{font:14px system-ui,sans-serif;margin:16px;background:#fff;color:#111}
+@media(prefers-color-scheme:dark){body{background:#111;color:#eee}}
+button{margin:2px}pre{max-height:60vh;overflow:auto;border:1px solid #888;padding:8px;font-size:12px}</style></head>
+<body>
+<h1>FleetMesh demo: placeholder UI</h1>
+<p>Demo prototype of the fallback idea. A designed UI replaces this page; the schema is in SCHEMA.md.</p>
+<div>
+<button onclick="post('/api/stream/start')">Start</button><button onclick="post('/api/stream/stop')">Stop</button>
+<select id="pol" onchange="post('/api/policy',{policy:this.value})"><option>FALLBACK</option><option>LOCAL</option><option>REMOTE</option></select>
+rate <input id="rate" type="number" value="2" step="0.5" style="width:4em" onchange="post('/api/rate',{rate:+this.value})">
+<button onclick="post('/api/helper/kill')">Kill helper</button><button onclick="post('/api/helper/restart')">Restart helper</button>
+</div>
+<p id="state"></p><pre id="log"></pre>
+<script>
+function post(u,b){fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:b?JSON.stringify(b):undefined})}
+const ws=new WebSocket((location.protocol=='https:'?'wss://':'ws://')+location.host+'/ws'),log=document.getElementById('log');
+ws.onmessage=e=>{const m=JSON.parse(e.data);
+ if(m.state)document.getElementById('state').textContent=JSON.stringify(m.state);
+ if(m.type!='stats'||Math.random()<.2){log.textContent=(JSON.stringify(m)+'\n'+log.textContent).slice(0,20000)}};
+</script></body></html>
