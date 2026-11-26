@@ -4,7 +4,7 @@
 'use strict';
 var $ = function (s, r) { return (r || document).querySelector(s); };
 var C = { maroon: '#662121', ink: '#13110E', paper: '#F2DAAE', hi: '#F6E0B4', lo: '#E4CCA4', crease: '#D9BE92',
-  sticker: '#FBE4C8', brick: '#A3453A', ochre: '#C9923F', olive: '#6F7B46', slate: '#4F5B66', tape: '#DECDAA', gray: '#DAD4C8' };
+  sticker: '#FBE4C8', brick: '#8E2D1F', ochre: '#7A5410', olive: '#4B5A28', slate: '#3E4A56', tape: '#DECDAA', gray: '#DAD4C8' };
 var DISP = '900 20px "Londrina Solid", Impact, sans-serif', LAB = '400 20px "Londrina Solid", Impact, sans-serif', HAND = '20px Schoolbell, "Comic Sans MS", cursive';
 var Q = new URLSearchParams(location.search);
 var EMBED = Q.get('embed') === '1';
@@ -24,6 +24,7 @@ var dbg = window.__fm = { frames: 0, errors: [], state: S };
 window.addEventListener('error', function (e) { dbg.errors.push(String(e.message)); });
 
 /* ---------- helpers ---------- */
+var IMG = {}; ['chip', 'headset', 'stopwatch'].forEach(function (n) { var i = new Image(); i.onload = function () { IMG[n] = i; dirty = true; }; i.src = 'assets/stickers/svg/cat-' + n + '.svg'; });
 function mulberry(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function hash(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
@@ -88,21 +89,22 @@ function fit() {
 }
 
 /* ---------- panel construction ---------- */
-function tileHTML(label) { return '<div class="tile"><div class="t-label">' + label + '</div><div class="t-val">-</div><div class="t-sub">&nbsp;</div></div>'; }
+function tileHTML(label) { return '<div class="tile"><i class="tape-img"></i><div class="in paper-light"><div class="t-label">' + label + '</div><div class="t-val">-</div><div class="t-sub">&nbsp;</div></div></div>'; }
+var CATS = ['stk-cat-7', 'stk-cat-8'];
 function buildPanel(k, d, cmp) {
   var el = document.createElement('section'); el.className = 'panel';
   var legend = '<ul>' +
-    '<li><svg viewBox="0 0 30 20"><rect x="3" y="5" width="22" height="11" rx="3" fill="#662121" stroke="#FBE4C8" stroke-width="2"/></svg>vehicle (ochre = offloading)</li>' +
+    '<li><svg viewBox="0 0 30 20"><rect x="3" y="5" width="22" height="11" rx="3" fill="#662121" stroke="#FBE4C8" stroke-width="2"/></svg>vehicle (dark gold = offloading)</li>' +
     '<li><svg viewBox="0 0 30 20"><rect x="3" y="3" width="24" height="15" fill="#FBE4C8" stroke="#662121" stroke-width="2.5"/></svg>helper node, slips = queue</li>' +
     '<li><svg viewBox="0 0 30 20"><path d="M2 10H22" stroke="#662121" stroke-width="2" stroke-dasharray="3 3"/><path d="M28 10l-7-5 2 5-2 5z" fill="#FBE4C8" stroke="#662121"/></svg>request / response flow</li>' +
-    '<li><svg viewBox="0 0 30 20"><rect x="3" y="4" width="24" height="12" fill="#FBE4C8" stroke="#A3453A" stroke-width="2"/><path d="M5 5l20 10M25 5L5 15" stroke="#A3453A" stroke-width="2.5"/></svg>crossed stamp = missed deadline</li></ul>';
+    '<li><svg viewBox="0 0 30 20"><rect x="3" y="4" width="24" height="12" fill="#FBE4C8" stroke="#8E2D1F" stroke-width="2"/><path d="M5 5l20 10M25 5L5 15" stroke="#8E2D1F" stroke-width="2.5"/></svg>crossed stamp = missed deadline</li></ul>';
   el.innerHTML =
-    '<div class="p-head"><span class="band">' + d.policy + '</span><span class="pname">' + d.policy_name + '</span><div class="pick"></div></div>' +
-    '<div class="p-map paper"><canvas class="bg"></canvas><canvas class="fg"></canvas><span class="band tag">' + (SCEN_LABEL[d.scenario] || d.scenario) + '</span><i class="tape"></i><i class="tape b"></i></div>' +
+    '<div class="p-head"><span class="band">' + d.policy + '</span><i class="stk cat-av a-wiggle stk-pop-in ' + CATS[k % 2] + '" style="--s:64px;--rot:' + (k ? 5 : -5) + 'deg;animation-delay:' + (300 + k * 120) + 'ms"></i><span class="pname">' + d.policy_name + '</span><div class="pick"></div></div>' +
+    '<div class="p-map paper"><canvas class="bg"></canvas><canvas class="fg"></canvas><span class="band tag">' + (SCEN_LABEL[d.scenario] || d.scenario) + '</span><i class="tape-img t1"></i><i class="tape-img t2"></i><span class="stamp simulated sm sim-st">Simulated</span><div class="evbox"></div></div>' +
     '<div class="p-tiles">' + tileHTML('Timely rate') + tileHTML('Foreground miss change') + tileHTML('Helper utilization') + tileHTML('Queue depth now') + '</div>' +
-    '<div class="p-chart card"><span class="t-label">Queue depth over time</span><canvas></canvas></div>' +
-    '<div class="p-extra"><div class="card"><h3>Full-run outcomes</h3><table class="outc"></table><h3 style="margin-top:8px">Helper util, full run</h3><div class="hb"></div><div class="samp" style="margin-top:4px">* helper was down part of the run</div></div>' +
-    '<div class="card legendbox"><h3>How to read it</h3>' + legend + '<div class="samp"></div></div></div>';
+    '<div class="p-chart card"><i class="tape-img corner"></i><span class="t-label">Queue depth over time</span><canvas></canvas></div>' +
+    '<div class="p-extra"><div class="card torn outcard"><i class="stk stk-cat-laptop stk-pop-in" style="--s:84px;--rot:6deg;animation-delay:700ms"></i><h3>Full-run outcomes</h3><table class="outc"></table><h3 style="margin-top:8px">Helper util, full run</h3><div class="hb"></div><div class="samp" style="margin-top:4px">* helper was down part of the run</div></div>' +
+    '<div class="card legendbox"><i class="tape-img corner" style="left:auto;right:-20px;--rot:34deg"></i><i class="stk stk-cat-headset stk-pop-in lg-cat" style="--s:70px;--rot:8deg;animation-delay:800ms"></i><h3>How to read it</h3>' + legend + '<div class="samp"></div></div></div>';
   var pk = $('.pick', el);
   POLS.forEach(function (p) {
     var b = document.createElement('button'); b.textContent = p; b.title = FM.index[d.scenario].policies[p].name;
@@ -160,11 +162,13 @@ Panel.prototype.hpos = function (i) {
 
 /* ---------- sprites ---------- */
 function makeSprites(P) {
-  var u = P.u * (P.d.lab ? 2.3 : 1.25), bs = P.bs, W = Math.ceil(44 * u), H = Math.ceil(32 * u), out = {};
+  var u = P.u * (P.d.lab ? 2.3 : 1.25), bs = P.bs, W = Math.ceil(46 * u), H = Math.ceil(38 * u), out = {};
   function mk(body, sil) {
     var c = document.createElement('canvas'); c.width = Math.ceil(W * bs); c.height = Math.ceil(H * bs);
     var x = c.getContext('2d'); x.scale(bs, bs); x.translate(W / 2, H / 2);
     function shape() { x.beginPath(); if (x.roundRect) x.roundRect(-10 * u, -5.5 * u, 20 * u, 11 * u, 3 * u); else x.rect(-10 * u, -5.5 * u, 20 * u, 11 * u); }
+    function ears() { x.beginPath(); x.moveTo(3.5 * u, -5 * u); x.lineTo(5.6 * u, -9.6 * u); x.lineTo(8.6 * u, -5 * u); x.moveTo(3.5 * u, 5 * u); x.lineTo(5.6 * u, 9.6 * u); x.lineTo(8.6 * u, 5 * u); }
+    ears(); x.lineJoin = 'round'; x.lineWidth = 5 * u; x.strokeStyle = sil ? C.ink : C.sticker; x.stroke(); x.fillStyle = sil ? C.ink : body; x.fill();
     shape(); x.lineJoin = 'round'; x.lineWidth = 6 * u; x.strokeStyle = sil ? C.ink : C.sticker; x.stroke(); x.fillStyle = sil ? C.ink : body; x.fill();
     if (!sil) {
       x.fillStyle = C.sticker; x.fillRect(2 * u, -4 * u, 4.5 * u, 8 * u); // windscreen
@@ -203,10 +207,10 @@ function drawBG(P) {
     var ins = 26, x0 = X(i * g + ins), y0 = X(j * g + ins), w = (g - 2 * ins) * K, jx = function () { return (rng() - .5) * 3 * u; };
     x.beginPath(); x.moveTo(x0 + jx(), y0 + jx()); x.lineTo(x0 + w + jx(), y0 + jx()); x.lineTo(x0 + w + jx(), y0 + w + jx()); x.lineTo(x0 + jx(), y0 + w + jx()); x.closePath();
     var park = r < .09 && dc > 450;
-    x.fillStyle = park ? 'rgba(111,123,70,.38)' : dc < 420 ? 'rgba(251,228,200,.85)' : 'rgba(228,204,164,.65)'; x.fill();
+    x.fillStyle = park ? 'rgba(75,90,40,.38)' : dc < 420 ? 'rgba(251,228,200,.85)' : 'rgba(228,204,164,.65)'; x.fill();
     x.lineWidth = 1.6 * u; x.strokeStyle = 'rgba(102,33,33,.55)'; x.stroke();
     x.strokeStyle = C.maroon; x.lineWidth = 1.5 * u;
-    if (park) { for (var t = 0; t < 4; t++) { var tx = x0 + w * (.2 + rng() * .6), ty = y0 + w * (.2 + rng() * .6); x.beginPath(); x.arc(tx, ty, 5 * u, 0, 6.3); x.fillStyle = 'rgba(111,123,70,.8)'; x.fill(); x.stroke(); } }
+    if (park) { for (var t = 0; t < 4; t++) { var tx = x0 + w * (.2 + rng() * .6), ty = y0 + w * (.2 + rng() * .6); x.beginPath(); x.arc(tx, ty, 5 * u, 0, 6.3); x.fillStyle = 'rgba(75,90,40,.8)'; x.fill(); x.stroke(); } }
     else {
       var nb = dc < 420 ? 4 : r > .55 ? 2 : 1;
       for (t = 0; t < nb; t++) {
@@ -219,7 +223,7 @@ function drawBG(P) {
   // river
   x.save(); x.beginPath();
   for (var s = -100; s <= 2100; s += 60) { var rx = s, ry = riverC - s + 50 * Math.sin(s / 260); if (s === -100) x.moveTo(X(rx), X(ry)); else x.lineTo(X(rx), X(ry)); }
-  x.strokeStyle = 'rgba(79,91,102,.34)'; x.lineWidth = 150 * K; x.lineCap = 'butt'; x.stroke();
+  x.strokeStyle = 'rgba(62,74,86,.34)'; x.lineWidth = 150 * K; x.lineCap = 'butt'; x.stroke();
   x.strokeStyle = C.maroon; x.lineWidth = 2.2 * u; x.setLineDash([9 * u, 7 * u]);
   [-1, 1].forEach(function (sg) { x.beginPath(); for (var s2 = -100; s2 <= 2100; s2 += 60) { var ry2 = riverC - s2 + 50 * Math.sin(s2 / 260) + sg * 75 * 1.4142; if (s2 === -100) x.moveTo(X(s2), X(ry2)); else x.lineTo(X(s2), X(ry2)); } x.globalAlpha = .55; x.stroke(); });
   x.setLineDash([]); x.globalAlpha = .6; x.lineWidth = 2 * u;
@@ -260,7 +264,7 @@ function drawLabBG(P, rng) {
   x.fillStyle = 'rgba(196,156,124,.55)'; x.fillRect(S0 * .04, S0 * .18, S0 * .92, S0 * .64);
   x.strokeStyle = 'rgba(102,33,33,.35)'; x.lineWidth = 1.5 * u;
   for (var i = 0; i < 26; i++) { x.beginPath(); wobblyLine(x, S0 * .04, S0 * .18 + i * S0 * .64 / 26, S0 * .96, S0 * .18 + i * S0 * .64 / 26 + (rng() - .5) * 4, rng, 3); x.stroke(); }
-  x.fillStyle = 'rgba(111,123,70,.35)'; x.strokeStyle = C.maroon; x.lineWidth = 2.5 * u; x.fillRect(S0 * .12, S0 * .3, S0 * .76, S0 * .4); x.strokeRect(S0 * .12, S0 * .3, S0 * .76, S0 * .4);
+  x.fillStyle = 'rgba(75,90,40,.35)'; x.strokeStyle = C.maroon; x.lineWidth = 2.5 * u; x.fillRect(S0 * .12, S0 * .3, S0 * .76, S0 * .4); x.strokeRect(S0 * .12, S0 * .3, S0 * .76, S0 * .4);
   x.strokeStyle = 'rgba(246,224,180,.7)'; x.lineWidth = 1.2 * u;
   for (i = 1; i < 12; i++) { x.beginPath(); x.moveTo(S0 * (.12 + i * .76 / 12), S0 * .3); x.lineTo(S0 * (.12 + i * .76 / 12), S0 * .7); x.stroke(); }
   for (i = 1; i < 6; i++) { x.beginPath(); x.moveTo(S0 * .12, S0 * (.3 + i * .4 / 6)); x.lineTo(S0 * .88, S0 * (.3 + i * .4 / 6)); x.stroke(); }
@@ -294,7 +298,7 @@ function drawChartBase(P) {
   x.lineJoin = 'round'; x.lineCap = 'round';
   d.spans.forEach(function (sp) {
     var xa = L + sp.t0 / dur * pw, xb = L + Math.min(sp.t1, dur) / dur * pw;
-    x.fillStyle = sp.kind === 'fail' ? 'rgba(163,69,58,.22)' : 'rgba(201,146,63,.28)'; x.fillRect(xa, T, xb - xa, ph);
+    x.fillStyle = sp.kind === 'fail' ? 'rgba(142,45,31,.22)' : 'rgba(122,84,16,.28)'; x.fillRect(xa, T, xb - xa, ph);
     x.strokeStyle = sp.kind === 'fail' ? C.brick : C.ochre; x.lineWidth = 2; x.setLineDash([5, 4]); x.strokeRect(xa, T, xb - xa, ph); x.setLineDash([]);
   });
   x.strokeStyle = 'rgba(102,33,33,.4)'; x.lineWidth = 1.6; x.setLineDash([4, 5]);
@@ -305,7 +309,7 @@ function drawChartBase(P) {
   for (var tt = 0; tt <= dur; tt += (dur > 70 ? 20 : 10)) x.fillText(tt + 's', L + tt / dur * pw, H - 8);
   // area + line (hand wobble)
   var rng = mulberry(P.seed + 11), pts = d.depth_s.map(function (v, i) { return [L + (i + .5) / dur * pw + (rng() - .5) * 1.4, T + ph - Math.min(v, mx) / mx * ph + (rng() - .5) * 1.4]; });
-  x.beginPath(); x.moveTo(pts[0][0], T + ph); pts.forEach(function (p) { x.lineTo(p[0], p[1]); }); x.lineTo(pts[pts.length - 1][0], T + ph); x.closePath(); x.fillStyle = 'rgba(201,146,63,.35)'; x.fill();
+  x.beginPath(); x.moveTo(pts[0][0], T + ph); pts.forEach(function (p) { x.lineTo(p[0], p[1]); }); x.lineTo(pts[pts.length - 1][0], T + ph); x.closePath(); x.fillStyle = 'rgba(122,84,16,.35)'; x.fill();
   x.beginPath(); pts.forEach(function (p, i) { i ? x.lineTo(p[0], p[1]) : x.moveTo(p[0], p[1]); }); x.strokeStyle = C.ink; x.lineWidth = 2.6; x.stroke();
   x.strokeStyle = C.maroon; x.lineWidth = 2.5; x.beginPath(); x.moveTo(L, T); x.lineTo(L, T + ph); x.lineTo(L + pw, T + ph); x.stroke();
 }
@@ -341,6 +345,22 @@ Panel.prototype.spawnStamp = function (r, born) {
   if (this.stamps.length > 9) return; var o = r * 3;
   this.stamps.push({ veh: this.d.stamps[o + 1], code: this.d.stamps[o + 2], born: born, rot: (mulberry(r * 31 + 7)() - .5) * .35 });
 };
+var EVCAT = { fail: ['stk-cat-headset', 'missed', 'sad'], deg: ['stk-cat-stopwatch', 'fallback', 'sad'], recover: ['stk-cat-chip', 'simulated', 'glad'], restore: ['stk-cat-chip', 'simulated', 'glad'] };
+function esc(v) { return String(v).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+Panel.prototype.react = function (g) {
+  var box = $('.evbox', this.el), m = EVCAT[g.kind] || EVCAT.deg; if (!box) return;
+  var old = box.querySelector('.evcat'); if (old) old.remove();
+  var e = document.createElement('div'); e.className = 'evcat ' + m[2];
+  e.innerHTML = '<i class="stk ' + m[0] + '" style="--s:128px"></i><div class="evt"><span class="stamp ' + m[1] + ' lg">' + esc(g.text) + '</span><span class="evs">' + esc(g.sub || '') + '</span></div>';
+  box.appendChild(e); e.addEventListener('animationend', function (ev) { if (ev.target === e) e.remove(); });
+};
+var lastMiss = 0;
+Panel.prototype.missFlash = function () {
+  var now = performance.now(); if (now - lastMiss < 2600) return; lastMiss = now;
+  var box = $('.evbox', this.el); if (!box) return; var old = box.querySelector('.msd'); if (old) old.remove();
+  var e = document.createElement('span'); e.className = 'stamp missed msd'; e.textContent = 'Deadline missed'; box.appendChild(e);
+  e.addEventListener('animationend', function () { e.remove(); });
+};
 Panel.prototype.seek = function (t) {
   var P = this, d = P.d; P.anims = []; P.stamps = []; P.bigs = []; P.vi.fill(0); P.vact.fill(0);
   var F = d.flows, n = F.length / 9, c = 0, r = 0, tk = t * 1000;
@@ -351,7 +371,7 @@ Panel.prototype.seek = function (t) {
   var St = d.stamps, ns = St.length / 3; c = 0;
   for (r = 0; r < ns; r++) { nx = c + St[r * 3]; if (nx > tk) break; c = nx; age = (tk - nx) / 1000; if (age < lifeS) P.spawnStamp(r, clk - age / lifeS * 1.2); }
   P.sptr = r; P.scum = c;
-  P.gptr = 0; d.groups.forEach(function (g, gi) { if (g.t <= t) { P.gptr = gi + 1; if (t - g.t < 2) P.bigs.push({ g: g, born: clk - (t - g.t) * .3 }); } });
+  P.gptr = 0; d.groups.forEach(function (g, gi) { if (g.t <= t) { P.gptr = gi + 1; if (t - g.t < 2) P.react(g); } });
   P.prevT = t;
 };
 Panel.prototype.advance = function (t) {
@@ -359,8 +379,8 @@ Panel.prototype.advance = function (t) {
   while (P.fptr < n) { var nx = P.fcum + F[P.fptr * 9]; if (nx > tk) break; P.fcum = nx;
     var k = F[P.fptr * 9 + 2]; if (k === 2 ? rb-- > 0 : lb-- > 0) P.spawnFlow(P.fptr, clk); P.fptr++; }
   var St = d.stamps, ns = St.length / 3;
-  while (P.sptr < ns) { nx = P.scum + St[P.sptr * 3]; if (nx > tk) break; P.scum = nx; if (sb-- > 0) P.spawnStamp(P.sptr, clk); P.sptr++; }
-  while (P.gptr < d.groups.length && d.groups[P.gptr].t <= t) { P.bigs.push({ g: d.groups[P.gptr], born: clk }); P.gptr++; }
+  while (P.sptr < ns) { nx = P.scum + St[P.sptr * 3]; if (nx > tk) break; P.scum = nx; if (sb-- > 0) { P.spawnStamp(P.sptr, clk); P.missFlash(); } P.sptr++; }
+  while (P.gptr < d.groups.length && d.groups[P.gptr].t <= t) { P.react(d.groups[P.gptr]); P.gptr++; }
   P.prevT = t;
 };
 function helperDown(d, i, t) { for (var j = 0; j < d.events.length; j++) { var e = d.events[j]; if (e.kind === 'helper_fail' && e.helper === i && t >= e.t && t < e.t + e.dur) return true; } return false; }
@@ -390,6 +410,8 @@ function drawHelper(P, i, t, qi) {
     }
     if (wt > 8) { x.fillStyle = C.maroon; x.font = '900 ' + 15 * u + 'px "Londrina Solid"'; x.textAlign = 'left'; x.fillText('+' + (wt - 8), 28 * u, -chh / 2 - 40 * u); }
   }
+  // cat mascot peeking from behind the card
+  var ci = IMG.chip; if (ci) { x.save(); x.globalAlpha = down ? .5 : 1; x.translate(cw / 2 + 8 * u, -2 * u); x.rotate(.18); x.drawImage(ci, -17 * u, -26 * u, 40 * u, 40 * u); x.restore(); }
   // card
   x.fillStyle = C.ink; x.fillRect(-cw / 2 + 5 * u, -chh / 2 + 5 * u, cw, chh);
   x.fillStyle = down ? C.gray : C.sticker; x.fillRect(-cw / 2, -chh / 2, cw, chh);
@@ -467,16 +489,14 @@ Panel.prototype.draw = function (t) {
   // degradation torn overlay
   var dg = degraded(d, t);
   if (dg) {
-    x.save(); x.fillStyle = 'rgba(163,69,58,.30)'; x.fill(P.torn.p, 'evenodd');
+    x.save(); x.fillStyle = 'rgba(142,45,31,.30)'; x.fill(P.torn.p, 'evenodd');
     x.strokeStyle = C.brick; x.lineWidth = 3 * u; x.setLineDash([10 * u, 6 * u]); x.stroke(P.torn.q); x.setLineDash([]);
     var lw = 300 * u; x.translate(S0 - lw - 28 * u, S0 - 54 * u); x.rotate(-.03); x.fillStyle = C.ink; x.fillRect(4 * u, 4 * u, lw, 30 * u); x.fillStyle = C.brick; x.fillRect(0, 0, lw, 30 * u);
     x.fillStyle = C.sticker; x.font = '400 ' + 20 * u + 'px "Londrina Solid"'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('LINKS DEGRADED  LAT x' + dg.lat_mult + '  BW x' + dg.bw_mult, lw / 2, 16 * u); x.restore();
   }
-  for (i = 0; i < P.bigs.length; i++) { var b = P.bigs[i]; f = (clk - b.born) / 2.6; if (f >= 0 && f <= 1) drawBig(P, b, f); }
   // gc
   if (P.anims.length) P.anims = P.anims.filter(function (z) { return clk - z.born <= LIFE; });
   if (P.stamps.length) P.stamps = P.stamps.filter(function (z) { return clk - z.born <= 1.3; });
-  if (P.bigs.length) P.bigs = P.bigs.filter(function (z) { return clk - z.born <= 2.6; });
 };
 
 /* ---------- HUD ---------- */
@@ -510,7 +530,7 @@ function drawScrub() {
   var y = h / 2 - 6, L = 14, R = w - 14, dur = S.dur, px = L + S.t / dur * (R - L);
   sx.lineCap = 'round'; sx.lineJoin = 'round';
   var d = panels[0] && panels[0].d;
-  if (d) d.spans.forEach(function (sp) { var a = L + sp.t0 / dur * (R - L), b = L + Math.min(sp.t1, dur) / dur * (R - L); sx.fillStyle = sp.kind === 'fail' ? 'rgba(163,69,58,.45)' : 'rgba(201,146,63,.5)'; sx.fillRect(a, y - 9, b - a, 18); sx.strokeStyle = sp.kind === 'fail' ? C.brick : C.ochre; sx.lineWidth = 2; sx.strokeRect(a, y - 9, b - a, 18); });
+  if (d) d.spans.forEach(function (sp) { var a = L + sp.t0 / dur * (R - L), b = L + Math.min(sp.t1, dur) / dur * (R - L); sx.fillStyle = sp.kind === 'fail' ? 'rgba(142,45,31,.45)' : 'rgba(122,84,16,.5)'; sx.fillRect(a, y - 9, b - a, 18); sx.strokeStyle = sp.kind === 'fail' ? C.brick : C.ochre; sx.lineWidth = 2; sx.strokeRect(a, y - 9, b - a, 18); });
   sx.strokeStyle = C.maroon; sx.lineWidth = 4; sx.beginPath(); sx.moveTo(L, y); for (var xx = L; xx < R; xx += 40) sx.lineTo(xx + 40, y + ((xx / 40) % 2 ? 1.2 : -1.2)); sx.stroke();
   sx.lineWidth = 2; sx.fillStyle = C.maroon; sx.font = '14px Schoolbell'; sx.textAlign = 'center';
   for (var tt = 0; tt <= dur; tt += (dur > 70 ? 10 : 10)) { var tx = L + tt / dur * (R - L); sx.beginPath(); sx.moveTo(tx, y - 7); sx.lineTo(tx, y + 7); sx.stroke(); if (tt % 20 === 0) sx.fillText(tt + 's', tx, y + 24); }
@@ -560,10 +580,10 @@ document.addEventListener('keydown', function (e) {
 });
 (function () {
   var cb = $('#calbtn'), cp = $('#calpanel'), c = window.CALIB;
-  var h = '<h2>Measured vs assumed</h2><p style="margin:0 0 6px">This is a <b>simulation</b>. Only the rows marked <span class="m">MEASURED</span> come from Week 1 runs; everything marked <span class="a">ASSUMED</span> was chosen by the simulator author.</p>' +
-    '<div class="runs">Run IDs: CPU <code>' + c.runs.CPU + '</code>; CUDA <code>' + c.runs.CUDA + '</code>; CLOCK <code>' + c.runs.CLOCK + '</code></div><h3><span class="m">MEASURED</span> service time, min / p50 / p95 / p99 / max</h3><table class="scrap"><tr><th>Quantity</th><th>Value</th><th>Source run</th></tr>';
+  var h = '<h2>Measured vs assumed</h2><p style="margin:0 0 6px">This is a <b>simulation</b>. Only the rows marked <span class="stamp measured sm">Measured</span> come from Week 1 runs; everything marked <span class="stamp fallback sm">Assumed</span> was chosen by the simulator author.</p>' +
+    '<div class="runs">Run IDs: CPU <code>' + c.runs.CPU + '</code>; CUDA <code>' + c.runs.CUDA + '</code>; CLOCK <code>' + c.runs.CLOCK + '</code></div><h3><span class="stamp measured sm">Measured</span> service time, min / p50 / p95 / p99 / max</h3><table class="scrap"><tr><th>Quantity</th><th>Value</th><th>Source run</th></tr>';
   c.measured.forEach(function (r) { h += '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>'; });
-  h += '</table><h3>Derived from measured values</h3><ul>' + c.derived.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul><h3><span class="a">ASSUMED</span> not measured</h3><ul>' + c.assumed.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul><p style="margin:10px 0 0;font-size:17px"><b>Caveats.</b> ' + c.caveat + ' Source: presentation/sim/CALIBRATION.md.</p>';
+  h += '</table><h3>Derived from measured values</h3><ul>' + c.derived.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul><h3><span class="stamp fallback sm">Assumed</span> not measured</h3><ul>' + c.assumed.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul><p style="margin:10px 0 0;font-size:17px"><b>Caveats.</b> ' + c.caveat + ' Source: presentation/sim/CALIBRATION.md.</p>';
   cp.innerHTML = h;
   cb.onclick = function () { var open = cp.hidden; cp.hidden = !open; cp.classList.toggle('open', open); cb.setAttribute('aria-expanded', String(open)); };
 })();
@@ -594,13 +614,19 @@ function changeScenario(k) {
   if (busy) return; busy = true; var main = $('#main');
   main.classList.add('pan-out');
   setTimeout(function () {
-    S.scen = k; S.t = 0; setPlaying(false);
+    S.scen = k; S.t = 0; setPlaying(false); flyPlane();
     rebuild(true).then(function () { main.classList.remove('pan-out'); main.classList.add('pan-in'); setTimeout(function () { main.classList.remove('pan-in'); busy = false; }, 880); });
   }, 850);
 }
 window.addEventListener('resize', function () { fit(); panels.forEach(function (p) { p.layout(); }); dirty = true; });
+function flyPlane() { var p = $('#plane'); if (!p) return; p.classList.remove('fly'); void p.offsetWidth; p.classList.add('fly'); }
 window.addEventListener('message', function (e) {
-  var m = e.data; if (!m || m.fm !== 'set') return;
+  var m = e.data;
+  if (m && m.type === 'fleetmesh-deck') { // deck contract: cmd 'replay' restarts, 'live' just plays on
+    if (m.cmd === 'replay') { seekTo(0); setPlaying(true); } else if (!S.playing && S.t < S.dur) setPlaying(true);
+    flyPlane(); return;
+  }
+  if (!m || m.fm !== 'set') return;
   if (m.speed) { S.speed = m.speed; window.__markSpeed(); }
   var need = false;
   if (m.scenario && FM.index[m.scenario] && m.scenario !== S.scen) { S.scen = m.scenario; S.t = 0; need = true; }
@@ -616,7 +642,8 @@ fit();
 $('#title').getAttribute('data-jitter') !== null && jitter($('#title'));
 buildTop();
 rebuild(false).then(function () {
-  if (Q.get('autoplay') === '1') setPlaying(true);
+  if (Q.get('autoplay') === '1' || Q.get('replay') === '1') setPlaying(true);
+  flyPlane();
   if (EMBED) panels.length && (dirty = true);
   requestAnimationFrame(frame);
 });

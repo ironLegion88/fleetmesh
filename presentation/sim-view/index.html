@@ -12,16 +12,17 @@
 <body>
 <svg width="0" height="0" style="position:absolute"><filter id="rough"><feTurbulence baseFrequency=".04" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.5"/></filter></svg>
 <div id="vp"><div id="stage" class="paper">
+  <div id="hdrbg" aria-hidden="true"></div>
   <header id="top">
-    <h1 class="display" id="title" data-jitter>FleetMesh Sim</h1>
+    <h1 class="display" id="title" data-jitter>FleetMesh Sim</h1><i class="stk stk-cat-3 a-wiggle stk-pop-in" id="titlecat" style="--s:92px;--rot:6deg;animation-delay:250ms"></i>
     <nav id="scen" aria-label="Scenario"></nav>
     <div id="topr">
       <button class="band btn" id="cmpbtn" aria-pressed="false">Compare</button>
     </div>
   </header>
   <div id="banner" role="note">
-    <span class="bn-star star"></span>
-    <b>SIMULATION</b> calibrated from measured Week 1 numbers, not a measured result
+    <span class="stamp simulated lg" id="simstamp">Simulation</span>
+    <span class="bn-txt">calibrated from measured Week 1 numbers, not a measured result</span>
     <button class="btn bn-btn" id="calbtn" aria-expanded="false" aria-controls="calpanel">What is measured vs assumed</button>
   </div>
   <main id="main"></main>
@@ -33,6 +34,7 @@
     <div id="speeds" role="group" aria-label="Speed"></div>
   </footer>
   <aside id="calpanel" class="card" hidden></aside>
+  <i class="stk stk-plane" id="plane" aria-hidden="true" style="--s:90px"></i>
   <div id="err" hidden></div>
 </div></div>
 <script src="calib.js"></script>

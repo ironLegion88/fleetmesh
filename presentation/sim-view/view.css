@@ -1,4 +1,4 @@
-html,body{margin:0;height:100%;overflow:hidden;background:#E4CCA4}
+html,body{margin:0;height:100%;overflow:hidden}
 #vp{position:fixed;inset:0;overflow:hidden}
 #stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;display:flex;flex-direction:column;overflow:hidden;font-size:20px}
 button{font:inherit;color:inherit;cursor:pointer}
@@ -11,24 +11,19 @@ button{font:inherit;color:inherit;cursor:pointer}
 #scen{display:flex;gap:14px;flex:1;justify-content:center}
 #scen .band,#topr .band,#ctl .band,.pick button{transition:transform .15s var(--ease-pop)}
 .band.alt{background:transparent;color:var(--maroon);box-shadow:inset 0 0 0 3px var(--maroon)}
-.band.on{background:var(--ink);color:var(--sticker)}
 .band.btn{font-size:22px;padding:.3em .9em}
 .btn:hover{transform:rotate(-2deg) scale(1.04)}
 #topr .band[aria-pressed=true]{background:var(--brick);color:var(--paper-hi)}
 
 /* permanent banner */
-#banner{flex:none;margin:6px 40px 0;background:var(--maroon);color:var(--paper-hi);font-family:var(--font-label);text-transform:uppercase;letter-spacing:.05em;font-size:26px;height:50px;display:flex;align-items:center;gap:14px;padding:0 18px;box-shadow:6px 6px 0 var(--ink);transform:rotate(-.25deg);z-index:6}
-#banner b{color:#FBE4C8;background:var(--brick);padding:0 .5em;letter-spacing:.08em}
-#banner .star{width:30px;height:30px;filter:invert(1) brightness(2)}
-.bn-btn{margin-left:auto;background:var(--paper-hi);color:var(--maroon);font-family:var(--font-label);text-transform:uppercase;letter-spacing:.05em;font-size:19px;padding:3px 14px}
 .bn-btn::after{content:" \25BE"}
 .bn-btn[aria-expanded=true]::after{content:" \25B4"}
 
 /* main */
 #main{flex:1;min-height:0;display:flex;gap:30px;padding:16px 40px 6px;position:relative}
 .panel{position:relative;flex:1;min-width:0;display:grid;gap:14px 24px;--S:730px;grid-template-columns:var(--S) 1fr;align-content:start}
-.single .panel{grid-template-rows:auto auto 270px 1fr;grid-template-areas:"head head" "map tiles" "map chart" "map extra"}
-.compare .panel{--S:610px;grid-template-rows:auto 200px 1fr auto;grid-template-areas:"head head" "map chart" "map extra" "tiles tiles"}
+.single .panel{grid-template-rows:auto auto 215px 1fr;grid-template-areas:"head head" "map tiles" "map chart" "map extra"}
+.compare .panel{--S:572px;grid-template-rows:auto 200px 1fr auto;grid-template-areas:"head head" "map chart" "map extra" "tiles tiles"}
 .compare #main{gap:28px}
 .p-head{grid-area:head;display:flex;align-items:center;gap:12px;height:56px}
 .p-head .band{font-size:26px;transform:rotate(-1deg)}
@@ -40,15 +35,10 @@ button{font:inherit;color:inherit;cursor:pointer}
 .p-map{grid-area:map;position:relative;width:var(--S);height:var(--S);border:3px solid var(--maroon);box-shadow:8px 8px 0 var(--ink);background-color:var(--paper-hi);transform:rotate(var(--rot,-.4deg))}
 .p-map canvas{position:absolute;inset:0;width:100%;height:100%}
 .p-map .tag{position:absolute;left:-10px;top:-14px;font-size:20px;transform:rotate(-3deg);z-index:2}
-.p-map .tape{left:50%;top:-14px;z-index:2}
-.p-map .tape.b{left:auto;right:30px;top:auto;bottom:-12px;--rot:6deg}
 .p-tiles{grid-area:tiles;align-self:start;display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
 .tile{padding:8px 14px 8px;transform:rotate(var(--rot,0deg))}
 .tile .t-val{font-size:50px;filter:url(#rough)}
-.single .tile .t-val{font-size:64px}
-.tile .t-sub{font-size:16px;line-height:1.1;opacity:.85}
-.tile.alert{background:var(--maroon);color:var(--paper-hi);box-shadow:6px 6px 0 var(--ink)}
-.tile.alert .t-label,.tile.alert .t-val,.tile.alert .t-sub{color:var(--paper-hi)}
+.single .tile .t-val{font-size:54px}
 .p-chart{position:relative;padding:8px 10px 6px}
 .p-chart{grid-area:chart}
 .p-chart canvas{width:100%;height:100%;display:block;cursor:pointer}
@@ -107,3 +97,90 @@ button{font:inherit;color:inherit;cursor:pointer}
 .compare .p-extra{overflow:hidden}
 .compare .p-extra .card{padding:8px 12px}
 .compare .outc{font-size:15px}
+
+/* ===== v2: crumpled paper, stamps, polaroid tiles, stickers, motion ===== */
+.btn::before{content:none}
+.band.btn,.bn-btn{margin:0;border:3px solid var(--ink);box-shadow:4px 4px 0 var(--ink);font-size:22px;padding:.2em .9em .1em}
+.band.btn:hover,.bn-btn:hover{background:var(--brick);color:#fff;box-shadow:6px 6px 0 var(--ink);transform:rotate(-2deg) translate(-1px,-1px)}
+.band.alt{background:var(--paper-hi);color:var(--maroon);box-shadow:4px 4px 0 var(--ink)}
+.band.alt:hover{background:var(--sticker);color:var(--maroon)}
+.band.on{background:var(--ink);color:var(--sticker)}
+#topr .band[aria-pressed=true]{background:var(--brick);color:#fff}
+#hdrbg{position:absolute;left:0;right:0;top:0;height:142px;z-index:0;pointer-events:none;background:var(--paper-hi) var(--paper-img-light) 0 0/1024px 1024px;box-shadow:0 5px 0 rgba(19,17,14,.28)}
+#hdrbg::after{content:"";position:absolute;left:0;right:0;bottom:-34px;height:36px;background:url("assets/paper/torn-edge.webp") repeat-x 0 0/auto 100%;transform:scaleY(-1);filter:drop-shadow(0 -3px 0 rgba(19,17,14,.3))}
+.embed #hdrbg{height:70px}
+#top{position:relative;z-index:1;height:66px}
+#title{font-size:58px}
+#titlecat{margin-left:-14px;margin-top:12px}
+#banner{position:relative;flex:none;margin:4px 40px 0;height:62px;display:flex;align-items:center;gap:20px;padding:0 16px;z-index:6;
+  background:var(--sticker) var(--paper-img-light) 0 0/1024px 1024px;color:var(--maroon);border:3px solid var(--maroon);box-shadow:6px 6px 0 var(--ink);transform:rotate(-.25deg)}
+#simstamp{font-size:32px;--rot:-3deg;background:var(--sticker);flex:none}
+.bn-txt{font-family:var(--font-label);text-transform:uppercase;letter-spacing:.05em;font-size:27px;color:var(--maroon);line-height:1}
+.bn-btn{margin-left:auto!important}
+.bn-btn::after{content:"";display:inline-block;margin-left:10px;border:7px solid transparent;border-top:9px solid currentColor;border-bottom:0}
+.bn-btn[aria-expanded=true]::after{transform:rotate(180deg)}
+#main{padding-top:34px}
+.embed #main{padding-top:20px}
+.card{background:var(--paper-hi) var(--paper-img-light) 0 0/1024px 1024px}
+.card.torn{background:var(--sticker)}
+.p-map .tape-img{position:absolute;z-index:3;width:120px;height:34px}
+.p-map .t1{left:44%;top:-18px;--rot:-3deg}
+.p-map .t2{right:24px;bottom:-16px;--rot:5deg}
+.p-map .tag{left:-14px}
+.sim-st{position:absolute;right:14px;top:12px;z-index:3;--rot:4deg;background:var(--sticker)}
+/* polaroid metric tiles, taped */
+.tile{background:var(--polaroid);border:0;box-shadow:0 6px 14px rgba(70,40,10,.3),0 1px 2px rgba(0,0,0,.25);padding:9px 9px 10px;color:var(--maroon)}
+.tile .in{padding:5px 12px 5px;border:2px solid rgba(19,17,14,.5);min-height:100%}
+.tile .tape-img{position:absolute;z-index:2;top:-17px;left:50%;margin-left:-50px;width:100px;height:30px;--rot:-3deg}
+.tile:nth-child(even) .tape-img{--rot:3deg}
+.tile .t-sub{font-size:16px;line-height:1.1;color:var(--maroon)}
+.tile.alert .in{background:var(--maroon);color:var(--paper-hi)}
+.tile.alert .t-label,.tile.alert .t-val,.tile.alert .t-sub{color:var(--paper-hi)}
+.p-tiles{gap:22px}
+.compare .p-tiles{gap:18px}
+.t-label,.samp,.legendbox li,.desc,.pname,.outc td,.hbar{color:var(--maroon)}
+.samp{opacity:1}
+.p-head .pname{text-shadow:0 0 6px var(--paper-hi),0 0 2px var(--paper-hi)}
+.cat-av{margin:-8px -4px 0}
+.outcard{overflow:visible}
+.outcard>.stk{position:absolute;right:10px;top:2px;z-index:2}
+.outcard h3:first-of-type{padding-right:90px}
+.legendbox>.lg-cat{position:absolute;right:8px;top:-34px;z-index:2}
+.compare .legendbox>.lg-cat{display:none}
+.compare .outcard>.stk{--s:56px!important;top:4px}
+.compare .outcard h3:first-of-type{padding-right:60px}
+.compare .tile .t-val{font-size:44px}
+.compare .tile .in{padding:3px 10px}
+/* event overlays: cat reaction + stamp slam */
+.evbox{position:absolute;inset:0;pointer-events:none;z-index:5}
+.evcat{position:absolute;left:3%;top:15%;display:flex;align-items:flex-start;gap:4px;animation:evlife 3.4s linear both}
+.evcat>.stk{--s:104px;margin-top:-14px;animation:pop 520ms var(--ease-pop) both,wiggle 600ms ease-in-out 700ms 2}
+.evcat .evt{display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:420px}
+.evcat .stamp{font-size:34px;line-height:1.05;background:var(--sticker);animation:slam 520ms cubic-bezier(.2,.9,.3,1.25) 260ms both}
+.evcat .stamp.missed{background:var(--brick)}
+.evs{display:inline-block;background:var(--sticker);color:var(--maroon);font-size:19px;line-height:1.15;padding:2px 10px;box-shadow:3px 3px 0 var(--ink);transform:rotate(-1.5deg);animation:enter-up 400ms var(--ease-out) 700ms both}
+.stamp.msd{position:absolute;right:14px;bottom:16px;font-size:26px;--rot:-5deg;animation:slamlife 2.4s linear both}
+@keyframes evlife{0%,88%{opacity:1}100%{opacity:0}}
+@keyframes slam{0%{opacity:0;transform:scale(2.4) rotate(calc(var(--rot,-6deg) - 14deg))}55%{opacity:1;transform:scale(.92) rotate(var(--rot,-6deg))}75%{transform:scale(1.04) rotate(var(--rot,-6deg))}100%{opacity:1;transform:scale(1) rotate(var(--rot,-6deg))}}
+@keyframes slamlife{0%{opacity:0;transform:scale(2.4) rotate(-20deg)}7%{opacity:1;transform:scale(.92) rotate(-5deg)}11%{transform:scale(1.04) rotate(-5deg)}14%{transform:scale(1) rotate(-5deg)}85%{opacity:1}100%{opacity:0;transform:scale(1) rotate(-5deg)}}
+/* paper plane flight (scenario change, load) */
+#plane{position:absolute;left:0;top:0;z-index:30;pointer-events:none;opacity:0;filter:drop-shadow(4px 4px 0 var(--ink))}
+#plane.fly{animation:fly 1.9s cubic-bezier(.45,.05,.4,1) both}
+@keyframes fly{0%{opacity:1;transform:translate(-160px,900px) rotate(-8deg)}30%{transform:translate(480px,560px) rotate(10deg)}60%{transform:translate(1180px,330px) rotate(-12deg)}100%{opacity:1;transform:translate(2040px,40px) rotate(6deg)}}
+/* calibration stamps */
+#calpanel .stamp{font-size:20px;margin:0 6px 0 0;vertical-align:2px;background:transparent}
+#calpanel .stamp.sm{padding:.2em .5em .1em}
+@media (prefers-reduced-motion:reduce){#plane.fly{animation:none;opacity:0}.evcat,.evcat *,.stamp.msd{animation-duration:1ms!important}}
+/* perf: isolate static filtered/decorated layers from the per-frame canvas repaints */
+.tile,.stamp.sim-st,#simstamp,#title,#titlecat,.cat-av,.outcard>.stk,.lg-cat,#banner,.p-tiles .tape-img,.p-map .tape-img{will-change:transform}
+.p-chart{contain:layout paint}
+.compare .outcard .outc{margin-top:14px}
+.legendbox,.outcard{align-self:start}
+.legendbox>.lg-cat{right:70px}
+.single .p-extra{gap:20px}
+.single .outc{font-size:16px}
+.single .hbar{font-size:15px}
+.outcard .outc{margin-top:14px}
+.single .outcard>.stk{--s:68px!important}
+.single .outcard .outc{margin-top:22px}
+.compare .outcard .outc{margin-top:18px}

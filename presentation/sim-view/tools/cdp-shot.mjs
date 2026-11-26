@@ -26,8 +26,8 @@ const ev = async expr => (await send('Runtime.evaluate', { expression: expr, ret
 await send('Runtime.enable'); await send('Page.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
 
-async function go(q, wait = 2600) { await send('Page.navigate', { url: base + q }); await sleep(wait); }
-async function shot(name) { const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(path.join(out, name + '.png'), Buffer.from(r.result.data, 'base64')); console.log('shot', name); }
+async function go(q, wait = 2600) { await send('Page.navigate', { url: base + q }); await send('Page.bringToFront'); await send('Emulation.setFocusEmulationEnabled', { enabled: true }); await sleep(wait); }
+async function shot(name) { const r = await send('Page.captureScreenshot', { format: 'jpeg', quality: 86 }); writeFileSync(path.join(out, name + '.jpg'), Buffer.from(r.result.data, 'base64')); console.log('shot', name); }
 
 const shots = [
   ['city-rush-hour', '?scenario=city-rush-hour&policy=B4&t=75'],
@@ -44,13 +44,13 @@ for (const [n, q] of shots) { await go(q); await shot(n); console.log(' state', 
 await go('?scenario=city-rush-hour&policy=B4&t=30'); await ev('document.getElementById("calbtn").click()'); await sleep(900); await shot('calibration-panel');
 
 // playback check: 8x autoplay, count real rAF-driven frames and errors, measure frame time
-await go('?scenario=city-rush-hour&policy=B2&compare=B4&t=55&speed=8&autoplay=1', 1500);
+await go('?scenario=city-rush-hour&policy=B2&compare=B4&t=55&speed=8&autoplay=1', 3500);
 const f0 = await ev('window.__fm.frames'); const t0 = await ev('window.__fm.state.t'); await sleep(4000);
 const f1 = await ev('window.__fm.frames'); const t1 = await ev('window.__fm.state.t');
 console.log(`playback 8x compare: frames ${f1 - f0} in 4 s (${((f1 - f0) / 4).toFixed(1)} fps), sim t ${t0.toFixed(1)} -> ${t1.toFixed(1)}, errors ${await ev('window.__fm.errors.length')}`);
 await shot('playing-8x');
 // end-of-run tile values vs summary
-await go('?scenario=city-rush-hour&policy=B3&t=120');
+await go('?scenario=city-rush-hour&policy=B3&t=120', 4500);
 console.log('end tiles B3:', await ev('Array.from(document.querySelectorAll(".tile .t-val")).map(e=>e.textContent).join(" | ")'), '(summary: 97.7 % timely, fg miss +5.1 pp)');
 // scenario switch + pan
 await ev('document.querySelectorAll("#scen button")[2].click()'); await sleep(2600);
