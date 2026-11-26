@@ -37,7 +37,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `docs/testbed-setup.md` | Board preparation, static Ethernet, helper restriction, artifact checks, matched smoke, provider proof. |
 | `docs/performance-profiling.md` | Deployment record, clock alignment, input pinning, warm service profiling, remote load replay, paired foreground trials. |
 | `docs/checkpoint-1/specification.md` | Scope, requirements, acceptance evidence. |
-| `docs/checkpoint-1/architecture-and-contracts.md` | Wire format, clocks, queues, admission, failure behavior. |
+| `docs/checkpoint-1/architecture-and-contracts.md` | Wire format, clocks, queues, admission, failure behavior. Its Version 1 runtime details section specifies the Week 2 status mapping, state tables, trace fields and configuration. |
 | `docs/checkpoint-1/implementation-and-evaluation-plan.md` | Milestones, policies, controls, and the testbed commissioning record with pending decisions. |
 
 ## Common commands

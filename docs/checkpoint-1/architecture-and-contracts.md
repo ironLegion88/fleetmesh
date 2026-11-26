@@ -78,7 +78,7 @@ The Jetson foreground stream releases jobs on its own schedule through all branc
 
 ## Version 1 wire contract
 
-The service path is **/fleetmesh.v1.InferenceService/Infer**. Use the following proto3 definitions. The package identifies the wire major version. Additive optional fields may extend v1 without changing existing field meanings. Keep existing tags stable and reserve retired tags. Reject unknown or unspecified enum values in fields required to interpret an outcome.
+The service path is **/fleetmesh.v1.InferenceService/Infer**. Use the following proto3 definitions. The package identifies the wire major version. Additive optional fields may extend v1 without changing existing field meanings. Keep existing tags stable and reserve retired tags. Reject unknown or unspecified enum values in fields required to interpret an outcome. [Version 1 runtime details](#version-1-runtime-details) specify the status mapping, state rules, trace fields and configuration that implement this contract without changing the wire.
 
 ~~~proto
 syntax = "proto3";
@@ -237,3 +237,267 @@ Record one application terminal event for every offered observation. A foregroun
 | Parallel winner and losing work | Commit once, local continues after remote refusal, queued losers can be withdrawn and running losers remain in the trace until physical completion. |
 
 See the [specification](specification.md) for acceptance requirements and the [implementation and evaluation plan](implementation-and-evaluation-plan.md) for policy comparisons and frozen run settings.
+
+## Version 1 runtime details
+
+Status: Week 2 (Milestone 2) runtime specification, under independent review. These are routine details within the approved design above: status mapping, helper and requester state rules, trace fields and configuration. No `.proto` field changes. Named settings in `UPPER_CASE` are placeholders. Their values come from a `test-provisional` profile that the owner approves separately, and nothing in this section is frozen.
+
+Notation. All times are integer nanoseconds on the acting node's monotonic clock. `t` is a fresh clock read at the point described. Inequalities are exact as written: `<` never becomes `≤`.
+
+### Units and compatibility
+
+- Wire and trace values use integer ns. Configuration files use integer ms for durations and plain integers for counts and bytes. The configuration loader converts each duration once (`ns = ms × 1 000 000`). No other code converts units.
+- Each node's `run_start` records `proto_sha256` (SHA-256 of the `src/inference.proto` source bytes, equal on every node), `grpcio_version`, `grpcio_tools_version` and `protobuf_version` (equal to the pinned requirements), and `wire_descriptor_sha256` (diagnostic only, because the serialized descriptor can differ between grpcio-tools versions). Successful cross-node calls complete the compatibility evidence.
+
+### Validation
+
+- An identity is structurally valid when it is present, `run_id` and `request_id` are 16 nonzero bytes, `attempt_number` is present and in {1, 2}, `observation_id` is present, and both digests are 32 bytes. The helper rejects any other attempt number as `MALFORMED_REQUEST`.
+- The Pi accepts an OK response only when the echoed identity equals the attempt identity field by field, `disposition` is present and in {`EXECUTED`, `ATTACHED`, `REPLAYED`}, `origin_attempt_number` is present and in {1, 2}, every detection has all six fields within the bounds of the field table above, and the detection count is at most `MAX_DETECTIONS`. No order between origin and submitting attempt is required: an attempt-1 waiter can attach to work that attempt 2 created.
+
+### Status mapping
+
+`status_for(reason)` is total over the reasons:
+
+| Reasons | Canonical code |
+| --- | --- |
+| `MALFORMED_REQUEST`, `INVALID_IMAGE`, `DIGEST_MISMATCH` | `INVALID_ARGUMENT` |
+| `MODEL_NOT_ALLOWED`, `RUN_NOT_ACTIVE`, `PRIOR_WORK_CLOSED` | `FAILED_PRECONDITION` |
+| `IDENTITY_CONFLICT` | `ALREADY_EXISTS` |
+| `INGRESS_LIMIT`, `QUEUE_LIMIT`, `WORKER_CAPACITY`, `DEDUP_LIMIT`, `FIXED_ALLOWANCE`, `FOREGROUND_RISK`, `STALE_FOREGROUND_STATE` | `RESOURCE_EXHAUSTED` |
+| `REQUEST_EXPIRED` | `DEADLINE_EXCEEDED` |
+| `WORK_EXECUTION_FAILED` | `INTERNAL` |
+| `CALL_CANCELLED` | `CANCELLED` |
+
+An application error carries a `google.rpc.Status` with code `status_for(reason)`, message equal to the reason name, and exactly one packed `InferenceFailure` with the reason. The detail includes the identity only when it is structurally valid.
+
+Statuses without a detail:
+
+- `PERMISSION_DENIED` answers a call from any peer other than the configured Pi address. The enum has no reason for it, and adding one would change the wire. The helper traces `admission` with `action=refuse` and `failure_reason=PEER_NOT_ALLOWED`, a trace-only string.
+- `UNAVAILABLE` never comes from the helper application, only from the gRPC library or transport. On drain the helper closes its run gate first (`RUN_NOT_ACTIVE`) and stops the server afterwards.
+- Library limits, such as message size or calls beyond the handler limit, may return `RESOURCE_EXHAUSTED` without a detail.
+
+Reason assignments for cases the base table leaves open:
+
+| Case | Reason |
+| --- | --- |
+| Live waiters on a key already at `WAITER_LIMIT` | `DEDUP_LIMIT` |
+| No capacity with `max_pending = 0` | `WORKER_CAPACITY` |
+| No capacity with `max_pending > 0` | `QUEUE_LIMIT` |
+| Success barred by work expiry, including a retry at or after E | `REQUEST_EXPIRED` |
+| Cached success evicted before E | `PRIOR_WORK_CLOSED` |
+| Empty payload or more than `MAX_JPEG_BYTES` | `INVALID_IMAGE` |
+| Detector output above `MAX_DETECTIONS` | `WORK_EXECUTION_FAILED` |
+| Body decode failure after a valid header (after dispatch) | `INVALID_IMAGE` |
+
+Client classification. Each attempt yields an `AttemptOutcome` with `status` (canonical code), `status_source`, `failure_reason` and `detail_flags`:
+
+| `status_source` | Condition |
+| --- | --- |
+| `ok` | Status OK. The response then goes to Pi validation. |
+| `library` | Non-OK with no `grpc-status-details-bin` trailing metadata. This includes `PERMISSION_DENIED`. |
+| `application` | The details decode to exactly one `InferenceFailure` and nothing else, the reason is a known nonzero value, the code equals `status_for(reason)`, and any included identity equals the attempt identity. |
+| `application_invalid` | Details are present but fail a check above. Set each matching flag: `code_mismatch`, `identity_mismatch`, `unknown_reason`, `extra_details` (undecodable details, another detail type, or more than one detail). Record `failure_reason` whenever one decodes. |
+
+Decode `grpc-status-details-bin` directly as `google.rpc.Status`. `grpc_status.rpc_status.from_call` raises on a code mismatch, so it cannot set `code_mismatch`. Only the canonical code drives the retry decision.
+
+### Helper coordinator
+
+Entry pipeline. Read `t_in` once at entry, then apply these steps in order. The first failure answers the call.
+
+1. Peer check: `PERMISSION_DENIED` without a detail.
+2. Increment the ingress counter. A count above `INGRESS_LIMIT` returns `INGRESS_LIMIT`. Every exit after this step decrements the counter exactly once.
+3. Structure: valid identity, present `remaining_validity_ns > 0`, and a finite RPC deadline. Otherwise `MALFORMED_REQUEST`.
+4. Waiter deadline `w = t_in + min(remaining_validity_ns, floor(time_remaining × 10^9))`. If `w ≤ t_in`, return `REQUEST_EXPIRED`.
+5. Payload size: empty or above `MAX_JPEG_BYTES` returns `INVALID_IMAGE`.
+6. SHA-256 of the payload against `jpeg_sha256`, on every submission: `DIGEST_MISMATCH`.
+7. Header-only image check, with no decode: JPEG format and width × height ≤ `MAX_PIXELS`. Failure returns `INVALID_IMAGE` before admission, so nothing is dispatched.
+8. Model allowlist: `MODEL_NOT_ALLOWED`.
+9. Run gate: a closed gate or a run ID other than the active one returns `RUN_NOT_ACTIVE`.
+10. Submit to the coordinator.
+
+Ledger. Entries are keyed by (run ID, request ID). Each stores the observation ID, both digests, the original work expiry `E`, the creating attempt number (origin), its live waiters and, once published, its result. States are `QUEUED`, `RUNNING`, `SUCCEEDED` (result cached), `SUCCEEDED_EVICTED` (result dropped) and `CLOSED(reason)`. Entries persist for the run as tombstones and count against `DEDUP_MAX_KEYS`.
+
+Capacity. `pending` counts queued entries and `active` counts dispatched entries before physical completion. A new key has capacity iff `pending + active < workers + max_pending`. Occupancy therefore stays within `active ≤ workers` and `pending + active ≤ workers + max_pending`.
+
+Admission runs under one coordinator lock with `t` read under that lock. The first matching row applies.
+
+| Ledger state | Condition | Result |
+| --- | --- | --- |
+| Any existing | Observation ID or either digest differs | `IDENTITY_CONFLICT`; entry unchanged |
+| None | Ledger keys = `DEDUP_MAX_KEYS` | `DEDUP_LIMIT` |
+| None | No capacity | `WORKER_CAPACITY` or `QUEUE_LIMIT` |
+| None | `guard.reserve()` refuses | Guard reason (the Week 2 common guard never refuses) |
+| None | Otherwise | Create the entry with `E = w`, origin = this attempt, `QUEUED`. Reserve, attach this waiter and enqueue. Only this row enqueues. |
+| `QUEUED`, `RUNNING` | `t ≥ E` | `REQUEST_EXPIRED` |
+| `QUEUED`, `RUNNING` | Live waiters ≥ `WAITER_LIMIT` | `DEDUP_LIMIT` |
+| `QUEUED`, `RUNNING` | Otherwise | Attach this waiter |
+| `SUCCEEDED`, `SUCCEEDED_EVICTED` | `t ≥ E` | `REQUEST_EXPIRED` |
+| `SUCCEEDED` | `t ≥ w` | `REQUEST_EXPIRED` |
+| `SUCCEEDED` | Otherwise | OK `REPLAYED` with this attempt's identity and the stored origin |
+| `SUCCEEDED_EVICTED` | `t < E` | `PRIOR_WORK_CLOSED` |
+| `CLOSED(reason)` | — | The stored reason |
+
+A matching submission that repeats an attempt number already seen on the key is an ordinary matching waiter, traced with `attempt_reuse=true`.
+
+Worker step. Each step holds the coordinator lock unless stated.
+
+1. Pop the queue head.
+2. If `t ≥ E`, close as `REQUEST_EXPIRED` without dispatch, release the reservation and notify waiters.
+3. If `guard.recheck()` refuses, close with its reason, release the reservation and notify waiters.
+4. Set `RUNNING` and record `dispatch_ns`.
+5. Outside the lock, run the detector and helper output validation, plus any injected service stretch, then read `physical_done_ns`. Physical completion is the detector return, including postprocessing, plus output validation.
+6. Call `guard.charge(dispatch_ns, physical_done_ns)`. This always runs.
+7. On a detector failure, close as `INVALID_IMAGE` for an invalid image and `WORK_EXECUTION_FAILED` otherwise.
+8. If `physical_done_ns < E`, read `t_pub` after any injected publication delay. If `t_pub < E`, publish: set `SUCCEEDED`, insert the result into the cache, evicting the oldest results to `SUCCEEDED_EVICTED`, and notify live waiters with the result. A result larger than `CACHE_MAX_BYTES` is delivered to live waiters and the entry becomes `SUCCEEDED_EVICTED`.
+9. Otherwise close as `REQUEST_EXPIRED`, with no OK and no publication.
+
+Waiter. Each handler thread waits for a notification, for its own `w`, or for cancellation, which it learns through `context.add_callback`.
+
+- On success, check under the lock that `t < E`, `t < w` and the context is active. If so, return OK with disposition `EXECUTED` when this waiter created the entry and `ATTACHED` otherwise, and origin from the entry. Otherwise return `REQUEST_EXPIRED`. Live waiters hold the delivered result, so cache eviction does not affect them.
+- On a close, return the stored reason.
+- When `w` passes first, return `REQUEST_EXPIRED` and remove only this waiter.
+- On cancellation, remove only this waiter and trace `CALL_CANCELLED`.
+
+Every handler invocation, including refusals, emits exactly one `waiter_end` as its last event. A helper OK can still miss the Pi when the Pi deadline passed first, because the relative timeout header reaches the helper one one-way delay late.
+
+Cache. It holds `SUCCEEDED` results within `CACHE_MAX_ENTRIES` and `CACHE_MAX_BYTES`, measured as the serialized `InferResponse` size. Eviction is oldest-published first. Retention ends at E: a result is dropped at the first coordinator operation with `t ≥ E` (`cache` with `action=expire`), and the entry becomes `SUCCEEDED_EVICTED`.
+
+Run gate. `--run-id` names the single active run. `--closed-runs-file` is an append-only registry: the helper refuses to start when the run ID is already listed, then appends it and fsyncs before reporting ready. On the stop file or SIGTERM the helper closes the gate, lets queued work dispatch or expire normally and running work finish, emits `run_end`, and stops the server.
+
+Concurrency. gRPC `maximum_concurrent_rpcs` and the handler pool are both `INGRESS_LIMIT + INGRESS_HEADROOM`. The application counter refuses with a detail above `INGRESS_LIMIT`, and the library refuses without a detail beyond the headroom. `HELPER_WORKERS` dedicated threads run the queue. Channels and servers set `grpc.enable_retries=0`.
+
+Week 3 hooks. The admission guard exposes `reserve`, `recheck`, `charge` and `release`. Week 2 uses a no-op common guard. Clock and detector are injected, and `step_worker()` drives one worker step for deterministic tests.
+
+### Pi requester
+
+Times. `R` is the scheduled release. `D = R + DEADLINE`, `F = R + FRESHNESS` and `C = min(D, F)`, all on the Pi monotonic clock.
+
+Offer. Every scheduled observation emits one `offer` and exactly one `app_terminal`. When the in-flight cap `PI_INFLIGHT_CAP` is full, the observation ends at once with `REQUESTER_OVERFLOW`.
+
+Route modes. The Week 2 route policy is fixed per run: `local`, `remote` (no reserve and no fallback) or `remote-fallback` (sequential fallback). Week 3 replaces it with the estimator.
+
+Local lane. It is a bounded FIFO with `PI_LOCAL_WORKERS` workers and `PI_LOCAL_MAX_PENDING` queued items, using the capacity rule of the helper. Enqueue requires `t < C` and capacity, otherwise `CUTOFF_PASSED` or `LOCAL_QUEUE_LIMIT`. Dequeue rechecks `t < C`, otherwise the item ends as `LOCAL_EXPIRED` without running. Running work holds its slot through physical completion.
+
+Reserve, in `remote-fallback` mode only:
+
+~~~text
+reserve(t) = ceil((pending + active + 1) / PI_LOCAL_WORKERS) × LOCAL_SERVICE_ESTIMATE + VALIDATION_ESTIMATE
+fallback feasible at t  ⇔  lane has capacity  and  t + reserve(t) < C
+~~~
+
+When fallback is infeasible, or the mode is `remote`, the reserve is 0.
+
+Remote attempt k ∈ {1, 2}. Read `t_s` immediately before submission.
+
+~~~text
+W_k     = C − reserve(t_s)
+timeout = W_k − t_s           (gRPC timeout)
+remaining_validity_ns = C − t_s
+~~~
+
+If `timeout ≤ 0`, skip the call, trace `placement` with `decision=skip` and `reason=CALLER_WAIT_EXHAUSTED`, and go to the fallback check.
+
+Channel. The requester holds one run channel with `grpc.enable_retries=0`, the Week 1 message-size limits, and `grpc.initial_reconnect_backoff_ms`, `grpc.min_reconnect_backoff_ms` and `grpc.max_reconnect_backoff_ms` all set to `RECONNECT_BACKOFF_MS`. Before the start anchor it waits up to `CONNECT_TIMEOUT_MS` for the channel to become ready, proceeds either way, and records `channel_ready` in `run_start`. Attempt 1 uses `wait_for_ready=False`, so it fails fast while the channel is in `TRANSIENT_FAILURE`. Attempt 2 uses the same channel with `wait_for_ready=True`, bounded by its timeout, as decided from the S0 findings below. Reconnect and connect time fall inside `rpc_ns`, and `REMOTE_ATTEMPT_ESTIMATE` includes a reconnect allowance. If the helper stays unreachable, attempt 2 ends at its timeout with a library `DEADLINE_EXCEEDED`, not `UNAVAILABLE`. The requester tracks the channel connectivity state through `Channel.subscribe` and records it at each placement decision.
+
+Retry gate. Attempt 2 is sent only when all of these hold, with `t` fresh and the reserve recomputed:
+
+- the failed attempt is attempt 1;
+- its canonical status is `UNAVAILABLE`, whatever the status source;
+- nothing has committed;
+- `t + REMOTE_ATTEMPT_ESTIMATE < C − reserve(t)`.
+
+Attempt 2 reuses every immutable identity field and the JPEG bytes. Only `attempt_number`, the timeout and `remaining_validity_ns` change. A failed gate is traced as `placement` with `phase=retry`, `decision=skip` and `reason=RETRY_NOT_FIT`. Nothing else retries, and there is never a third attempt.
+
+Fallback. When the logical remote route ends without a valid result, recheck time, lane capacity and `reserve(t)`, then enqueue one local attempt. If that is infeasible the observation ends with `FALLBACK_INFEASIBLE`.
+
+Commit. `Observation.commit(candidate)` runs under the observation lock. It validates the candidate, reads `t_c`, and commits iff nothing has committed and `t_c < C`. A valid candidate with `t_c ≥ C` is `late`, with `LATE_DEADLINE` when `t_c ≥ D` and `LATE_FRESHNESS` otherwise. A candidate that arrives after a commit is traced in `result_validation` with `committed=false` and creates no second terminal event.
+
+Terminal reasons. Each `app_terminal` also carries `last_remote_status` and `last_remote_reason` when a remote attempt ran.
+
+| Reason | Meaning |
+| --- | --- |
+| `SUCCESS` | A candidate committed. |
+| `REQUESTER_OVERFLOW` | The in-flight cap was full at offer. |
+| `LOCAL_QUEUE_LIMIT` | `local` mode: the lane had no capacity at enqueue. |
+| `CUTOFF_PASSED` | `local` mode: `t ≥ C` at enqueue. |
+| `LOCAL_EXPIRED` | A local or fallback item was dequeued at `t ≥ C`. |
+| `LOCAL_EXECUTION_FAILED` | The local detector failed. |
+| `CALLER_WAIT_EXHAUSTED` | `remote` mode: attempt 1 was skipped because its timeout was not positive. |
+| `REMOTE_FAILED` | `remote` mode: the remote route ended without an OK response. |
+| `FALLBACK_INFEASIBLE` | `remote-fallback` mode: the fallback check failed. |
+| `INVALID_RESULT` | The last possible candidate failed validation. |
+| `LATE_DEADLINE`, `LATE_FRESHNESS` | A valid candidate reached the commit check at or after C. |
+
+### Trace schema version 1
+
+Each process writes one UTF-8 JSONL file through a thread-safe writer. `event_seq` strictly increases within the file, and each file begins with `run_start` and ends with `run_end`. One node can contribute several files to a run, for example the requester, a probe and a fault proxy on the Pi. Sequence and process checks apply per file. Writers reject negative integers in ns, count and byte fields, and IDs or digests that are not lowercase hex. Absent values are omitted, never null. Every event carries `schema_version=1`, `event_type`, `run_id`, `node` (`pi` or `jetson`), `event_seq` and `monotonic_ns`.
+
+Fields ending in `_ns` are host-local timestamps when they name an instant (`release_ns`, `deadline_ns`, `freshness_ns`, `cutoff_ns`, `handled_ns`, `entry_ns`, `waiter_deadline_ns`, `work_expiry_ns`, `dispatch_ns`, `physical_done_ns`, `publish_check_ns`, `send_check_ns`, `commit_check_ns`, `terminal_ns`). All other `_ns` fields are durations.
+
+| `event_type` | Emitted by | Fields |
+| --- | --- | --- |
+| `run_start` | Every file | `revision`, `site`, `hostname`, `boot_id`, `process_id`, `role` (`requester`, `helper`, `probe`, `proxy`), `mode`, `config_sha256`, `settings_status`, `limits`, `seed`, `dataset_manifest_sha256`, `schedule_sha256`, `model_manifest_sha256`, `weights_sha256`, `proto_sha256`, `wire_descriptor_sha256`, `grpcio_version`, `grpcio_tools_version`, `protobuf_version`, `ort_version`, `session_providers`, `detector_kind`, `transport_path` (`direct`, `fault-proxy`, `loopback`), `link_condition`, `channel_ready` (requester), `fault_plan_sha256` (only when a plan is loaded), `wall_unix_ns` (metadata only) |
+| `run_end` | Every file | `outcome` (`completed`, `disrupted`), `reason`, `counters` |
+| `offer` | Requester | `request_id`, `observation_id`, `jpeg_sha256`, `schedule_index`, `release_ns`, `deadline_ns`, `freshness_ns`, `cutoff_ns`, `handled_ns`, `in_flight` |
+| `placement` | Requester | `request_id`, `phase` (`initial`, `retry`, `fallback`), `decision` (`local`, `remote`, `skip`), `reason`, `reserve_ns`, `caller_wait_ns`, `remote_estimate_ns`, `local_pending`, `local_active`, `estimate_source`, `channel_state` |
+| `rpc_start` | Requester, probe | `request_id`, `attempt_number`, `wait_for_ready`, `timeout_ns`, `remaining_validity_ns`, `request_proto_bytes` |
+| `rpc_end` | Requester, probe | `request_id`, `attempt_number`, `status`, `status_source`, `failure_reason`, `detail_flags`, `disposition`, `origin_attempt_number`, `response_proto_bytes`, `rpc_ns` |
+| `result_validation` | Requester | `request_id`, `route`, `attempt_number`, `outcome` (`valid`, `invalid`, `late`), `error`, `validation_ns`, `commit_check_ns`, `cutoff_ns`, `committed` |
+| `queue` | Requester lane, helper | `request_id`, `action` (`enqueue`, `refuse`, `expire`, `guard_refuse`), `reason`, `pending`, `active`, `work_expiry_ns` |
+| `admission` | Helper | `request_id`, `attempt_number`, `observation_id`, `action` (`accept`, `attach`, `replay`, `refuse`, `conflict`), `status`, `failure_reason`, `entry_ns`, `rpc_remaining_ns`, `remaining_validity_ns`, `waiter_deadline_ns`, `work_expiry_ns`, `pending`, `active`, `ingress_active`, `ledger_keys`, `live_waiters`, `attempt_reuse`, `jpeg_bytes` |
+| `dispatch` | Requester lane, helper | `request_id`, `origin_attempt_number`, `queue_wait_ns`, `pending`, `active`, `guard` |
+| `work_end` | Requester lane, helper | `request_id`, `dispatch_ns`, `physical_done_ns`, `decode_ns`, `preprocess_ns`, `onnx_ns`, `postprocess_ns`, `service_ns` (= `physical_done_ns − dispatch_ns`), `outcome` (`succeeded`, `expired`, `failed`), `reason`, `publish_check_ns`, `cache_published`, `work_expiry_ns`, `live_waiters`, `fault_delay_ns` |
+| `waiter_end` | Helper | `request_id`, `attempt_number`, `outcome` (`sent_ok`, `expired`, `refused`, `cancelled`, `deadline`), `disposition`, `origin_attempt_number`, `status`, `failure_reason`, `send_check_ns`, `waiter_deadline_ns`, `work_expiry_ns`, `response_proto_bytes` |
+| `cache` | Helper | `request_id`, `action` (`evict`, `expire`), `entries`, `bytes` |
+| `app_terminal` | Requester | `request_id`, `observation_id`, `outcome`, `reason`, `terminal_ns`, `cutoff_ns`, `latency_ns` (= `terminal_ns − release_ns`), `winner_route`, `winner_attempt`, `winner_model`, `retry_used`, `fallback_used`, `last_remote_status`, `last_remote_reason` |
+| `fault` | Process with a fault plan, proxy | `request_id`, `hook`, `delay_ns` or `action` |
+
+`waiter_end` outcomes: `expired` means success was barred by E, `deadline` means this waiter's own `w` passed first, and `refused` covers every other non-OK answer except cancellation. `admission` capacity refusals are not repeated as helper `queue` events.
+
+### Runtime configuration
+
+Each run loads one JSON file into a frozen object. `config_sha256` is the SHA-256 of the exact file bytes. `status` is `test-provisional` or `approved`. The loader rejects unknown keys, nulls, non-integers in integer fields, nonpositive durations, and counts below their minimum. The committed template `configs/week2-test-profile.template.json` sets every value to null, so it cannot be loaded until a profile is approved.
+
+| Section | Field | Unit | Minimum |
+| --- | --- | --- | --- |
+| `requester` | `deadline_ms`, `freshness_ms` | ms | 1 |
+| `requester` | `inflight_cap`, `local_workers`, `local_intra_op_threads` | count | 1 |
+| `requester` | `local_max_pending` | count | 0 |
+| `requester` | `local_service_estimate_ms`, `validation_estimate_ms`, `remote_attempt_estimate_ms`, `connect_timeout_ms`, `reconnect_backoff_ms` | ms | 1 |
+| `helper` | `workers`, `intra_op_threads`, `ingress_limit`, `waiter_limit`, `dedup_max_keys`, `cache_max_entries` | count | 1 |
+| `helper` | `max_pending`, `ingress_headroom`, `max_detections` | count | 0 |
+| `helper` | `cache_max_bytes` | bytes | 1 |
+| `helper` | `provider` | ONNX Runtime provider names in priority order | one name |
+| `shared` | `max_jpeg_bytes` | bytes | 1 |
+| `shared` | `max_pixels` | pixels | 1 |
+
+The derivation rule and evidence for each value belong to the profile approval, recorded with the run IDs in the commissioning record of the [implementation and evaluation plan](implementation-and-evaluation-plan.md). Acceptance run parameters, such as the E4 time scale, boundary margin, repeats, connect allowance and proxy delay, are approved with the same package.
+
+### Transport findings from spike S0
+
+Evidence: workstation run `week2-s0-20261126T233726Z` on Windows 11 loopback, Python 3.13.2 and grpcio 1.73.1, with 20 trials per variant. These are workstation results. The Linux boards must reconfirm them in the board session, in the unavailable-before-delivery and reset-after-admission scenarios.
+
+Client status for an attempt sent with `wait_for_ready=False`:
+
+| Case | Status | Library detail |
+| --- | --- | --- |
+| Refused connect | `UNAVAILABLE` | failed to connect to all addresses |
+| Reset on both sides after the server received the request | `UNAVAILABLE` | End of TCP stream |
+| Upstream FIN during the call | `UNAVAILABLE` | End of TCP stream |
+| Server process killed during the call (Windows `TerminateProcess`, not POSIX SIGKILL) | `UNAVAILABLE` | connection reset |
+| `server.stop(0)` during the call | `UNAVAILABLE` | Cancelling all calls |
+
+A reset after admission therefore surfaces as `UNAVAILABLE`, and the contract stands: the one retry is on `UNAVAILABLE`, and a retry after a reset that followed admission attaches or replays with origin 1 and one dispatch.
+
+Retry reachability, counted as trials in which the server dispatched attempt 2:
+
+| Before attempt 2 | Run channel, `wait_for_ready=False` | Run channel, `wait_for_ready=True` | Fresh channel, `wait_for_ready=False` |
+| --- | --- | --- | --- |
+| Refused connect, then the server starts | 2/20 (channel in `TRANSIENT_FAILURE` in 19/20, failing in under 2 ms) | 20/20 (p50 1.9 ms, max 17 ms) | 16/20 (4 refused connects just after server start) |
+| Reset after admission | 19/20 | 20/20 | 20/20 |
+
+Under the pre-set rule a fresh channel had to reach the server in every trial. It did not, so attempt 2 uses the run channel with `wait_for_ready=True`, bounded by its timeout.
+
+### Open item for review
+
+A remote attempt that runs to its timeout ends at or after `W_k = C − reserve(t_s)`. With the lane unchanged, the fallback recheck `t + reserve(t) < C` then fails, so every full-length remote wait ends `FALLBACK_INFEASIBLE`. That covers a blackholed call, a slow helper, and attempt 2 waiting on an unreachable helper. The proposal is a placeholder `HANDOFF_ESTIMATE` subtracted from the caller wait (`W_k = C − reserve(t_s) − HANDOFF_ESTIMATE`), with the fallback test unchanged and the value approved with the profile. Review settles this before the requester state machine is implemented.
