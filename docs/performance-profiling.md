@@ -22,6 +22,31 @@ sudo tc qdisc del dev "$TEST_IF" root handle 10:
 tc -s qdisc show dev "$TEST_IF"
 ```
 
+## Establish and verify clock alignment
+
+Use chrony to establish a bound on the Pi and Jetson wall-clock offset for a shared start time and the cross-host helper-coverage check. Each host continues to use its own monotonic clock for elapsed intervals, deadlines and foreground outcomes. The bootstrap found both boards unsynchronized. Archive timestamps prompted the check and are outside the clock evidence used for measurements. The synchronization approach, sampling plan and acceptable bound are pending approval. [chronyc tracking and source diagnostics](https://chrony-project.org/doc/latest/chronyc.html)
+
+- **Management path, preferred.** Configure both boards as clients of the same approved trusted NTP reference, reached through a management interface independent of the shaped Ethernet link. Use the selected reference as each board's `server`. Check the selected numerical source and route on both boards. Save evidence that the reference stayed selected for the whole interval.
+- **Isolated link, proposed fallback.** Configure the Jetson to serve its chrony local reference on the test address. Use `local stratum` with the approved stratum, `bindaddress` for the Jetson test address, and `allow` for the Pi test address as a `/32`. Scope UDP port 123 at the firewall to the [Pi and test interface](testbed-setup.md#restrict-helper-and-clock-traffic). On the Pi, use the Jetson's test IPv4 address as the only `server`. Verify the Jetson is in local mode and the Pi selects the Jetson. This mode aligns the Pi to the Jetson's served clock. Its time can differ from UTC. Keep server time smoothing disabled for the estimate below. [chrony configuration](https://chrony-project.org/doc/latest/chrony.conf.html)
+
+After the clock plan is approved, review the shipped `server`, `pool` and included source files. Disable sources outside the chosen mode and disable competing clock-disciplining services on each board. Complete any initial clock step and allow the selected source to stabilize before the helper and replay processes start. Check the daemon's startup step policy. Run without clock steps, daemon restarts, source switching or reboot through the measured window. Collect the following block on **both** boards before the helper starts, at the planned sampling cadence during each trial and after helper drain. Capture source routing and diagnostics with each link condition, including under impairment when NTP uses the test link. Record poll age, reach, selected source, leap status, the active service and relevant logs. Set `SELECTED_NTP_IPV4` to the selected source's numerical address on boards with an external source. A before-run snapshot covers only that sample time.
+
+```sh
+date -u --iso-8601=ns
+timedatectl status
+chronyc -n tracking
+chronyc -n sources -v
+chronyc -n sourcestats -v
+# Run for an IPv4 network source on either board
+ip -4 route get "$SELECTED_NTP_IPV4"
+```
+
+Calculate and retain a per-trial bound using the time-stamped diagnostics. Use seconds for all time fields.
+
+1. For each usable sample, compute `E = abs(System time) + Root dispersion + Root delay / 2` from `tracking`. In common-reference mode, add each host's maximum usable `E` over the qualified window. This estimate assumes that the trusted reference is correct. In isolated mode, take the Pi's maximum usable `E` relative to the Jetson's served reference. Add the Jetson's maximum usable `abs(System time)` over that window. This is the offset between the Jetson OS wall clock and the NTP clock maintained and served by its `chronyd`. The Jetson's local root statistics do not establish UTC accuracy in this mode. [chronyc clock accuracy estimate](https://chrony-project.org/doc/latest/chronyc.html#tracking)
+2. Add a drift allowance for the largest gap or stale-sample age across the full helper and replay interval, including gaps between board snapshots. Multiply that duration by a conservative relative drift rate in seconds per second. A rate stated in ppm converts by multiplying by `10^-6`. Record the basis for the rate and an allowance for sampling or synchronization uncertainties the reported terms do not cover. Use shaped-link diagnostics when NTP can share the impaired link.
+3. Round the resulting bound up to whole milliseconds, with a minimum of 1 ms, and record it as `CLOCK_UNCERTAINTY_MS`. Retain inputs, arithmetic, units, sample timestamps, assumptions and source continuity with the trial. If samples cannot support the full window, or a step or source change occurred, retain the run as disrupted and repeat before relying on the coverage check.
+
 ## Pin the profiling inputs
 
 The two-image smoke manifest is for checking execution mechanics. Build a separate draft selection using the verified COCO validation annotation revision. The command ranks the official validation images by the specified seed and numeric image ID, downloads the chosen original JPEGs from the COCO bucket and pins each filename and checksum in the output order. To make a later selection disjoint, repeat `--exclude-manifest` for the smoke and other relevant selections. Record the intended split, seed and count and obtain approval for evaluation assignments before freeze.
@@ -85,7 +110,7 @@ python -m fleetmesh.profiling summarize --trace "$TRIAL/remote.jsonl" --helper-t
   > "$TRIAL/remote-summary.json"
 ```
 
-For a physical two-host profile, record the relative Pi-to-Jetson wall-clock synchronization evidence for the full run and supply its conservative maximum absolute offset in milliseconds as `CLOCK_UNCERTAINTY_MS`. Save the synchronization diagnostics with the trial. The summary uses that bound only to verify that the helper covered the full requester measurement interval. It uses host-local monotonic intervals for all latency calculations. On a single-host loopback run, omit the uncertainty argument and use the shared boot and monotonic clock.
+For a physical two-host profile, supply the full-run [clock bound](#establish-and-verify-clock-alignment) as `CLOCK_UNCERTAINTY_MS`. The summary uses it to verify that the helper covered the requester measurement interval. It uses host-local monotonic intervals for all latency calculations. On a single-host loopback run, omit the uncertainty argument and use the shared boot and monotonic clock.
 
 Repeat at multiple draft rates covering light load through saturation, on both the normal and constrained Ethernet conditions. Compare offered and successful counts, achieved throughput, tails, refusals and overflows across the saved summaries. Summary percentiles use nearest rank. The requester RPC interval minus the whole matched helper handler interval is an **unattributed residual**. It can contain transport, gRPC parsing and framing, scheduling outside the handler and other instrumentation gaps. The helper's entry-to-dispatch interval covers handler validation. gRPC-internal queue depth, framework time before handler entry and one-way transport are unavailable in these traces.
 

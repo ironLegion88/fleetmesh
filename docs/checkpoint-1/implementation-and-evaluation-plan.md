@@ -25,6 +25,20 @@ Use the [testbed setup guide](../testbed-setup.md) for installation, Ethernet an
 
 Propose and obtain owner approval for numeric configuration before freeze. Cover application deadlines and freshness ages, foreground period and job deadlines, request rates, foreground load and link impairment settings, queue/worker/ingress and retention caps, service and fallback estimates, stale-signal thresholds and margins, admission window/allowances, correctness parameters, repetition and analysis settings. Experimental values come from the profiles and calibration evidence. Retain the approval record and configuration digest for each frozen setting.
 
+### Testbed commissioning record
+
+Run `board-bootstrap-8222e04` brought both boards up on the isolated DHCP segment at implementation revision `8222e04`. Post-install checks verified the staged CPU environments, FleetMesh commands and pinned smoke inputs. NetworkManager owned the Pi `eth0` and Jetson `enP8p1s0` interfaces. The Pi hostname was `fleetmesh-pi` and the Jetson hostname was `localhost.localdomain`. Both reported that their clocks were unsynchronized when checked after implausible archive timestamps.
+
+The Pi's pinned Tiny run at that revision reached ONNX inference. Its raw probability output contained `−2⁻²⁴` in 926 entries for COCO image `139` and 416 entries for `308391`. Neither image had a score above `1`. The strict probability range check rejected each output. A temporary diagnostic with a bounded clip yielded 16 detections on `139` and a valid empty result on `308391`. The cause of the numerical variant remains unverified. A production correction awaits owner approval and matched-board verification. Physical matched inference, profiling and accelerator verification remain pending, with no physical measurement settings frozen.
+
+| Pending decision | Evidence and alternatives |
+| --- | --- |
+| Static test-link topology and cutover | The intended Jetson hostname is `fleetmesh-jetson` and deployment is pending. The dedicated static address pair and topology are proposed. Preserve DHCP recovery and verify independent management, link routing and Pi-only ingress before the cutover is made persistent. |
+| Clock reference and run coverage | Prefer a shared trusted reference over management when reachable. The isolated Jetson reference can support relative timing if tests establish an adequate full-run bound. Approve the source, sampling cadence and acceptance criteria after collecting diagnostics on both link conditions. |
+| Tiny probability handling on the Pi | Evaluate a narrowly bounded output correction and a compatible runtime configuration against the same pinned graph and original JPEGs. Keep the diagnostic and production acceptance results distinct. |
+
+Record each decision question, alternatives and rationale, owner approval and date, exact revision, configuration and model/data digests, and the run IDs for checks, findings and deviations. Mark examples and proposals as draft until the owner approves the settings for the intended runs.
+
 ## Primary policies and fallback experiments
 
 Use YOLOX-Tiny and the same offered trace in all six primary policies. All attempted routes use common identity, deadline and bounds rules. Every remote route is subject to Jetson eligibility and capacity, with the policy-specific guard where specified. Fix policy choice per run. At each route decision, use calibrated service and transfer profiles, current Pi queue state and recent remote outcomes. Use conservative calibrated estimates when recent feedback is stale or missing.

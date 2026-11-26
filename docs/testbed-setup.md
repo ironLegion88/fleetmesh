@@ -1,6 +1,6 @@
 # Testbed setup and matched inference
 
-Use the same Tiny model manifest and original JPEGs for Pi-local inference and the Jetson unary gRPC path. This smoke run checks the two paths before profiling. Both physical boards and the final board-specific settings are pending.
+Use the same Tiny model manifest and original JPEGs for Pi-local inference and the Jetson unary gRPC path. This smoke run checks the two paths before profiling. Both boards have booted and have staged CPU environments and smoke inputs. The [commissioning record](checkpoint-1/implementation-and-evaluation-plan.md#testbed-commissioning-record) tracks the outstanding network, clock and smoke decisions.
 
 ## Prepare the boards
 
@@ -38,28 +38,107 @@ Run the install command from the repository root. The package build maps `src/` 
 
 For local development, use `python -m pip install --no-deps --editable . --config-settings editable_mode=strict` in place of the regular install. The strict mode uses a link tree under `build/` to keep package discovery working from the checkout and its parent. Keep that link tree while using the editable environment, and reinstall after changing the proto or adding a source file.
 
-## Isolate wired Ethernet
+## Name the boards and verify SSH access
 
-Use one direct cable or dedicated switch and a dedicated static IPv4 subnet, with no default route added to the test interface. Supply `PI_IF`, `JETSON_IF`, `PI_IP`, `JETSON_IP`, `PREFIX` and `PORT` for the observed interfaces and selected deployment. These commands apply a transient configuration and are intended for the respective board consoles. On each board run `ip -br link` and retain `ip -br address`, `ip route` and `ethtool` output for the test interface if available.
+The Pi already reports `fleetmesh-pi`. The Jetson currently reports `localhost.localdomain`, and its intended persistent hostname is `fleetmesh-jetson`. Apply the name during commissioning from the Jetson console or an existing SSH session by IP. Keep DHCP in place until the separate network cutover. Review `/etc/hosts` and update a stale local hostname entry if one exists. If local resolution is absent, add `127.0.1.1 fleetmesh-jetson`. Preserve the existing `localhost` and IPv6 loopback entries. Verify the static name, its local resolution and the SSH fingerprint before updating workstation aliases. [systemd hostnamectl](https://www.freedesktop.org/software/systemd/man/247/hostnamectl.html)
 
 ```sh
-# Pi console
-sudo ip link set dev "$PI_IF" up
-sudo ip address add "$PI_IP/$PREFIX" dev "$PI_IF"
-
-# Jetson console, before starting the helper
-sudo ip link set dev "$JETSON_IF" up
-sudo ip address add "$JETSON_IP/$PREFIX" dev "$JETSON_IF"
-sudo iptables -I INPUT 1 -p tcp -d "$JETSON_IP" --dport "$PORT" -j DROP
-sudo iptables -I INPUT 1 -i "$JETSON_IF" -p tcp -s "$PI_IP" -d "$JETSON_IP" --dport "$PORT" -j ACCEPT
-sudo iptables -S INPUT
-
-# Back on Pi, after the Jetson address is assigned
-ip route get "$JETSON_IP"
-ping -I "$PI_IF" -c 3 "$JETSON_IP"
+hostnamectl status
+cat /etc/hostname
+cat /etc/hosts
+# Jetson console or existing SSH session by IP, during commissioning
+sudo hostnamectl --static set-hostname fleetmesh-jetson
+# After reviewing the local hostname entry in /etc/hosts
+hostnamectl --static status
+getent hosts "$(hostnamectl --static status)"
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
 ```
 
-Run the firewall commands once per deployment, or express the same two ordered rules in the installed firewall. A packet reaching the helper address and port must come from the Pi address over the dedicated interface. The gRPC server binds to the exact Jetson IPv4 address and independently checks the client IPv4 address. This service-layer authorization check returns a bare gRPC `PERMISSION_DENIED` if a different peer reaches the handler. Application request and inference failures use the structured status details in the wire contract. Confirm the actual listening socket with `ss -lntp`. The service uses plaintext gRPC on this isolated link.
+Use SSH aliases on the management workstation so an address change requires updating one entry in `~/.ssh/config`. Replace the placeholder account and address on each alias with the approved management path. Compare the fingerprint shown by SSH with the actual board's console readback before accepting a first connection. Investigate a changed key through the console before editing `known_hosts`. [OpenSSH client configuration](https://man.openbsd.org/ssh_config)
+
+```sshconfig
+Host fleetmesh-pi
+    HostName PI_MANAGEMENT_ADDRESS
+    User PI_MANAGEMENT_USER
+    HostKeyAlias fleetmesh-pi
+    StrictHostKeyChecking ask
+
+Host fleetmesh-jetson
+    HostName JETSON_MANAGEMENT_ADDRESS
+    User JETSON_MANAGEMENT_USER
+    HostKeyAlias fleetmesh-jetson
+    StrictHostKeyChecking ask
+```
+
+After an approved reboot, repeat the console hostname and address readbacks and open a fresh session with each alias. Confirm each remote static hostname from the workstation.
+
+```sh
+ssh fleetmesh-pi hostnamectl --static status
+ssh fleetmesh-jetson hostnamectl --static status
+```
+
+## Commission isolated wired Ethernet
+
+Use the management path for SSH, installation and diagnostics. Use a dedicated static IPv4 link for the measurement path. The current isolated DHCP segment is useful for bootstrap and recovery. Preserve that DHCP configuration until the replacement profiles and the separate management or console recovery path are verified. The Pi test adapter is `eth0` and the Jetson test adapter is `enP8p1s0`. NetworkManager was active on both adapters at bootstrap. Confirm the active manager and profile on each board at commissioning. Record actual role addresses, interface names, subnet and port in the local deployment record.
+
+1. Capture current connections, address and route information on both boards. Reserve a conflict-free test subnet and static pair after reviewing the DHCP lease pool. Confirm the selected direct cable, switch or isolated router segment and the available recovery console.
+2. Stage the persistent measurement profile with autoconnect disabled. Use a manual address and prefix, with no gateway, DNS servers or default route on the measurement interface. Keep automatic DNS/route handling confined to the management profile. Use NetworkManager only on interfaces that it manages. For a different renderer, apply the same settings through its persistent configuration and inspect the resulting profile before activating it.
+3. During the approved cutover, use the console or independent management path to switch one interface at a time. Keep each management session reachable after its cutover, then test the static peer route when both boards have switched. Reactivate the recorded DHCP profile if the cutover fails. After both peers pass the readbacks, configure the approved measurement profile to win autoconnect on that adapter and repeat the readbacks after reboot.
+
+The following is a NetworkManager staging example. Set `TEST_IF`, `TEST_IP`, `PREFIX`, `TEST_PROFILE` and `PEER_TEST_IP` per board. The example creates a separate inactive Ethernet profile for an IPv4-only measurement segment. [NetworkManager connection settings](https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html)
+
+```sh
+ip -br link
+ip -br address
+ip route show
+systemctl is-active NetworkManager systemd-networkd
+# Query NetworkManager on an interface it manages.
+nmcli device status
+nmcli -f NAME,TYPE,DEVICE,AUTOCONNECT connection show
+
+# Stage only after approval and keep the DHCP profile active for recovery.
+sudo nmcli connection add type ethernet ifname "$TEST_IF" con-name "$TEST_PROFILE" \
+  connection.autoconnect no ipv4.method manual ipv4.addresses "$TEST_IP/$PREFIX" \
+  ipv4.never-default yes ipv4.ignore-auto-dns yes ipv6.method disabled
+nmcli -f connection.autoconnect,ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.never-default,ipv6.method \
+  connection show "$TEST_PROFILE"
+
+# From the console at the approved cutover. Set DHCP_PROFILE to the saved profile name.
+sudo nmcli connection up "$TEST_PROFILE" ifname "$TEST_IF"
+# Recovery command if the cutover fails
+# sudo nmcli connection up "$DHCP_PROFILE" ifname "$TEST_IF"
+# After both peers pass the readbacks. Set TEST_PRIORITY above the DHCP profile's priority.
+# sudo nmcli connection modify "$TEST_PROFILE" connection.autoconnect yes connection.autoconnect-priority "$TEST_PRIORITY"
+```
+
+After the approved activation and again after reboot, verify that the peer route selects the test interface and static source address, that the default route (if any) uses the management interface, and that DNS settings on the test interface are empty. Check the peer in both directions and keep the output with the run evidence. On a NetworkManager host, use `nmcli device show` to verify the active profile and effective DNS. Check the link speed and counters with `ethtool` and `ip -s link`.
+
+```sh
+ip -4 address show dev "$TEST_IF"
+ip -4 route get "$PEER_TEST_IP" from "$TEST_IP"
+ip -4 route show default
+ip -6 route show default
+nmcli -f GENERAL.CONNECTION,IP4.GATEWAY,IP4.DNS,IP6.GATEWAY,IP6.DNS device show "$TEST_IF"
+ping -I "$TEST_IF" -c 3 "$PEER_TEST_IP"
+```
+
+### Restrict helper and clock traffic
+
+Express the following IPv4 rules in the active Jetson firewall after approval. The example uses `iptables` and shows the live rule order for a firewall that uses it. Keep the Pi allow rule ahead of the drop rule for the helper listener. Supply the chosen `PI_IP`, `JETSON_IP`, `JETSON_IF` and helper `PORT`.
+
+```sh
+# Jetson console, before starting the helper
+sudo iptables -I INPUT 1 -p tcp -d "$JETSON_IP" --dport "$PORT" -j DROP
+sudo iptables -I INPUT 1 -i "$JETSON_IF" -p tcp -s "$PI_IP" -d "$JETSON_IP" --dport "$PORT" -j ACCEPT
+
+# Only for the proposed isolated Jetson clock source, after approval
+sudo iptables -I INPUT 1 -p udp -d "$JETSON_IP" --dport 123 -j DROP
+sudo iptables -I INPUT 1 -i "$JETSON_IF" -p udp -s "$PI_IP" -d "$JETSON_IP" --dport 123 -j ACCEPT
+sudo iptables -S INPUT
+sudo ss -lntup
+```
+
+Persist approved rules through the installed firewall manager and verify them and the bound sockets after reboot. Traffic to the helper address and TCP port must come from the Pi over the dedicated interface. The gRPC server binds to the exact Jetson IPv4 address and independently checks the client IPv4 address. The service-layer peer check returns a bare gRPC `PERMISSION_DENIED` for a different peer. Application request and inference failures use the structured wire status details. The service uses plaintext gRPC on this isolated link. The proposed UDP rule pair is needed only when chrony serves the Pi from the Jetson's test address. See the [clock research procedure](performance-profiling.md#establish-and-verify-clock-alignment) before that choice is made.
 
 ## Verify artifacts
 
