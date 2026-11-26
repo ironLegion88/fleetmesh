@@ -79,13 +79,13 @@ ssh fleetmesh-jetson hostnamectl --static status
 
 ## Commission isolated wired Ethernet
 
-Use the management path for SSH, installation and diagnostics. Run the first matched static IPv4 smoke on the isolated Tenda switched segment. Use direct isolated Ethernet for primary profiling after independent management reachability is verified. Keep the DHCP profiles for rollback across both cutovers. The Pi test adapter is `eth0` and the Jetson test adapter is `enP8p1s0`. NetworkManager was active on both adapters at bootstrap. The Jetson's separate static profiles are staged and inactive, with empty gateway and DNS settings. Pi profile staging remains pending. Keep the exact DHCP leases, static addresses, subnet and port in the local deployment evidence. This guide uses role-based placeholders for the addresses.
+Use the management path for SSH, installation and diagnostics. Run the first matched static IPv4 smoke on the isolated Tenda switched segment. Use direct isolated Ethernet for primary profiling after independent management reachability is verified. Keep the DHCP profiles for rollback across both cutovers. The Pi test adapter is `eth0` and the Jetson test adapter is `enP8p1s0`. NetworkManager was active on both adapters at bootstrap. The Jetson's separate static profiles are staged and inactive, with empty gateway and DNS settings. On the Pi, `fleetmesh-tenda` and `fleetmesh-direct` are staged and inactive with autoconnect disabled. The DHCP profile `Wired connection 1` remains active on `eth0`. Static cutover and post-reboot verification are pending. Keep the exact DHCP leases, static addresses, subnet and port in the local deployment evidence. This guide uses role-based placeholders for the addresses.
 
 1. Capture current connections, address and route information on both boards. Reserve a conflict-free test subnet and static pair after reviewing the Tenda DHCP lease pool. Confirm the selected physical link and the available rollback path before each cutover.
-2. Stage the persistent measurement profile with autoconnect disabled. Use a manual address and prefix, with no gateway, DNS servers or default route on the measurement interface. Keep automatic DNS/route handling confined to the management profile. Use NetworkManager only on interfaces that it manages. For a different renderer, apply the same settings through its persistent configuration and inspect the resulting profile before activating it.
+2. Verify the staged measurement profile before activation. On a fresh setup, create a separate profile with autoconnect disabled. Use a manual address and prefix, with no gateway, DNS servers or default route on the measurement interface. Keep automatic DNS/route handling confined to the management profile. Use NetworkManager only on interfaces that it manages. For a different renderer, apply the same settings through its persistent configuration and inspect the resulting profile before activating it.
 3. During the approved cutover, use the console or independent management path to switch one interface at a time. Keep each management session reachable after its cutover, then test the static peer route when both boards have switched. Reactivate the recorded DHCP profile if the cutover fails. After both peers pass the readbacks, configure the approved measurement profile to win autoconnect on that adapter and repeat the readbacks after reboot.
 
-The following is a NetworkManager staging example. Set `TEST_IF`, `TEST_IP`, `PREFIX`, `TEST_PROFILE` and `PEER_TEST_IP` per board. The example creates a separate inactive Ethernet profile for an IPv4-only measurement segment. [NetworkManager connection settings](https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html)
+The following is a NetworkManager staging and cutover example. Set `TEST_IF`, `TEST_IP`, `PREFIX`, `TEST_PROFILE` and `PEER_TEST_IP` per board. For an existing profile, go straight to the profile readback. [NetworkManager connection settings](https://networkmanager.dev/docs/api/latest/nm-settings-nmcli.html)
 
 ```sh
 ip -br link
@@ -96,7 +96,7 @@ systemctl is-active NetworkManager systemd-networkd
 nmcli device status
 nmcli -f NAME,TYPE,DEVICE,AUTOCONNECT connection show
 
-# Stage only after approval and keep the DHCP profile active for recovery.
+# Create only if absent and keep the DHCP profile active for recovery.
 sudo nmcli connection add type ethernet ifname "$TEST_IF" con-name "$TEST_PROFILE" \
   connection.autoconnect no ipv4.method manual ipv4.addresses "$TEST_IP/$PREFIX" \
   ipv4.never-default yes ipv4.ignore-auto-dns yes ipv6.method disabled
