@@ -20,6 +20,7 @@ from pathlib import Path
 
 from fastapi import Body, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from mock import MockSource
@@ -228,6 +229,11 @@ async def lifespan(app):
 
 
 app = FastAPI(title="FleetMesh demo server", lifespan=lifespan)
+
+# presentation art (paper tile, stickers) is shared with the deck; the dashboard still works without it (CSS falls back)
+ASSETS = HERE.parent / "assets"
+if ASSETS.is_dir():
+    app.mount("/assets", StaticFiles(directory=ASSETS), name="assets")
 
 
 @app.get("/")

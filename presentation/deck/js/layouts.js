@@ -6,20 +6,26 @@
 
   const title = (s, cls = 'a-left rot-l') =>
     `<h1 class="title display ${cls}" data-jitter${s.tsize ? ` style="font-size:${s.tsize}px"` : ''}>${s.title.split('|').map(l => `<span class="ln">${esc(l)}</span>`).join('')}</h1>`;
-  const badge = (t) => `<span class="badge ${t.type}">${esc(t.text)}</span>`;
-  const tags = (s) => `<div class="tags a-fade" style="--d:1300ms">${(s.tags || []).map(badge).join('')}</div>`;
+  const ROTS = [-3, 2, -2, 3];
+  const badge = (t, i = 0) => `<span class="stamp ${t.type} a-slam" style="--i:${i};--rot:${ROTS[i % 4]}deg">${esc(t.text)}</span>`;
+  const tags = (s) => `<div class="tags stagger" style="--d:1300ms">${(s.tags || []).map((t, i) => badge(t, i)).join('')}</div>`;
+  /* placed sticker: stk(name, width, x, y, rot, delay[, extra classes]) ; x/y are stage px (right/bottom via {r:..}/{b:..}) */
+  const stk = (n, w, x, y, rot, d, cls = 'wig', ex = '') => `<i class="stk stk-${n} abs a-pop ${cls}" style="--s:${w}px;--rot:${rot}deg;--d:${d}ms;${x.r != null ? 'right:' + x.r : 'left:' + x}px;${y.b != null ? 'bottom:' + y.b : 'top:' + y}px;${ex}"></i>`;
+  const tape = (cls = '', st = '') => `<i class="tape-img ${cls}" style="${st}"></i>`;
+  const framed = (inner, cap, cls = '', rot = -1) => `<div class="polaroid framed a-up ${cls}" style="--rot:${rot}deg;--d:250ms">${tape('corner')}${tape('corner r')}<div class="photo">${inner}</div><div class="cap">${esc(cap)}</div></div>`;
   const stars = (x, y, d) => `<span class="star a-pop abs" style="left:${x}px;top:${y}px;--d:${d}ms"></span>`;
   const bullets = (arr, ctx, extra = '') => `<ul class="bul stagger ${extra}">${arr.map((b, i) => `<li class="a-left" style="--i:${i};--d:350ms">${ctx.tpl(b)}</li>`).join('')}</ul>`;
 
   L.cover = (s, ctx) => `
     <div class="cover">
     <div class="art a-right" style="--d:420ms">${DeckArt.cover(ctx)}</div>
+    ${stk('cat-3', 560, { r: 20 }, 40, 4, 900, 'wig cat')}
     ${title(s, 'a-left')}
     <div class="sub body-t a-left" style="--d:250ms">${esc(s.sub)}</div>
     <div class="band a-left" style="--d:350ms">${esc(s.band)}</div>
     <div class="bl stagger">${s.bullets.map((b, i) => `<div class="a-left" style="--i:${i};--d:450ms"><span class="num-bullet">${i + 1})</span>${esc(b)}</div>`).join('')}</div>
     <div class="sticker-gray abs a-pop wig" style="right:560px;top:640px;--d:1100ms;--rot:-6deg"><span class="display" style="font-size:90px;filter:none">!!</span></div>
-    ${stars(1560, 60, 1300)}${stars(1640, 110, 1400)}
+    ${stk('sparkle', 90, 1100, 70, 10, 1500)}
     </div>${tags(s)}`;
 
   L.split = (s, ctx) => `
@@ -27,14 +33,18 @@
     ${title(s)}
     <div class="col">${(s.paras || []).map((p, i) => `<p class="a-left" style="--d:${250 + i * 100}ms">${ctx.tpl(p)}</p>`).join('')}
       ${bullets(s.bullets || [], ctx)}</div>
-    <div class="artbox">${DeckArt[s.art](ctx)}</div>
-    </div>${stars(900, 80, 1500)}${tags(s)}`;
+    <div class="artbox">${s.art === 'testbed' ? framed(DeckArt[s.art](ctx), 'Two boards, one cable', 'tb', 1.2) : DeckArt[s.art](ctx)}</div>
+    ${s.art === 'fleet' ? stk('cat-2', 250, 600, 790, -5, 1500) + stk('question', 110, 1130, 40, 8, 1700) : stk('sparkle', 90, 880, 70, -8, 1700) + stk('lightning', 100, 1790, 20, 10, 1800)}
+    </div>${tags(s)}`;
 
   L.art = (s, ctx) => `
     <div class="art">
     ${title(s)}
     <div class="cap-r a-right" style="--d:300ms">${ctx.tpl(s.caption)}</div>
-    <div class="artbox">${DeckArt[s.art](ctx)}</div>
+    <div class="artbox">${framed(DeckArt[s.art](ctx), 'Fig. 1: one cable, one deadline, one fallback', 'arch', -.6)}
+      <span class="stamp missed a-slam abs" style="--d:1900ms;--rot:-7deg;left:880px;top:300px;font-size:38px">Deadline missed</span>
+      <span class="stamp fallback sm a-slam abs" style="--d:2250ms;--rot:5deg;left:150px;top:470px">Fallback</span></div>
+    ${stk('cat-chip', 200, 1560, 830, 6, 1600)}${stk('star-solid', 70, 1000, 40, 0, 1800, 'wig')}
     </div>${tags(s)}`;
 
   L.steps = (s, ctx) => {
@@ -43,6 +53,7 @@
     ${title(s)}
     <div class="row stagger">${s.steps.map((st, i) => `<div class="st a-right" style="--i:${i};--d:250ms;--rot:${rots[i % 4]}deg"><div class="n">${i + 1}</div><h3>${esc(st.h)}</h3><p>${ctx.tpl(st.t)}</p></div>`).join('')}</div>
     <div class="story a-up" style="--d:900ms"><div class="big-num a-pop" style="--d:1300ms">${ctx.tpl(s.story.big, true)}</div><div><h3>${esc(s.story.head)}</h3><p>${ctx.tpl(s.story.t, true)}</p></div></div>
+    ${stk('arrow-curl', 130, 1700, 120, 10, 1500)}
     </div>${tags(s)}`;
   };
 
@@ -50,6 +61,10 @@
 
   const hatch = `<pattern id="hatch" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="14" stroke="#662121" stroke-width="3" stroke-opacity=".3"/></pattern>`;
   const lines = (txt, max) => { const w = txt.split(' '), out = []; let c = ''; w.forEach(x => { if ((c + ' ' + x).trim().length > max && c) { out.push(c); c = x; } else c = (c + ' ' + x).trim(); }); out.push(c); return out; };
+
+  const SCOL = { MEASURED: '#662121', SIMULATED: '#4B5A28', PLANNED: '#3E4A56', PENDING: '#8E2D1F' };
+  const svgStamp = (label, cx, y, d) => { const c = SCOL[label] || SCOL.PENDING, dash = label === 'PENDING' ? ' stroke-dasharray="8 5"' : '';
+    return `<g class="a-slam" style="--d:${d}ms;--rot:${(cx % 7) - 3}deg"><rect x="${cx - 74}" y="${y - 4}" width="148" height="38" fill="none" stroke="${c}" stroke-width="4" rx="5"${dash}/><rect x="${cx - 68}" y="${y + 2}" width="136" height="26" fill="none" stroke="${c}" stroke-width="2" rx="3"/><text x="${cx}" y="${y + 24}" text-anchor="middle" style="font-family:var(--font-label);font-weight:900;font-size:25px;letter-spacing:.08em;fill:${c}">${label}</text></g>`; };
 
   function barChart(s, ctx) {
     const W = 1200, H = 600, x0 = 130, x1 = 1160, yb = 440, yt = 70;
@@ -69,12 +84,12 @@
         const h = (yb - yt) * v.value / ymax, y = yb - h;
         o += `<rect class="a-grow" style="--d:${d}ms" x="${cx - bw / 2}" y="${y}" width="${bw}" height="${h}" fill="${COL[sr.color] || COL.maroon}" stroke="#662121" stroke-width="4"/>`;
         o += `<text class="val-t a-fade" style="--d:${d + 700}ms" x="${cx}" y="${y - 14}" text-anchor="middle">${+v.value}</text>`;
-        o += `<g class="a-fade" style="--d:${d + 800}ms"><rect x="${cx - 62}" y="${yb + 90}" width="124" height="26" fill="${v.label === 'MEASURED' ? '#662121' : v.label === 'SIMULATED' ? '#C9923F' : '#F6E0B4'}" stroke="#662121" stroke-width="2"/><text x="${cx}" y="${yb + 110}" text-anchor="middle" style="font-family:var(--font-label);font-size:19px;letter-spacing:.06em;fill:${v.label === 'MEASURED' ? '#F6E0B4' : '#662121'}">${v ? v.label : ''}</text></g>`;
+        o += svgStamp(v.label, cx, yb + 90, d + 800);
       } else {
         const h = (yb - yt) * .55;
         o += `<rect class="a-fade" style="--d:${d}ms" x="${cx - bw / 2}" y="${yb - h}" width="${bw}" height="${h}" fill="url(#hatch)" stroke="#662121" stroke-width="4" stroke-dasharray="14 9"/>`;
         o += `<text class="lab-t a-pop" style="--d:${d + 400}ms;font-size:34px" transform="translate(${cx + 10} ${yb - h / 2}) rotate(-90)" text-anchor="middle">pending</text>`;
-        o += `<g class="a-fade" style="--d:${d + 800}ms"><rect x="${cx - 62}" y="${yb + 90}" width="124" height="26" fill="#F6E0B4" stroke="#662121" stroke-width="2" stroke-dasharray="5 3"/><text x="${cx}" y="${yb + 110}" text-anchor="middle" style="font-family:var(--font-label);font-size:19px;letter-spacing:.06em;fill:#662121">PENDING</text></g>`;
+        o += svgStamp('PENDING', cx, yb + 90, d + 800);
       }
     });
     o += `<path d="M${x0} ${yb}H${x1}" stroke="#662121" stroke-width="5"/><path d="M${x0} ${yt - 10}V${yb}" stroke="#662121" stroke-width="5"/></svg>`;
@@ -87,7 +102,7 @@
     ${s.lead ? `<div class="lead-t a-right" style="--d:300ms">${ctx.tpl(s.lead)}</div>` : ''}
     <div class="chartbox a-up" style="--d:300ms"><span class="tape"></span>${barChart(s, ctx)}</div>
     ${asideHTML(s.aside || [], ctx, 600)}
-    </div>${stars(1750, 14, 1500)}${tags(s)}`;
+    </div>${s.id === 'results' ? stk('cat-7', 210, 770, 20, -6, 1500) : stk('cat-laptop', 190, 1640, 840, 5, 1500)}${stk('star', 60, 1750, 14, 0, 1500, 'wig')}${tags(s)}`;
 
   function kneeChart(s, ctx) {
     const W = 1200, H = 600, x0 = 120, x1 = 1150, yb = 480, yt = 60;
@@ -101,11 +116,11 @@
       const xm = Math.max(...curve.value.map(p => p[0]));
       const pts = curve.value.map(p => `${x0 + (x1 - x0) * p[0] / xm},${yb - (yb - yt) * p[1] / 100}`).join(' ');
       o += `<polyline class="a-draw" pathLength="1" style="--d:500ms" points="${pts}" fill="none" stroke="#13110E" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>`;
-      [['load_capacity', cap, '#662121'], ['load_knee', knee, '#A3453A']].forEach(([k, v, c]) => { if (v && typeof v.value === 'number') { const x = x0 + (x1 - x0) * v.value / xm; o += `<path d="M${x} ${yt}V${yb}" stroke="${c}" stroke-width="4" stroke-dasharray="10 8"/><text class="lab-t" x="${x + 8}" y="${yt + 26}" style="fill:${c}">${k === 'load_knee' ? 'knee' : 'capacity'}</text>`; } });
+      [['load_capacity', cap, '#662121'], ['load_knee', knee, '#8E2D1F']].forEach(([k, v, c]) => { if (v && typeof v.value === 'number') { const x = x0 + (x1 - x0) * v.value / xm; o += `<path d="M${x} ${yt}V${yb}" stroke="${c}" stroke-width="4" stroke-dasharray="10 8"/><text class="lab-t" x="${x + 8}" y="${yt + 26}" style="fill:${c}">${k === 'load_knee' ? 'knee' : 'capacity'}</text>`; } });
     } else {
       o += `<path class="a-draw" pathLength="1" style="--d:500ms" d="M${x0 + 20} ${yt + 40}C420 ${yt + 40} 560 ${yt + 60} 700 ${yt + 150}S980 ${yb - 60} ${x1 - 20} ${yb - 40}" fill="none" stroke="#662121" stroke-width="6" stroke-linecap="round" opacity=".55"/>`;
-      o += `<g class="a-pop" style="--d:1100ms;--rot:-8deg"><rect x="470" y="170" width="440" height="130" fill="none" stroke="#662121" stroke-width="7"/><text class="stamp" x="690" y="258" text-anchor="middle" style="font-size:84px">PENDING</text></g>`;
-      o += `<g class="a-pop" style="--d:1500ms;--rot:5deg"><path d="M120 300l40-50 56 24 40-38 24 80-70 40z" fill="var(--tape-gray)" transform="translate(40 -60)"/><text class="stamp" x="236" y="270" text-anchor="middle">?</text></g>`;
+      o += `<g class="a-pop" style="--d:1100ms;--rot:-8deg"><rect x="470" y="170" width="440" height="130" fill="none" stroke="#662121" stroke-width="7"/><text class="stampt" x="690" y="258" text-anchor="middle" style="font-size:84px">PENDING</text></g>`;
+      o += `<g class="a-pop" style="--d:1500ms;--rot:5deg"><path d="M120 300l40-50 56 24 40-38 24 80-70 40z" fill="var(--tape-gray)" transform="translate(40 -60)"/><text class="stampt" x="236" y="270" text-anchor="middle">?</text></g>`;
     }
     return o + '</svg>';
   }
@@ -117,16 +132,18 @@
     <div class="plan-t a-right" style="--d:450ms;top:300px">${ctx.tpl(s.plan)}</div>
     <div class="chartbox a-up" style="--d:300ms"><span class="tape"></span>${kneeChart(s, ctx)}</div>
     ${asideHTML(s.aside, ctx, 600)}
-    </div>${stars(1750, 14, 1500)}${tags(s)}`;
+    </div>${stk('cat-stopwatch', 190, 1640, 840, 5, 1500)}${stk('star', 60, 1750, 14, 0, 1500, 'wig')}${tags(s)}`;
 
   L.scene = (s, ctx) => `
     <div class="scene" data-scene="${s.scene}">
     <div class="hdr"><div class="stitle display a-left" data-jitter style="filter:none">${esc(s.title)}</div>
-      <div class="sp"></div>${(s.tags || []).slice(0, 1).map(badge).join('')}
+      <div class="react">${s.scene === 'sim' ? stk('cat-laptop', 150, 0, 0, -6, 700, 'wig r', 'position:relative;left:auto;top:auto') + stk('plane', 90, 0, 0, 8, 900, 'wig r', 'position:relative;left:auto;top:auto') + stk('sparkle', 70, 0, 0, 0, 1100, 'wig r', 'position:relative;left:auto;top:auto')
+        : stk('cat-headset', 150, 0, 0, -6, 700, 'wig r', 'position:relative;left:auto;top:auto') + stk('lightning', 80, 0, 0, 8, 900, 'wig r', 'position:relative;left:auto;top:auto') + stk('wifi', 80, 0, 0, -4, 1100, 'wig r', 'position:relative;left:auto;top:auto')}</div>
+      <div class="sp"></div>${(s.tags || []).slice(0, 1).map(t => badge(t, 0)).join('')}
       <div class="sw" data-sw><span class="on" data-m="live">${s.scene === 'sim' ? 'Run' : 'Live'}</span><span data-m="replay">Replay</span></div></div>
     <div class="view"><iframe title="${esc(s.title)}" allow="fullscreen" hidden></iframe>
-      <div class="fallback">
-        <div class="mock">${ctx.mockPanel(s)}</div>
+      <div class="offline">
+        <div class="mock">${ctx.mockPanel(s)}${stk('cat-2', 220, { r: -50 }, -60, 6, 400)}${stk('question', 100, -30, -40, -10, 600)}</div>
         <div class="msg"><h2 data-fbh></h2><p data-fbp></p><p>${esc(s.start_hint || '')}</p>
           <button class="btn" data-retry>Retry</button><button class="btn" data-fbreplay>Show replay</button></div></div></div>
     </div>`;
@@ -138,28 +155,29 @@
     <div class="contract a-right" style="--d:500ms"><h3>Runtime contract</h3>${bullets(s.contract, ctx)}</div>
     <div class="weeks stagger">${s.weeks.map((w, i) => `<div class="wk a-left" style="--i:${i};--d:1000ms"><b>${esc(w.w)}</b>${esc(w.t)}</div>`).join('')}</div>
     <div class="sticker-gray abs a-pop" style="left:1400px;top:110px;--d:1800ms;--rot:5deg"><span class="label" style="font-size:30px">Plan, not results</span></div>
+    ${stk('cat-8', 240, 1030, 24, -5, 1500)}${stk('arrow-straight', 140, 1560, 700, 0, 1900)}
     </div>${tags(s)}`;
 
   L.cards = (s, ctx) => `
     <div class="cards">
     ${title(s)}
     <div class="cgrid stagger">${s.cards.map((c, i) => `<div class="card a-up ${i === s.cards.length - 1 ? 'hot' : ''}" style="--i:${i};--d:300ms;--rot:${[-1, .8, -.6, 1, -.8, .6][i % 6]}deg"><h3>${esc(c.h)}</h3><p>${ctx.tpl(c.t)}</p></div>`).join('')}</div>
-    </div>${stars(1500, 90, 1500)}${stars(1600, 150, 1600)}${tags(s)}`;
+    </div>${stk('cat-5', 470, 1380, 40, 3, 1400)}${stk('exclaim', 110, 1330, 190, -8, 1700)}${tags(s)}`;
 
   L.limits = (s, ctx) => `
     <div class="limits">
     ${title(s)}
     <div class="l card torn a-left" style="--d:300ms"><h3>Limits</h3>${bullets(s.limits, ctx)}</div>
     <div class="n card a-right" style="--d:450ms"><h3>Next</h3>${bullets(s.next, ctx)}</div>
-    </div>${tags(s)}`;
+    </div>${stk('cat-stopwatch', 200, 1100, 60, 6, 1400)}${stk('squiggle', 330, 1380, 120, 0, 1600)}${tags(s)}`;
 
   L.closing = (s, ctx) => `
     <div class="closing">
     ${title(s, 'a-left')}
     <div class="script script a-up" style="--d:500ms">${esc(s.script)}</div>
-    <div class="recap stagger">${s.recap.map((r, i) => `<div class="polaroid a-right" style="--i:${i};--d:700ms;--rot:${[-4, 2, -2][i]}deg"><div class="photo"><div class="big-num">${ctx.tpl('{{' + r.k + '}}', true)}</div></div><div class="cap">${esc(r.t)}</div></div>`).join('')}</div>
+    <div class="recap stagger">${s.recap.map((r, i) => `<div class="polaroid a-right" style="--i:${i};--d:700ms;--rot:${[-4, 2, -2][i]}deg"><div class="photo"><div class="big-num">${ctx.tpl('{{' + r.k + '|v}}')}</div></div><div class="cap">${esc(r.t)}</div></div>`).join('')}</div>
     <div class="sticker-gray abs a-pop wig" style="left:150px;top:880px;--d:1600ms;--rot:-6deg"><span class="display" style="font-size:80px;filter:none">!!</span></div>
-    ${stars(1650, 80, 1700)}${stars(1740, 150, 1800)}${stars(120, 120, 1900)}
+    ${stk('cat-1', 300, 1590, 850, 4, 1600)}${stk('heart', 90, 1680, 80, 10, 1700)}${stk('sparkle', 90, 120, 100, -8, 1900)}${stars(1740, 150, 1800)}
     </div>${tags(s)}`;
 
   g.DeckLayouts = L;

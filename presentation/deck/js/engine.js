@@ -20,14 +20,14 @@
       const v = R(k);
       if (!v) return `<span class="pend">MISSING ${k}</span>`;
       const tip = `${v.text || k}${v.run_id ? ' | run ' + v.run_id : ''}`;
-      const b = mode === 'v' ? '' : `<span class="badge sm ${v.value == null ? 'pending' : v.label.toLowerCase()}">${v.value == null ? 'PENDING' : v.label}</span>`;
+      const b = mode === 'v' ? '' : `<span class="stamp sm inl ${v.value == null ? 'pending' : v.label.toLowerCase()}">${v.value == null ? 'PENDING' : v.label}</span>`;
       if (v.value == null) return `<span class="val" title="${tip}"><span class="pend">PENDING</span></span>${b}`;
       return `<span class="val" title="${tip}">${numTxt(v)}${v.unit ? `<small>${v.unit}</small>` : ''}</span>${b}`;
     });
   }
   function mockPanel(s) {
     const sim = s.scene === 'sim';
-    const dots = Array.from({ length: sim ? 14 : 5 }, (_, i) => `<circle r="9" fill="${i % 4 === 0 ? '#A3453A' : '#662121'}" stroke="#FBE4C8" stroke-width="3"><animateMotion dur="${6 + i % 5}s" repeatCount="indefinite" begin="-${i}s" path="M${60 + i * 40} ${60 + (i * 53) % 380}C${200 + i * 20} ${40 + (i * 31) % 300} ${500 - i * 12} ${300 - (i * 17) % 200} ${680 - i * 20} ${120 + (i * 41) % 300}S${100 + i * 30} ${480 - (i * 23) % 120} ${60 + i * 40} ${60 + (i * 53) % 380}"/></circle>`).join('');
+    const dots = Array.from({ length: sim ? 14 : 5 }, (_, i) => `<circle r="9" fill="${i % 4 === 0 ? '#8E2D1F' : '#662121'}" stroke="#FBE4C8" stroke-width="3"><animateMotion dur="${6 + i % 5}s" repeatCount="indefinite" begin="-${i}s" path="M${60 + i * 40} ${60 + (i * 53) % 380}C${200 + i * 20} ${40 + (i * 31) % 300} ${500 - i * 12} ${300 - (i * 17) % 200} ${680 - i * 20} ${120 + (i * 41) % 300}S${100 + i * 30} ${480 - (i * 23) % 120} ${60 + i * 40} ${60 + (i * 53) % 380}"/></circle>`).join('');
     const tiles = sim ? '' : [0, 1, 2].map(i => `<rect x="${24 + i * 240}" y="24" width="216" height="100" fill="#F6E0B4" stroke="#662121" stroke-width="3"/><rect x="${40 + i * 240}" y="46" width="90" height="14" fill="#662121" opacity=".5"/><rect x="${40 + i * 240}" y="76" width="140" height="30" fill="#662121" opacity=".8"/>`).join('');
     return `<svg viewBox="0 0 760 560" style="width:100%;height:100%">${tiles}<g fill="none" stroke="#662121" stroke-opacity=".35" stroke-width="3"><path d="M0 250C120 210 240 320 380 270S640 200 760 280"/><path d="M0 420C140 370 300 470 460 420S660 400 760 450"/><path d="M200 ${sim ? 0 : 140}C230 260 170 380 230 560"/></g>${dots}<rect x="0" y="526" width="760" height="34" fill="#662121"/><text x="380" y="551" text-anchor="middle" style="font-family:var(--font-label);font-size:22px;letter-spacing:.08em;fill:#F6E0B4">ILLUSTRATION, NOT DATA</text></svg>`;
   }
@@ -58,7 +58,7 @@
   /* ---------- scene slides (iframe + offline fallback) ---------- */
   const scenes = new WeakMap();
   function initScene(el, s, o) {
-    const fr = $('iframe', el), fb = $('.fallback', el), sw = $('[data-sw]', el);
+    const fr = $('iframe', el), fb = $('.offline', el), sw = $('[data-sw]', el);
     const st = { mode: 'live', fr, fb, s, started: false };
     scenes.set(el, st);
     const showFb = (h, p) => { $('[data-fbh]', el).textContent = h; $('[data-fbp]', el).textContent = p; fb.classList.add('on'); fr.hidden = true; };
@@ -69,7 +69,7 @@
     $('[data-fbreplay]', el).addEventListener('click', () => setMode(el, 'replay'));
   }
   function sceneUrl(st) {
-    const u = st.s.url, rp = st.s.replay_param;
+    const u = (st.s.scene === 'sim' ? P.get('sim') : P.get('dash')) || st.s.url, rp = st.s.replay_param;
     return st.mode === 'replay' && rp ? u + (u.includes('?') ? '&' : '?') + rp : u;
   }
   async function probe(url) {
@@ -90,6 +90,7 @@
   function setMode(el, m) {
     const st = scenes.get(el); if (!st) return; st.mode = m;
     el.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x.dataset.m === m));
+    el.querySelectorAll('.react .stk').forEach(k => { k.style.animation = 'none'; void k.offsetWidth; k.style.animation = ''; });
     st.fr.removeAttribute('src'); start(el);
   }
   function stopScene(el) { const st = scenes.get(el); if (st && st.fr) st.fr.removeAttribute('src'); }
@@ -185,7 +186,11 @@
   function bindInput() {
     addEventListener('keydown', e => { if (e.ctrlKey || e.metaKey || e.altKey) return; if (key(e.key, e)) e.preventDefault(); });
     addEventListener('message', e => { if (e.data && e.data.type === 'fleetmesh-key') key(e.data.key); });
-    addEventListener('blur', () => setTimeout(() => { if (document.activeElement && document.activeElement.tagName === 'IFRAME') { document.activeElement.blur(); window.focus(); } }, 60));
+    /* a click inside a cross-origin iframe moves keyboard focus into it; take it back so arrows keep advancing slides. Belt and braces:
+       blur event, a short poll, and embedded pages may also forward keys with postMessage {type:'fleetmesh-key'}. */
+    const reclaim = () => { const a = document.activeElement; if (a && a.tagName === 'IFRAME') { a.blur(); window.focus(); } };
+    addEventListener('blur', () => { setTimeout(reclaim, 20); setTimeout(reclaim, 200); });
+    setInterval(reclaim, 400);
     let wheelT = 0;
     addEventListener('wheel', e => { if (ov && ov.classList.contains('on')) return; const n = Date.now(); if (n - wheelT < 900 || Math.abs(e.deltaY) < 40) return; wheelT = n; e.deltaY > 0 ? next() : prev(); }, { passive: true });
   }

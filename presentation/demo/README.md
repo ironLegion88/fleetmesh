@@ -31,3 +31,7 @@ Requester behaviour: REMOTE gets the whole remaining deadline. FALLBACK gives re
 5. FALLBACK with helper kill via `/api/helper/kill`: expect `UNAVAILABLE` then `local_fallback` with deadlines mostly met; restart and expect return to `remote`. Verify the stats agent keeps following the helper log after truncation on restart.
 6. Tune `--deadline-ms` and the initial `--local-est-ms` from observed Pi Tiny latency; check Pi CPU load does not distort stats at the chosen rate; record a rehearsal with `record.py`.
 7. Stop everything (`board/jetson_helper.sh stop`, Ctrl-C the Pi script). Never put the board sudo password in any file or script; nothing here needs sudo.
+
+## Dashboard assets and deck embedding
+`server.py` mounts `presentation/assets` at `/assets` (paper tile, tape, cats, doodles); the page still works offline without it (fonts are embedded, the paper falls back to an SVG texture). Embedded in the deck: `/?embed=1&mode=replay[&rec=file.jsonl][&speed=1]` plays a recording in a loop (default `deck-demo.jsonl`, a 46 s mock session with a helper kill and restart); `postMessage({type:'fleetmesh-deck',cmd:'replay'|'live'})` does the same at runtime. During replay the helper Down/Up stamp and cats are driven by the recorded request routes. Navigation keys are forwarded to the parent deck as `fleetmesh-key`.
+

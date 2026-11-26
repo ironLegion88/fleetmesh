@@ -37,7 +37,7 @@
     <g class="a-left" style="--d:0ms;--rot:-2deg">${truck('fl', 10, 330, .46)}</g>
     <g class="a-right" style="--d:150ms;--rot:2deg">${robot('fl', 540, 430, .7)}</g>
     <text x="150" y="780" text-anchor="middle" class="lab-t" style="font-size:40px">vehicle</text><text x="650" y="780" text-anchor="middle" class="lab-t" style="font-size:40px">robot</text>
-    <g class="a-pop" style="--d:1300ms;--rot:6deg"><path d="M330 210l30-40 40 20 30-30 20 60-60 30z" fill="var(--tape-gray)"/><text x="410" y="236" text-anchor="middle" class="stamp">?</text></g>
+    <g class="a-pop" style="--d:1300ms;--rot:6deg"><path d="M330 210l30-40 40 20 30-30 20 60-60 30z" fill="var(--tape-gray)"/><text x="410" y="236" text-anchor="middle" class="stampt">?</text></g>
     ${star(60, 130, 1.1, 1500)}${star(110, 80, .7, 1600)}</svg>`;
 
   A.architecture = () => `<svg viewBox="0 0 1780 620">${defs('ar')}
@@ -46,11 +46,11 @@
       <g stroke="${M}" stroke-width="4" fill="${ST}"><rect x="70" y="180" width="70" height="52"/><rect x="90" y="190" width="70" height="52" /><rect x="110" y="200" width="70" height="52"/></g>
       <text x="250" y="222" class="axis-t" style="font-size:26px">camera frames</text>
       <rect x="70" y="290" width="150" height="56" fill="none" stroke="${M}" stroke-width="4"/><text x="145" y="328" text-anchor="middle" class="axis-t" style="font-size:26px">policy</text>
-      <rect x="240" y="378" width="170" height="62" fill="${C('ochre')}" stroke="${M}" stroke-width="4"/><text x="325" y="408" text-anchor="middle" class="axis-t" style="font-size:24px">local Tiny</text><text x="325" y="432" text-anchor="middle" class="axis-t" style="font-size:20px">fallback</text></g>
+      <rect x="240" y="378" width="170" height="62" fill="${ST}" stroke="${C('ochre')}" stroke-width="6"/><text x="325" y="408" text-anchor="middle" class="axis-t" style="font-size:24px">local Tiny</text><text x="325" y="432" text-anchor="middle" class="axis-t" style="font-size:20px">fallback</text></g>
     <g class="a-right" style="--d:150ms"><rect x="1349" y="109" width="400" height="360" fill="${INK}"/><rect x="1340" y="100" width="400" height="360" fill="${PH}" stroke="${M}" stroke-width="5"/>
       <text x="1540" y="152" text-anchor="middle" class="lab-t" style="font-size:44px">Jetson helper</text>
       <rect x="1370" y="180" width="160" height="62" fill="none" stroke="${M}" stroke-width="4"/><text x="1450" y="208" text-anchor="middle" class="axis-t" style="font-size:22px">admission</text><text x="1450" y="231" text-anchor="middle" class="axis-t" style="font-size:22px">and expiry</text>
-      <rect x="1550" y="180" width="160" height="62" fill="${C('ochre')}" stroke="${M}" stroke-width="4"/><text x="1630" y="208" text-anchor="middle" class="axis-t" style="font-size:22px">CUDA</text><text x="1630" y="231" text-anchor="middle" class="axis-t" style="font-size:22px">YOLOX-Tiny</text></g>
+      <rect x="1550" y="180" width="160" height="62" fill="${ST}" stroke="${C('ochre')}" stroke-width="6"/><text x="1630" y="208" text-anchor="middle" class="axis-t" style="font-size:22px">CUDA</text><text x="1630" y="231" text-anchor="middle" class="axis-t" style="font-size:22px">YOLOX-Tiny</text></g>
     <g class="a-pop" style="--d:1700ms;--rot:-2deg"><rect x="1370" y="290" width="340" height="140" fill="none" stroke="${C('brick')}" stroke-width="5" stroke-dasharray="12 8"/>
       <text x="1540" y="340" text-anchor="middle" class="lab-t" style="font-size:36px;fill:${C('brick')}">foreground task</text><text x="1540" y="378" text-anchor="middle" class="axis-t" style="font-size:24px">own periodic stream,</text><text x="1540" y="406" text-anchor="middle" class="axis-t" style="font-size:24px">own deadlines</text></g>
     <g class="a-fade" style="--d:500ms"><path id="lnk" d="M440 250H1340" fill="none" stroke="${INK}" stroke-width="16"/><path d="M440 250H1340" fill="none" stroke="${PH}" stroke-width="5" stroke-dasharray="3 14"/>
@@ -61,9 +61,10 @@
       <circle r="14" fill="${PH}"><animateMotion dur="3s" repeatCount="indefinite" begin="1.8s" path="M1340 268H440"/></circle></g>
     <text x="640" y="196" class="axis-t a-fade" style="font-size:26px;--d:1500ms">JPEG + deadline</text><text x="1000" y="318" class="axis-t a-fade" style="font-size:0">.</text>
     <text x="1110" y="214" text-anchor="end" class="axis-t a-fade" style="font-size:26px;--d:1500ms">result + status</text>
-    <g class="a-pop" style="--d:900ms;--rot:-4deg"><rect x="780" y="40" width="220" height="86" fill="var(--tape-gray)" stroke="${M}" stroke-width="3"/><circle cx="830" cy="83" r="26" fill="none" stroke="${M}" stroke-width="5"/><path d="M830 83V66M830 83l14 8" stroke="${M}" stroke-width="5" fill="none" stroke-linecap="round"/><text x="925" y="94" text-anchor="middle" class="lab-t" style="font-size:36px">deadline</text></g>
+    <g class="a-pop" style="--d:900ms;--rot:-4deg"><rect x="780" y="40" width="220" height="86" fill="var(--tape-gray)" stroke="${M}" stroke-width="3"/><circle cx="830" cy="83" r="26" fill="none" stroke="${M}" stroke-width="5"/><path d="M830 83V66M830 83l14 8" stroke="${M}" stroke-width="5" fill="none" stroke-linecap="round"/><text x="935" y="94" text-anchor="middle" class="lab-t" style="font-size:34px">deadline</text></g>
     <path class="a-draw" style="--d:1300ms" pathLength="1" d="M890 270C890 520 360 560 300 470" fill="none" stroke="${C('ochre')}" stroke-width="8" stroke-dasharray="1" marker-end="url(#ar-ar)"/>
     <text x="880" y="590" text-anchor="middle" class="axis-t a-fade" style="font-size:28px;--d:1700ms">late, unavailable or skipped: run Tiny locally</text>
+    <image class="a-plane" href="../assets/stickers/svg/plane.svg" x="-60" y="-60" width="120" height="120" style="--d:1800ms"/>
     ${star(1230, 560, 1, 2000)}${star(1290, 590, .6, 2100)}</svg>`;
 
   function C(n) { return `var(--${n})`; }
