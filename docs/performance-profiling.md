@@ -122,10 +122,25 @@ Run `week1-cpu-warm-c0c22b3-20261126T205636Z` ran every configuration host-local
 | Jetson | Tiny | 1 | 419.6 / 423.3 / 427.1 | 407.6 |
 | Jetson | Tiny | 6 | 100.7 / 107.6 / 129.0 | 87.9 |
 
-- **Providers.** A matching probe per configuration kept the raw ORT JSON profile. Configured and session providers were `CPUExecutionProvider` only. Available providers were `CPUExecutionProvider` and `AzureExecutionProvider` and every profiled node ran on the CPU provider (2167 Tiny and 2827 Nano operator events). No fallback occurred. The Jetson accelerator is not exercised.
+- **Providers.** A matching probe per configuration kept the raw ORT JSON profile. Configured and session providers were `CPUExecutionProvider` only. Available providers were `CPUExecutionProvider` and `AzureExecutionProvider` and every profiled node ran on the CPU provider (2167 Tiny and 2827 Nano operator events). No fallback occurred. The Jetson accelerator is covered in the next section.
 - **Stability.** Per-repetition p50 drifted at most 0.3 ms across the ten repetitions in every configuration and no block showed throttling. Pi `get_throttled` read `0x0` in all 306 two-second samples. Pi CPU stayed at 2.4 GHz under load (ondemand governor), peak 55.7 C (Tiny, 4 threads). The Jetson ran NV Power Mode 25W with the CPU capped at 1.344 GHz (schedutil governor) and peaked at 52 C. The all-core tails have larger p99 (maximum 177.6 ms Jetson, 141.4 ms Pi, single-sample outliers).
-- **Reading.** Four threads on the Pi Tiny give 2.6 times lower service time than one thread. The Jetson CPU at 25W is 1.5 times slower than the Pi on one thread and matches the Pi at all cores (100.7 versus 103.7 ms), so CPU-only borrowing does not beat local Pi Tiny. Nano at all cores is about half the Pi Tiny service time. Accelerator execution is the later phase.
+- **Reading.** Four threads on the Pi Tiny give 2.6 times lower service time than one thread. The Jetson CPU at 25W is 1.5 times slower than the Pi on one thread and matches the Pi at all cores (100.7 versus 103.7 ms), so CPU-only borrowing does not beat local Pi Tiny. Nano at all cores is about half the Pi Tiny service time. Accelerator execution is measured below.
 - **Caveat.** `chronyd` was running on both boards, as configured by the clock phase. Host-local timing used the local monotonic clock and was unaffected by wall-clock steps.
+
+### Warm Jetson CUDA result (draft settings)
+
+Run `week1-jetson-accel-3fea0df-20261126T212015Z`, profile `profile-20261126T213339Z`, ran Tiny host-locally on the Jetson with `CUDAExecutionProvider` then `CPUExecutionProvider`, onnxruntime-gpu 1.32.0 (CUDA 13.2, cuDNN 9.20) in a separate venv, the same revision `c0c22b3` runtime, the same seeded 64 images (same manifest digest), 10 warmups, 10 repetitions, NV Power Mode 25W and the CPU capped at 1.344 GHz as in the CPU baseline. The GPU governor moved between 306 MHz idle and the 918 MHz maximum during load (1 Hz sampling). Service p50 / p95 / p99 in milliseconds, compared with the CPU rows above:
+
+| Provider | Threads | Service p50 / p95 / p99 | ONNX p50 |
+| --- | --- | --- | --- |
+| CPU (ORT 1.22.0) | 1 | 419.6 / 423.3 / 427.1 | 407.6 |
+| CPU (ORT 1.22.0) | 6 | 100.7 / 107.6 / 129.0 | 87.9 |
+| CUDA (ORT 1.32.0) | 1 | 24.8 / 27.5 / 30.4 | 12.6 |
+| CUDA (ORT 1.32.0) | 6 | 25.0 / 27.7 / 30.9 | 13.0 |
+
+- **Providers.** Configured and session providers were CUDA then CPU. Every profiled node event ran on `CUDAExecutionProvider` (2178 events per probe, none on CPU), so no fallback occurred.
+- **Reading.** CUDA service time is 4.0 times lower than the six-thread CPU and 16.9 times lower than one thread, and the ONNX stage alone is about 7 times lower than six-thread CPU. Decode (5.5 ms), preprocess (1.9 to 2.5 ms) and postprocess (4.1 ms) now make up about half the service time, so the Jetson host path rather than the model dominates. Thread count no longer matters. Per-repetition p50 drifted at most 1.1 ms. The Jetson is faster than the Pi's best Tiny result (103.7 ms) by about 4 times, which makes remote borrowing viable in principle.
+- **Caveats.** The first inference in a process takes about 0.7 s (CUDA and cuDNN initialization), so the helper must warm up before it reports ready. CUDA detections match CPU ones to within 3.4e-4 in confidence and 1.2e-4 in coordinates, not bit for bit (see the [provider proof](testbed-setup.md#prove-which-providers-actually-executed)). The CPU baseline used a different ONNX Runtime version. The profile ran on the Wi-Fi management path with the test link idle. Power mode MAXN_SUPER was not tried and stays an owner decision. TensorRT was not installed (download over budget).
 
 ## Replay a remote load profile
 
