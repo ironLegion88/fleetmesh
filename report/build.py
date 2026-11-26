@@ -84,8 +84,8 @@ def build_doc(D):
     # ---------- 2 ----------
     d.add_heading("2. Related work", 1)
     para(d, "**Cooperative perception and offloading.** The closest recent paper I read is Dong et al. on vehicular cooperative perception [1]. They propose an integrated sensing, communication and computation framework that decides what sensing data to share, which vehicles take part and how the work is processed, and they solve the resulting mixed-integer problem with a sensing-task allocation algorithm plus a proximal-policy-optimisation method for offloading and resource allocation. Their evaluation is simulation-based. FleetMesh differs in scale and in what is optimised. It is a two-device physical testbed, it treats the helper's own deadline-bound workload as something to protect, and it uses simple, inspectable policies instead of a learned allocator. I treat [1] as motivation and vocabulary, not as a baseline, since the settings are not comparable.", align="j")
-    para(d, "**Partitioning and offloading in general.** Mobile offloading work such as MAUI [2] and Neurosurgeon [3] decides where to run computation to save energy or latency. I cite them from general background and did not re-read them for this report. What I take from that line of work is the habit of measuring per-device cost before choosing a placement, which is what Week 1 does.", align="j")
-    para(d, "**Tail latency and redundant requests.** Dean and Barroso [4] discuss why tail latency matters and how redundant requests can trade resources for timeliness. FleetMesh's separate parallel variant (first valid result wins) is a small instance of that trade, and I plan to record the losing work so the cost is visible instead of hidden.", align="j")
+    para(d, "**Partitioning and offloading in general.** MAUI [2] decides at run time which methods of a smartphone application to execute remotely, using measured connection conditions, to save energy and improve responsiveness. Neurosurgeon [3] splits a neural network between a mobile device and a datacentre at a layer boundary, predicting per-layer latency and power, and reports that the best choice depends on the network and the model. I checked their publication details and abstracts but did not re-read the full papers for this report. What I take from them is the habit of measuring per-device cost before choosing a placement, which is what Week 1 does.", align="j")
+    para(d, "**Tail latency and redundant requests.** Dean and Barroso [4] discuss why tail latency matters at scale and describe techniques such as hedged requests, which send a duplicate request and use whichever answer arrives first, trading extra load for lower tail latency. FleetMesh's separate parallel variant (first valid result wins) is a small instance of that trade, and I plan to record the losing work so the cost is visible instead of hidden.", align="j")
     para(d, "**Models, data and tooling.** The detector is YOLOX [5], run through ONNX Runtime [6] on COCO 2017 validation images [7], with gRPC and Protocol Buffers [8] for the wire. Clock alignment uses chrony and the NTP model [9]. A lesson from my midsem review of PagedAttention [10] carries over directly: the fastest isolated component need not give the best system, so each choice should be judged at the level of the whole request path. Here that means a faster accelerator does not by itself make remote execution the right choice.", align="j")
 
     # ---------- 3 ----------
@@ -281,14 +281,14 @@ def build_doc(D):
     d.add_heading("References", 1)
     refs = [
         "[1] M. Dong, Y. Fu, C. Li, M. Tian, F. R. Yu and N. Cheng. \"Task Offloading and Resource Allocation in Vehicular Cooperative Perception With Integrated Sensing, Communication, and Computation.\" IEEE Transactions on Intelligent Transportation Systems, vol. 26, no. 6, June 2025.",
-        "[2] E. Cuervo et al. \"MAUI: Making Smartphones Last Longer with Code Offload.\" MobiSys, 2010. (cited from general background)",
-        "[3] Y. Kang et al. \"Neurosurgeon: Collaborative Intelligence Between the Cloud and Mobile Edge.\" ASPLOS, 2017. (cited from general background)",
-        "[4] J. Dean and L. A. Barroso. \"The Tail at Scale.\" Communications of the ACM, 56(2), 2013.",
+        "[2] E. Cuervo, A. Balasubramanian, D. Cho, A. Wolman, S. Saroiu, R. Chandra and P. Bahl. \"MAUI: Making Smartphones Last Longer with Code Offload.\" Proceedings of ACM MobiSys, 2010, pp. 49-62.",
+        "[3] Y. Kang et al. \"Neurosurgeon: Collaborative Intelligence Between the Cloud and Mobile Edge.\" Proceedings of ACM ASPLOS, 2017. https://doi.org/10.1145/3037697.3037698",
+        "[4] J. Dean and L. A. Barroso. \"The Tail at Scale.\" Communications of the ACM, 56(2), 2013, pp. 74-80.",
         "[5] Z. Ge, S. Liu, F. Wang, Z. Li and J. Sun. \"YOLOX: Exceeding YOLO Series in 2021.\" arXiv:2107.08430, 2021.",
         "[6] ONNX Runtime developers. ONNX Runtime. https://onnxruntime.ai",
-        "[7] T.-Y. Lin et al. \"Microsoft COCO: Common Objects in Context.\" ECCV, 2014.",
+        "[7] T.-Y. Lin et al. \"Microsoft COCO: Common Objects in Context.\" ECCV, 2014, pp. 740-755. arXiv:1405.0312",
         "[8] gRPC and Protocol Buffers documentation. https://grpc.io and https://protobuf.dev",
-        "[9] D. Mills et al. \"Network Time Protocol Version 4: Protocol and Algorithms Specification.\" RFC 5905, 2010; chrony documentation, https://chrony-project.org",
+        "[9] D. Mills, J. Martin (Ed.), J. Burbank and W. Kasch. \"Network Time Protocol Version 4: Protocol and Algorithms Specification.\" RFC 5905, 2010; chrony documentation, https://chrony-project.org",
         "[10] W. Kwon et al. \"Efficient Memory Management for Large Language Model Serving with PagedAttention.\" SOSP, 2023. https://doi.org/10.1145/3600006.3613165",
         "[S1] FleetMesh Checkpoint 1 specification, `fleetmesh/docs/checkpoint-1/specification.md`.",
         "[S2] FleetMesh Checkpoint 1 architecture and contracts, `fleetmesh/docs/checkpoint-1/architecture-and-contracts.md`.",
