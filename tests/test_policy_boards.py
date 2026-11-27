@@ -131,6 +131,17 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(json.loads(state.read_text())["status"], "preflight-failed")
             self.assertFalse(list(runs.glob("week3-standin-*/arms/*")))
 
+    def test_preflight_checks_the_dedup_limit_against_offers_per_arm(self):
+        offers = len(pb.plan_offsets(self.plan))
+        self.assertEqual(self.problems(dedup_max_keys=2 * offers), [])
+        self.assertTrue(any("dedup_max_keys" in p for p in self.problems(dedup_max_keys=2 * offers - 1)))
+        profile = {"helper": {"dedup_max_keys": 64}}
+        self.plan["window_s"] = 30
+        found = pb.evaluate_board_preflight(self.facts, self.deployment, self.plan, self.specs, profile, True)
+        self.assertTrue(any("DEDUP_LIMIT" in p and "240 offers" in p for p in found))
+        profile["helper"]["dedup_max_keys"] = 480
+        self.assertEqual(pb.evaluate_board_preflight(self.facts, self.deployment, self.plan, self.specs, profile, True), [])
+
 
 class StandInTests(unittest.TestCase):
     def test_stand_in_run_completes_on_loopback(self):

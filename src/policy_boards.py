@@ -180,6 +180,11 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
     idle = b4["service_estimate_ms"] + b4["margin_ms"] + b4["foreground_service_estimate_ms"]
     if idle >= fg["deadline_ms"]:
         problems.append(f"idle admission check fails: {idle} ms is not below the foreground deadline {fg['deadline_ms']} ms")
+    dedup = profile["helper"]["dedup_max_keys"] if profile else facts.get("dedup_max_keys")
+    offers = len(plan_offsets(plan))
+    if dedup is not None and dedup < 2 * offers:
+        problems.append(f"helper dedup_max_keys {dedup} is below twice the {offers} offers per arm ({2 * offers}): "
+                        "the helper would refuse the tail of every arm with DEDUP_LIMIT")
     if not stand_in:
         if not deployment.get("nano_sha256") or facts.get("pi_nano_sha256") != deployment["nano_sha256"]:
             problems.append("the Nano artifact digest on the Pi does not match the deployment")
