@@ -30,7 +30,7 @@
     },
     {
      "type": "prototype",
-     "text": "Prototype"
+     "text": "Prototype (simplified demo build)"
     },
     {
      "type": "implemented",
@@ -41,7 +41,7 @@
      "text": "Planned"
     }
    ],
-   "notes": "[0:25, 0:00-0:25, max 58 words] Here is the idea in one line. [click] A small or weaker node can borrow GPU inference from a stronger nearby node, with a hard deadline and a safe local fallback. Our testbed is a Raspberry Pi 5 borrowing from a Jetson Orin Nano. Every claim wears one stamp: measured, simulated, prototype, implemented or planned."
+   "notes": "[0:25, 0:00-0:25, max 58 words] Here is the idea in one line. [click] A small or weaker node can borrow GPU inference from a stronger nearby node, with a hard deadline and a safe local fallback. Our testbed is a Raspberry Pi 5 borrowing from a Jetson Orin Nano. Every claim wears one stamp: measured, simulated, prototype meaning a simplified demo build, implemented or planned."
   },
   {
    "id": "problem",
@@ -363,10 +363,10 @@
    "tags": [
     {
      "type": "prototype",
-     "text": "Demo prototype, not the reviewed runtime"
+     "text": "SIMPLIFIED DEMO REQUESTER"
     }
    ],
-   "notes": "[3:30, 6:02-9:32, max 490 words] 0:00 [switch to dashboard] Note the LIVE band and the PROTOTYPE stamp: this is a prototype of the fallback idea on the real boards, not the reviewed runtime. We offer six requests a second with a 200 millisecond deadline. In fallback mode the remote path takes about 52 milliseconds. 0:30 [click LOCAL] Forcing local, the Pi alone takes about 103 milliseconds. [click FALLBACK] Back to the fallback policy, remote again. 1:00 [kill the helper] The latency steps to about 104 milliseconds, because the Pi is now running locally, and every deadline is still met. The worst request was 172 milliseconds. 2:00 [restart the helper] Remote returns about 5 seconds after the helper reports ready; the recording shows 5.3. 2:30 [switch to Replay, contrast recording] I never run this part live. At 12 requests a second the Pi alone is past full utilisation: a median of 1.44 seconds, and one request in 60 on time, while remote stays near 48 milliseconds. 3:15 What this is not: it has no dedup, no bounded queue and no retry. The next slide is the runtime that does. [click] If the boards fail, press Replay; the time does not change."
+   "notes": "[3:30, 6:02-9:32, max 490 words] 0:00 [switch to dashboard] Note the LIVE band and the stamp. The demo requester is a simplified one written for the stage: real boards, but not the tested runtime. We offer six requests a second with a 200 millisecond deadline. In fallback mode the remote path takes about 52 milliseconds. 0:30 [click LOCAL] Forcing local, the Pi alone takes about 103 milliseconds. [click FALLBACK] Back to the fallback policy, remote again. 1:00 [kill the helper] The latency steps to about 104 milliseconds, because the Pi is now running locally, and every deadline is still met. The worst request was 172 milliseconds. 2:00 [restart the helper] Remote returns about 5 seconds after the helper reports ready; the recording shows 5.3. 2:30 [switch to Replay, contrast recording] I never run this part live. At 12 requests a second the Pi alone is past full utilisation: a median of 1.44 seconds, and one request in 60 on time, while remote stays near 48 milliseconds. 3:15 What this is not: it has no dedup, no bounded queue and no retry. The next slide is the runtime that does. [click] If the boards fail, press Replay; the time does not change."
   },
   {
    "id": "runtime",
