@@ -36,8 +36,9 @@ NOT_RUN = {"C4": "not run: pending OD2 (no approved calibration split, scoring f
 class ArmRun:
     """One arm attempt: stage files, start the processes, wait with hard timeouts, fetch, check."""
 
-    def __init__(self, env, arm, subdir, *, state_port=None, run_hex=None, anchor_fn=None):
+    def __init__(self, env, arm, subdir, *, state_port=None, run_hex=None, anchor_fn=None, hooks=None):
         self.env, self.arm = env, arm
+        self.hooks = hooks or {}            # optional callables: before(), anchored(anchor_ns), end()
         self.id = arm["id"]
         self.sdir = env.rundir / subdir / self.id
         self.pi, self.jet = env.make_pi(self.sdir), env.make_jet(self.sdir)
@@ -84,11 +85,14 @@ class ArmRun:
                 "--config", self.jet.path("config.json"), "--policy-config", self.jet.path("policy.json"),
                 "--run-id", self.run_hex, "--root", e.jet_root, "--detector", e.detector,
                 "--start-at-unix-ns", str(anchor), "--drain-timeout-ms", "10000"]
+        if fg.get("pause_publish_ms"):
+            argv += ["--pause-publish-ms", fg["pause_publish_ms"], "--allow-fault-injection"]
+        for provider in getattr(e, "fg_providers", None) or ():
+            argv += ["--provider", provider]
+        if getattr(e, "fg_warmup", None):
+            argv += ["--warmup", str(e.fg_warmup)]
         if "script" in fg:
-            # `--pause-publish-ms` silences the heartbeat, which otherwise keeps publishing the (empty) core state
-            # in script mode and would override the canned snapshots; the script itself is not paused
-            argv += ["--script", self.jet.path("fg-script.json"), "--script-hold-ms", str(fg["hold_ms"]),
-                     "--pause-publish-ms=-60000:600000"]
+            argv += ["--script", self.jet.path("fg-script.json"), "--script-hold-ms", str(fg["hold_ms"])]
         else:
             argv += ["--dataset", e.dataset["manifest"], "--schedule", self.jet.path("fg-schedule.json")]
         if e.detector == "fake":
@@ -169,6 +173,10 @@ class ArmRun:
             if proc.poll() is None:
                 host, out = self.owners[name]
                 host.kill(proc, out)
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                pass
 
     def run(self):
         """Start, run and stop one arm. Returns an error string or None. Always cleans up and fetches traces."""
@@ -176,6 +184,8 @@ class ArmRun:
         deadline = time.monotonic() + self.timeout_s
         try:
             self.stage()
+            if "before" in self.hooks:
+                self.hooks["before"]()
             if self.uses_device:
                 self.spawn("device", self.jet, [self.env.python_jet, "-m", "fleetmesh.fake_device", "--port",
                                                  str(self.ports["device"])], "device.out", "device.err")
@@ -183,6 +193,8 @@ class ArmRun:
             self.spawn("helper", self.jet, self.helper_argv(), "jetson.jsonl", "jetson.err")
             self.wait_for(self.jet, "jetson.jsonl", b'"run_start"', "helper")
             anchor = self.anchor_fn()
+            if "anchored" in self.hooks:
+                self.hooks["anchored"](anchor)
             if self.fg:
                 self.spawn("foreground", self.jet, self.foreground_argv(anchor), "foreground.jsonl", "foreground.err")
             if self.arm["policy"] is not None:
@@ -196,6 +208,11 @@ class ArmRun:
             error = f"{type(exc).__name__}: {exc}"
         finally:
             self.terminate_all()
+            if "end" in self.hooks:
+                try:
+                    self.hooks["end"]()
+                except Exception as exc:
+                    error = error or f"end hook failed: {type(exc).__name__}: {exc}"
             self.fetch()
         for name in ("requester", "foreground", "helper"):
             if name in self.rcs and self.rcs[name] not in (0,) and error is None:
@@ -474,6 +491,14 @@ def main(argv=None):
     ws.add_argument("--sweep-seconds", type=int, default=ps.SWEEP_SECONDS, help="C1 and C2 window")
     ws.add_argument("--arm-timeout-s", type=int, default=240, help="hard timeout per arm")
     ws.set_defaults(action=cmd_workstation)
+    boards = commands.add_parser("boards", help="resumable board driver (or its loopback stand-in); see policy_boards.py")
+    boards.add_argument("--deployment", type=Path, help="private deployment file under runs/")
+    boards.add_argument("--plan", type=Path, help="private plan file under runs/ (arms, stages and settings)")
+    boards.add_argument("--resume", type=Path, help="continue an earlier run directory")
+    boards.add_argument("--budget-min", type=float, required=True, help="board time available now, in minutes")
+    boards.add_argument("--stages", help="comma-separated stage IDs (default: every stage in the plan)")
+    boards.add_argument("--dry-run", action="store_true", help="validate and print the arm list; start nothing")
+    boards.set_defaults(action=lambda a: __import__("fleetmesh.policy_boards", fromlist=["x"]).cmd_boards(a))
     args = parser.parse_args(argv)
     return args.action(args)
 
