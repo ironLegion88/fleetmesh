@@ -48,3 +48,13 @@ A running record of owner decisions with the options considered and the reasons,
 - **Paired foreground trials** (27 Nov). Options: 8/s primary then 16/s if time, both rates, or skip. Chosen: 8/s primary (125 ms period, 100% success), 16/s stress only if time allows. Foreground at 100 ms period, 40 ms jitter, 100 ms deadline, cap 2, 300 offers, 3 repeats, CUDA. Why: above the knee the helper only refuses, so 8/s measures the realistic effect of borrowing on the Jetson's own task.
 - **Constrained link** (27 Nov). Chosen: 10 Mbit/s with +20 ms and no extra loss on Pi egress, NTP unshaped, offered 4, 8, 12.8 and 16/s, run only if time allows. Why: the mean request is 154 KB, so 10 Mbit/s caps the link near 8/s and shows the case the fallback policies exist for.
 - **Talking point:** the helper's capacity limit is a policy problem, not a network one. Past 16/s it fails fast instead of queuing, which is why admission and fallback matter.
+
+## Week 2 board acceptance (27 Nov)
+
+- **Result.** The CORE set passed on the physical boards at `ef30efa` (13 scenarios, 15 runs, run `week2-direct-ef30efa-20261127T025722Z`) in about 20 minutes instead of the estimated 92. The 18 scenarios outside CORE are not run, so no claim covers them.
+- **Preflight against the test profile.** Reconnect p99 5.4 ms (allowance 10), handoff overshoot p99 3.1 ms (estimate 25), CUDA service p50 49 ms. Both provisional values held with room, but one preflight run is not a calibration.
+- **Linux re-check of the Windows spike.** Refused connect and reset both surface as `UNAVAILABLE` and the second attempt reaches the helper, as S0 found.
+- **Cross-provider smoke.** Pi CPU against Jetson CUDA agreed within 2.5e-4, inside the approved 1e-3.
+- **F12a risk.** The known 1 percent `LATE_DEADLINE` risk did not occur; the fallback finished 40 ms before the cutoff. One run says little about the tail.
+- **Surprises.** The board driver had never run, so it needed fixes: the Pi has no git (a revision stamp replaced the git check), a missing local directory crashed the preflight probe, and a hung ssh fetch could kill the driver before it wrote a summary. Dataset observations need digests in the deployment file. None changed the runtime or a pass criterion.
+- **Talking point:** separating the workstation-side driver from the deployed runtime let us fix test plumbing without touching the code under test, and each fix is its own commit for the Reviewer.

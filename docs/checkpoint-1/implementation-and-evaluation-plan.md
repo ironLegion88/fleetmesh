@@ -59,6 +59,8 @@ Owner approval of 2026-11-27: warm host-local CPU profiling uses 10 warmups, 64 
 
 Record each decision question, alternatives and rationale, owner approval and date, exact revision, configuration and model/data digests, and the run IDs for checks, findings and deviations. Mark examples and proposals as draft until the owner approves the settings for the intended runs.
 
+Week 2 board acceptance (2026-11-27, test-only profile approved the same day): revision `ef30efa` deployed on both boards (archive sha256 `a43116835a95919a6df00d174111a48397a40ea95da10734cf1313524b8dd0c6`), driver at `8a81d35`. Run `week2-direct-ef30efa-20261127T025722Z` passed the CORE set (13 scenarios, 15 runs with F21 x3, 0 checker violations); preflight measured reconnect p99 5.40 ms against the 10 ms allowance and handoff overshoot p99 3.11 ms against 25 ms, helper service p50 49.1 ms on CUDA at 25 W. Pi CPU against Jetson CUDA agreed within 2.5e-4 (tolerance 1e-3). Linux re-check of S0: all failures are `UNAVAILABLE` and attempt 2 reaches the helper. The 18 scenarios outside CORE are not run. All values remain test-provisional. Details and driver fixes are in `docs/runtime-acceptance.md`; evidence in `runs/week2-board-ef30efa-20261127T023824Z/`.
+
 ## Primary policies and fallback experiments
 
 Use YOLOX-Tiny and the same offered trace in all six primary policies. All attempted routes use common identity, deadline and bounds rules. Every remote route is subject to Jetson eligibility and capacity, with the policy-specific guard where specified. Fix policy choice per run. At each route decision, use calibrated service and transfer profiles, current Pi queue state and recent remote outcomes. Use conservative calibrated estimates when recent feedback is stale or missing.
