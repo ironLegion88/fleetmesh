@@ -1,6 +1,6 @@
 """FleetMesh demo dashboard server (laptop). FastAPI + WebSocket + event ingest.
 
-DEMO PROTOTYPE OF THE FALLBACK IDEA support code, not the Week 2 runtime.
+DEMO PROTOTYPE OF THE FALLBACK IDEA support code, not the verified runtime.
 Message schema: SCHEMA.md. UI: static/index.html is a placeholder only.
 
   python server.py --mock                 # no boards

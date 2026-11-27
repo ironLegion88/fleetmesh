@@ -1,6 +1,6 @@
 # Live demo runbook (one page)
 
-DEMO PROTOTYPE OF THE FALLBACK IDEA, not the reviewed Week 2 runtime. Measured 2026-11-27 on the real boards (fleetmesh c0c22b3, demo code 8e274bd). All figures below are computed from the recordings in `recordings/` (run IDs `demo-live-20261126T2344Z-steady-remote`, `...T2346Z-helper-kill`, `...T2352Z-contrast`). No `fleetmesh/runs/demo-live-*` evidence directory exists (the independent review found none). The raw Pi request events and the Jetson helper log were copied to `raw/` (gitignored) after the runs; the Jetson log only covers the helper start during the helper-kill run onward, because earlier starts truncated it (starts now archive it instead).
+DEMO PROTOTYPE OF THE FALLBACK IDEA, not the verified runtime. Measured 2026-11-27 on the real boards (fleetmesh c0c22b3, demo code 8e274bd). All figures below are computed from the recordings in `recordings/` (run IDs `demo-live-20261126T2344Z-steady-remote`, `...T2346Z-helper-kill`, `...T2352Z-contrast`). No `fleetmesh/runs/demo-live-*` evidence directory exists (the independent review found none). The raw Pi request events and the Jetson helper log were copied to `raw/` (gitignored) after the runs; the Jetson log only covers the helper start during the helper-kill run onward, because earlier starts truncated it (starts now archive it instead).
 
 | Figure (200 ms deadline) | Value |
 | --- | --- |
@@ -28,12 +28,12 @@ Caveats: the local reserve in FALLBACK is a running average (EWMA) of local runs
 5. Open the dashboard: band says LIVE, the DEMO PROTOTYPE stamp is visible, Jetson GPU/CPU/TEMP and Pi CPU/TEMP meters move, helper stamp Up. Press Start.
 
 ## Demo script (fits the 3:30 slide budget; LOCAL at 12 req/s is never run live)
-- 0:00 (30 s) Say: LIVE means the real boards; this is a prototype of the fallback idea, not the Week 2 runtime. Policy FALLBACK at 6 req/s, press Start: about 52 ms, green, Jetson GPU meter rises, Pi CPU low.
-- 0:30 (30 s) Click LOCAL for about 15 s: about 103 ms, Pi CPU high, GPU idle. Click REMOTE: back to about 52 ms. Then FALLBACK.
+- 0:00 (30 s) Say: LIVE means the real boards; this is a prototype of the fallback idea, not the verified runtime. Policy FALLBACK at 6 req/s, press Start: about 52 ms, green, Jetson GPU meter rises, Pi CPU low.
+- 0:30 (30 s) Click LOCAL for about 15 s: about 103 ms, Pi CPU high, GPU idle. Click REMOTE: back to about 52 ms. Then FALLBACK (required: the kill beat only shows local running in FALLBACK mode).
 - 1:00 (60 s) Click Kill helper: "helper down" stamp, latency steps to about 104 ms, all deadlines still met (worst request 172 ms).
 - 2:00 (30 s) Click Restart helper (about 6 s to warm up and report ready). Remote returns about 5 s after it reports ready; say so while waiting.
 - 2:30 (45 s) Show the collapse from the recording, not live: Replay `board-contrast-local-remote-20261127.jsonl`. LOCAL at 12 req/s reaches a 1.44 s median with 1 of 60 on time; REMOTE at 12 req/s stays at about 48 ms.
-- 3:15 (15 s) Say what it is not: no dedup, no bounded FIFO, no retries (Week 2 runtime). Stop.
+- 3:15 (15 s) Say what it is not: no dedup, no bounded FIFO, no retries (the verified runtime has them). Stop.
 
 ## If anything fails
 - Replay needs no boards but does need the server: run `"$V" server.py --mock --host 127.0.0.1` and switch the deck scene to Replay (or press Replay on the dashboard). Default recording `board-helper-kill-20261127.jsonl`; others `board-steady-remote-60s-20261127.jsonl`, `board-contrast-local-remote-20261127.jsonl` (POST `/api/replay/start {"file":..,"speed":1}`). Replay shows each request's own deadline and policy and the recording's meta label.

@@ -1,7 +1,7 @@
 """Simulated requester + helper + board stats, so the dashboard works with no boards.
 
 Obeys the same control state as the live path (running, rate, policy, deadline,
-helper_alive). Numbers are invented but shaped like the Week 1 picture: Pi CPU
+helper_alive). Numbers are invented but shaped like the measured picture: Pi CPU
 Tiny is slow, Jetson CUDA plus Ethernet is fast, a dead helper fails fast.
 Events are labelled source "mock-pi" / "mock-jetson".
 """

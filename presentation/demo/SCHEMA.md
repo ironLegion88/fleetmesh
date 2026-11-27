@@ -1,6 +1,6 @@
 # Dashboard WebSocket schema (version 1)
 
-DEMO PROTOTYPE OF THE FALLBACK IDEA. The requester is not the reviewed Week 2 runtime (no dedup, bounded FIFO or retry contract).
+DEMO PROTOTYPE OF THE FALLBACK IDEA. The requester is not the verified runtime (no dedup, bounded FIFO or retry contract).
 
 Endpoint: `ws://<laptop>:8000/ws`. Server to client only (client text is ignored); control is REST (below). Every message is one JSON object with:
 

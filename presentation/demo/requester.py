@@ -1,4 +1,4 @@
-"""DEMO PROTOTYPE OF THE FALLBACK IDEA. Not the reviewed Week 2 runtime.
+"""DEMO PROTOTYPE OF THE FALLBACK IDEA. Not the verified runtime.
 
 This requester has no deduplication, no bounded FIFO and no retry contract. It
 exists only so the final presentation can show LOCAL, REMOTE and FALLBACK
@@ -168,7 +168,7 @@ class Requester:
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="DEMO PROTOTYPE OF THE FALLBACK IDEA (not the Week 2 runtime)")
+    p = argparse.ArgumentParser(description="DEMO PROTOTYPE OF THE FALLBACK IDEA (not the verified runtime)")
     p.add_argument("--root", default="artifacts")
     p.add_argument("--jetson-ip", default="127.0.0.1")
     p.add_argument("--port", type=int, default=50051)
