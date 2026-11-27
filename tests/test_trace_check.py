@@ -183,6 +183,75 @@ class NegativeTests(unittest.TestCase):
         self.assertFalse(report["pass"])
         self.assertIn(rule, rules(report), report["violations"])
 
+    def assert_message(self, rule, text, edit, **kw):
+        report = self.mutate(edit, **kw)
+        self.assertTrue(any(v["rule"] == rule and text in v["message"] for v in report["violations"]),
+                        report["violations"])
+
+    def test_zero_app_terminal_events(self):
+        self.assert_message("one_terminal", "0 app_terminal", lambda pi, jet: pi.remove(find(pi, "app_terminal")[0]))
+
+    def test_sent_ok_at_or_after_the_waiter_deadline(self):
+        def edit(pi, jet):
+            ended = find(jet, "waiter_end")[0]
+            ended["waiter_deadline_ns"] = ended["send_check_ns"]       # E stays later: only w is violated
+        self.assert_message("send", "waiter deadline", edit)
+
+    def test_dispatch_at_or_after_expiry(self):
+        def edit(pi, jet):
+            find(jet, "dispatch")[0]["monotonic_ns"] = find(jet, "admission")[0]["work_expiry_ns"]
+            renumber(jet)
+        self.assert_message("dispatch", "at or after E", edit)
+
+    def test_ingress_beyond_the_limit(self):
+        self.assert_message("occupancy", "ingress_active",
+                            lambda pi, jet: find(jet, "admission")[0].update(ingress_active=LIMITS["ingress_limit"] + 1))
+
+    def test_pi_lane_occupancy_beyond_the_limits(self):
+        self.assert_message("occupancy", "local_max_pending", lambda pi, jet: find(pi, "placement")[0].update(
+            local_pending=PI_LIMITS["local_max_pending"] + 1))
+        self.assert_message("occupancy", "local_workers", lambda pi, jet: find(pi, "placement")[0].update(
+            local_active=PI_LIMITS["local_workers"] + 1))
+
+    def test_inflight_beyond_the_cap(self):
+        self.assert_message("occupancy", "in-flight", lambda pi, jet: find(pi, "offer")[0].update(
+            in_flight=PI_LIMITS["inflight_cap"]))
+
+    def test_retry_after_a_commit(self):
+        def edit(pi, jet):
+            second = find(pi, "rpc_start", attempt_number=2)[0]
+            commit = copy.deepcopy(find(pi, "result_validation")[0])
+            commit.update(committed=True, event_seq=second["event_seq"] - 1, monotonic_ns=second["monotonic_ns"],
+                          commit_check_ns=second["monotonic_ns"] - 1)
+            pi.insert(pi.index(second), commit)
+        pi, jet = build(retry=True)
+        edit(pi, jet)
+        report = run(pi, jet)
+        self.assertTrue(any(v["rule"] == "retry_gate" and "after a commit" in v["message"]
+                            for v in report["violations"]), report["violations"])
+
+    def test_retry_used_must_agree_with_the_attempts(self):
+        pi, jet = build(retry=True)
+        find(pi, "app_terminal")[0]["retry_used"] = False
+        report = run(pi, jet)
+        self.assertTrue(any(v["rule"] == "terminal" and "retry_used" in v["message"] for v in report["violations"]))
+        pi, jet = build()
+        find(pi, "app_terminal")[0]["retry_used"] = True
+        self.assertIn("terminal", rules(run(pi, jet)))
+
+    def test_sent_ok_with_no_pi_attempt(self):
+        def edit(pi, jet):
+            for event in [e for e in pi if e["event_type"] in ("rpc_start", "rpc_end")]:
+                pi.remove(event)
+        self.assert_message("join", "no Pi attempt", edit)
+
+    def test_unexpected_unobserved_send_fails_every_scenario(self):
+        pi, jet = build(late=True)
+        report = run(pi, jet, {"offers": 1})
+        self.assertFalse(report["pass"])
+        self.assertIn("expectation", rules(report))
+        self.assertTrue(run(pi, jet, {"offers": 1, "unobserved_send": 1})["pass"])
+
     def test_double_dispatch(self):
         def edit(pi, jet):
             extra = copy.deepcopy(find(jet, "dispatch")[0])
@@ -295,14 +364,15 @@ class NegativeTests(unittest.TestCase):
         report = run(pi, renumber(jet[:-1] + [refusal, end] + jet[-1:]))
         self.assertTrue(report["pass"], report["violations"])
 
-    def test_retry_must_fit_below_the_cutoff_minus_the_reserve(self):
+    def test_retry_must_fit_exactly_caller_wait_above_the_estimate(self):
         pi, jet = build(retry=True)
         self.assertTrue(run(pi, jet)["pass"])
         retry = find(pi, "placement", phase="retry")[0]
-        retry["reserve_ns"] = 900 * MS      # placement + 100 ms estimate is not below C - 900 ms
-        report = run(pi, jet)
-        self.assertIn("retry_gate", rules(report))
-        retry["reserve_ns"] = 0
+        retry["caller_wait_ns"] = retry["remote_estimate_ns"] + 1
+        self.assertTrue(run(pi, jet)["pass"])
+        retry["caller_wait_ns"] = retry["remote_estimate_ns"]      # not strictly greater: exact boundary
+        self.assertIn("retry_gate", rules(run(pi, jet)))
+        retry["caller_wait_ns"] = 900 * MS
         retry["remote_estimate_ns"] = 2000 * MS
         self.assertIn("retry_gate", rules(run(pi, jet)))
 
