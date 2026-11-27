@@ -574,6 +574,21 @@ class HelperCliTests(unittest.TestCase):
             refused = subprocess.run(base[:-3] + ["--detector", "fake"], capture_output=True, text=True, timeout=60)
             self.assertNotEqual(refused.returncode, 0)
 
+    def test_a_closed_run_is_refused_before_the_detector_is_built(self):
+        """B14: with a missing model root the detector cannot start, so only a gate-first order reports the run."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "config.json").write_text(json.dumps(CONFIG))
+            (tmp / "closed.txt").write_text(RUN.hex + chr(10))
+            argv = [sys.executable, "-m", "fleetmesh", "--root", str(tmp / "no-such-root"), "helper", "--site",
+                    "workstation", "--revision", "test", "--config", str(tmp / "config.json"), "--run-id", RUN.hex,
+                    "--closed-runs-file", str(tmp / "closed.txt"), "--bind", PI, "--pi-ip", PI, "--port",
+                    str(free_port()), "--detector", "tiny", "--transport-path", "loopback"]
+            done = subprocess.run(argv, capture_output=True, text=True, timeout=60,
+                                  env={**os.environ, "PYTHONUTF8": "1"})
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("already closed", done.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
