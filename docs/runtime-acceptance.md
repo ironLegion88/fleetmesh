@@ -127,7 +127,7 @@ That is 43 runs in total, so the whole approved schedule has now run on the boar
 - F11 (reset after admission): attempt 1 `UNAVAILABLE` in 37.7, 38.6 and 38.6 ms, attempt 2 `OK` `ATTACHED` in 375.3, 371.8 and 368.7 ms, SUCCESS 1084.6, 1087.3 and 1090.4 ms before C.
 - F14 (replay): in all three runs attempt 2 `REPLAYED` in 4.8 to 5.2 ms, the retry after E `DEADLINE_EXCEEDED` (application) in 4.1 to 4.3 ms, two `CANCELLED` first attempts at 20.7 to 21.2 ms.
 - F21 (late result): all three runs `REMOTE_FAILED`, attempt 1 `DEADLINE_EXCEEDED` after 602.9, 602.2 and 602.3 ms (library overshoot 2 to 3 ms against the 600 ms deadline), terminal 4.1, 3.4 and 3.4 ms after the cutoff, one `unobserved_send` each, derived margins 150 ms either side.
-- F12a (not in the repeat schedule): one run only, SUCCESS 40.4 ms before C. Its tail is unmeasured.
+- F12a (not in the repeat schedule): two runs (025722 CORE and the 032107 rerun), SUCCESS 39.4 and 40.4 ms before C. Its tail is unmeasured.
 
 No repeat failed and no variance beyond a few milliseconds. Preflight again within the profile: reconnect p99 5.03 ms, handoff overshoot p99 3.19 ms, service p50 51.5 ms. Cleanup repeated: firewall rules removed, ssh config restored byte-exact, no listeners or processes, 25 W.
 

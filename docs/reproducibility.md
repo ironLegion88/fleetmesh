@@ -50,4 +50,4 @@ Record: the first verification run of an earlier version (bf77bbd) called `compa
 
 ## Deck data
 
-The deck's `results.json` is checked when `--deck-data` is given or auto-detected. It rounds the CUDA speedup to 4.0; the recomputed ratio is 4.06 (4.1 to one decimal), which the tool reports as a MISMATCH until that file is corrected in the presentation worktree. Runs without the deck file report 0 MISMATCH.
+The deck's `results.json` is checked when `--deck-data` is given or auto-detected. It now shows the CUDA speedup as 4.1 (recomputed ratio 100.65 / 24.78 = 4.06); earlier it said 4.0, which the tool reported as a MISMATCH. Runs without the deck file report 0 MISMATCH.
