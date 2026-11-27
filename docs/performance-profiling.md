@@ -144,6 +144,8 @@ Run `week1-jetson-accel-3fea0df-20261126T212015Z`, profile `profile-20261126T213
 
 ## Replay a remote load profile
 
+> **Revision note.** The helper start-up and `profiling remote` replay below describe the Week 1 helper at revision `c0c22b3`. They do not apply to the Week 2 helper, which needs `--run-id`, `--closed-runs-file` and an approved profile, and emits the Week 2 event set. `docs/runtime-acceptance.md` supersedes this section for the Week 2 helper. Rerun the Week 1 tools only against a helper built from `c0c22b3`.
+
 Use a verified COCO dataset manifest. Generate and retain the exact schedule for each offered rate, then reuse it for matching link conditions. The published smoke manifest can verify the mechanics with its two images. Use designed input selections for measurements intended to support calibration. Set `JITTER_MS=0` for steady release periods. Variable schedules use seeded integer period deviations with positive `JITTER_MS` less than `PERIOD_MS`.
 
 ```sh
