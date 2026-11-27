@@ -140,7 +140,7 @@
     <div class="hdr"><div class="stitle display a-left" data-jitter style="filter:none">${esc(s.title)}</div>
       <div class="react">${s.scene === 'sim' ? stk('cat-laptop', 150, 0, 0, -6, 700, 'wig r', 'position:relative;left:auto;top:auto') + stk('plane', 90, 0, 0, 8, 900, 'wig r', 'position:relative;left:auto;top:auto') + stk('sparkle', 70, 0, 0, 0, 1100, 'wig r', 'position:relative;left:auto;top:auto')
         : stk('cat-headset', 150, 0, 0, -6, 700, 'wig r', 'position:relative;left:auto;top:auto') + stk('lightning', 80, 0, 0, 8, 900, 'wig r', 'position:relative;left:auto;top:auto') + stk('wifi', 80, 0, 0, -4, 1100, 'wig r', 'position:relative;left:auto;top:auto')}</div>
-      <div class="sp"></div>${(s.tags || []).slice(0, 1).map(t => badge(t, 0)).join('')}
+      <div class="sp"></div>${s.scene === 'dashboard' ? '' : (s.tags || []).slice(0, 1).map(t => badge(t, 0)).join('')}
       <div class="sw" data-sw><span class="on" data-m="live">${s.scene === 'sim' ? 'Run' : 'Live'}</span><span data-m="replay">Replay</span></div></div>
     <div class="view"><iframe title="${esc(s.title)}" allow="fullscreen" hidden></iframe>
       <div class="offline">
