@@ -155,6 +155,20 @@ class PairTests(unittest.TestCase):
                 ev.pair(treatment, other, **base)
         ev.pair(treatment, arm([50, 50]), **base)
 
+    def test_losing_work_counts_the_pi_lane_as_well_as_the_jetson(self):
+        rid = lambda n: f"{n:032x}"
+        pi = []
+        for n in (1, 2):
+            pi += [offer(rid(n), n), terminal(rid(n), "SUCCESS", winner_route="local" if n == 1 else "remote")]
+        pi += [{"event_type": "work_end", "request_id": rid(1), "service_ns": 10},      # won locally
+               {"event_type": "work_end", "request_id": rid(2), "service_ns": 30}]      # local ran, remote won
+        jetson = [{"event_type": "work_end", "request_id": rid(1), "service_ns": 5},    # remote lost
+                  {"event_type": "work_end", "request_id": rid(2), "service_ns": 7}]    # remote won
+        losing = ev.summarize_requester(pi, jetson)["losing_work"]
+        self.assertEqual(losing["jetson"], {"count": 1, "service_ns": 5})
+        self.assertEqual(losing["pi"], {"count": 1, "service_ns": 30})
+        self.assertEqual((losing["count"], losing["service_ns"]), (2, 35))
+
 
 class SweepManifestSplitTests(unittest.TestCase):
     def test_sweep_keeps_every_point_and_selects_nothing(self):

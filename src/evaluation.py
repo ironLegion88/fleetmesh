@@ -162,7 +162,15 @@ def summarize_requester(pi, jetson=None, scored=None):
         starts = {w["request_id"]: w for w in jetson if w.get("event_type") == "work_end"}
         won = {t["request_id"] for t in success if t.get("winner_route") == "remote"}
         losing = [w for rid, w in starts.items() if rid not in won]
-        summary["losing_work"] = {"count": len(losing), "service_ns": sum(w.get("service_ns", 0) for w in losing)}
+        # Pi-lane work whose result did not win (the local model ran, the remote answer or a refusal came first).
+        pi_starts = {w["request_id"]: w for w in pi if w.get("event_type") == "work_end"}
+        won_local = {t["request_id"] for t in success if t.get("winner_route") == "local"}
+        pi_losing = [w for rid, w in pi_starts.items() if rid not in won_local]
+        losing_all = losing + pi_losing
+        summary["losing_work"] = {"count": len(losing_all), "service_ns": sum(w.get("service_ns", 0) for w in losing_all),
+                                  "jetson": {"count": len(losing), "service_ns": sum(w.get("service_ns", 0) for w in losing)},
+                                  "pi": {"count": len(pi_losing),
+                                         "service_ns": sum(w.get("service_ns", 0) for w in pi_losing)}}
     return summary
 
 
