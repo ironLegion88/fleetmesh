@@ -37,15 +37,18 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `telemetry.py` | Week 2 schema-v1 JSONL `TraceWriter` with field validation. |
 | `runtime_config.py` | Week 2 strict JSON config loader producing frozen objects (ms in files, ns in objects). |
 | `faults.py` | Gated fault-plan loader and hook queries (`allow=True` required). |
-| `fault_proxy.py` | Week 2 test-only userspace TCP proxy (`python -m fleetmesh.fault_proxy`): per-connection modes `pass`, `refuse`, `reset_after`, `blackhole`, `delay`; emits `fault` events. |
+| `fault_proxy.py` | Week 2 test-only userspace TCP proxy (`python -m fleetmesh.fault_proxy`): per-connection modes `pass`, `refuse`, `refuse_window`, `reset_after`, `blackhole`, `delay`; emits `fault` events. |
 | `dedup_probe.py` | Week 2 test-only timed probe of crafted helper attempts (`python -m fleetmesh.dedup_probe`): identity and payload mutations, cancel-after; emits `rpc_*` events. |
 | `trace_check.py` | Week 2 trace checker (`python -m fleetmesh.trace_check --pi --jetson [--proxy] --expect`): verifies Pi, helper and proxy traces against the contract, counts `unobserved_send`, writes `check.json`. |
+| `acceptance.py` | Week 2 drivers (`python -m fleetmesh.acceptance`): `workstation` (build check, unit tests, loopback scenarios, checker) and `boards` (ssh suite with preflight; not yet run on hardware), plus `reconnect-probe`. |
+| `acceptance_scenarios.py` | Week 2 scenario catalog as data: config overrides, fault plans, proxy and probe scripts, schedules, expectations, board IDs and repeats. |
 | `helper_admission.py` | Week 2 pure helper state machine: run gate, dedup ledger, result cache, bounded FIFO, admission, worker step, waiter send check, guard hooks. Driven by an injected clock and detector. Public transitions run under one lock. |
 
 ## Documents
 
 | Document | Use it for |
 | --- | --- |
+| `docs/runtime-acceptance.md` | Running and reading the Week 2 trace checker, fault tools and the workstation and board acceptance drivers. |
 | `docs/testbed-setup.md` | Board preparation, static Ethernet, helper restriction, artifact checks, matched smoke, provider proof. |
 | `docs/performance-profiling.md` | Deployment record, clock alignment, input pinning, warm service profiling, remote load replay, paired foreground trials. |
 | `docs/checkpoint-1/specification.md` | Scope, requirements, acceptance evidence. |
@@ -58,6 +61,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 python -m pip install -r requirements-cpu.txt   # CPU environment
 python -m pip install -e .                      # builds gRPC stubs
 python -m unittest discover tests               # workstation tests
+python -m fleetmesh.acceptance workstation      # Week 2 workstation acceptance run (writes runs/)
 python -m fleetmesh --help
 python -m fleetmesh.profiling --help
 ```

@@ -5,6 +5,7 @@ sees as the Pi address. Each accepted connection takes the next scripted mode:
 
 - `pass`: forward both ways.
 - `refuse`: accept, then reset at once (the client sees a failed connect, `UNAVAILABLE`).
+- `refuse_window` (ms): refuse every connection arriving within `ms` of the first connection, then pass.
 - `reset_after` (ms): reset both sides `ms` after the request was forwarded.
 - `blackhole`: accept, read and discard, never forward.
 - `delay` (ms): hold every client-to-upstream chunk for `ms`, in FIFO order.
@@ -24,7 +25,7 @@ import sys
 import threading
 from time import monotonic_ns
 
-MODES = ("pass", "refuse", "reset_after", "blackhole", "delay")
+MODES = ("pass", "refuse", "refuse_window", "reset_after", "blackhole", "delay")
 QUIET_NS = 5_000_000
 NS_PER_MS = 1_000_000
 
@@ -40,7 +41,7 @@ def parse_script(raw):
     def one(spec):
         if not isinstance(spec, dict) or spec.get("mode") not in MODES or set(spec) - {"mode", "ms"}:
             raise ScriptError(f"bad mode spec {spec!r}")
-        needs = spec["mode"] in ("reset_after", "delay")
+        needs = spec["mode"] in ("reset_after", "delay", "refuse_window")
         ms = spec.get("ms")
         if needs != (ms is not None) or (needs and (not isinstance(ms, int) or isinstance(ms, bool) or ms < 0)):
             raise ScriptError(f"mode {spec['mode']} needs exactly {'a nonnegative integer ms' if needs else 'no ms'}")
@@ -66,6 +67,7 @@ class FaultProxy:
         self.request_min_bytes, self.clock = request_min_bytes, clock
         self.port = listen_port
         self.count = 0
+        self._window_start = None
         self._loop = asyncio.new_event_loop()
         self._ready = threading.Event()
         self._thread = threading.Thread(target=self._run, name="fault-proxy", daemon=True)
@@ -95,17 +97,21 @@ class FaultProxy:
         self._ready.set()
         self._loop.run_forever()
 
-    def _record(self, spec, number):
+    def _record(self, spec, number, mode):
         if self.emit:
             ns = spec["ms"] * NS_PER_MS if "ms" in spec else None
-            self.emit("fault", hook="proxy", action=f"{spec['mode']}#{number}", delay_ns=ns)
+            self.emit("fault", hook="proxy", action=f"{mode}#{number}", delay_ns=ns)
 
     async def _connection(self, client_reader, client_writer):
         self.count += 1
         number = self.count
         spec = self.connections[number - 1] if number <= len(self.connections) else self.default
         mode = spec["mode"]
-        self._record(spec, number)
+        if mode == "refuse_window":
+            now = self.clock()
+            self._window_start = self._window_start or now
+            mode = "refuse" if now - self._window_start < spec["ms"] * NS_PER_MS else "pass"
+        self._record(spec, number, mode)
         if mode == "refuse":
             _abort(client_writer)
             return
@@ -165,13 +171,16 @@ class FaultProxy:
             _abort(client_writer)
             _abort(upstream_writer)
 
-        tasks = [asyncio.ensure_future(coro) for coro in (read_client(), write_upstream(), read_upstream())]
+        reader = asyncio.ensure_future(read_client())
+        # The connection ends when the (delayed) upstream write side drains or the upstream closes, so a
+        # client close is delivered after the same delay as the data before it.
+        tasks = [asyncio.ensure_future(coro) for coro in (write_upstream(), read_upstream())]
         if mode == "reset_after":
             tasks.append(asyncio.ensure_future(reset_later()))
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            for task in tasks:
+            for task in (reader, *tasks):
                 task.cancel()
             for writer in (client_writer, upstream_writer):
                 try:
@@ -190,6 +199,7 @@ def main(argv=None):
     parser.add_argument("--source", default="127.0.0.1", help="source address bound for upstream connections")
     parser.add_argument("--script", type=Path, help="proxy script JSON (default: pass everything)")
     parser.add_argument("--run-id", required=True, help="32 lowercase hex, for the fault trace")
+    parser.add_argument("--ready-file", type=Path, help="written once the proxy is listening")
     parser.add_argument("--stop-file", type=Path, required=True, help="stop when this initially absent file appears")
     parser.add_argument("--allow-fault-injection", action="store_true", required=True)
     args = parser.parse_args(argv)
@@ -199,6 +209,8 @@ def main(argv=None):
     script = json.loads(args.script.read_text()) if args.script else None
     proxy = FaultProxy((args.upstream_host, args.upstream_port), script, listen_port=args.listen_port,
                        source=args.source, emit=trace.emit).start()
+    if args.ready_file:
+        args.ready_file.write_text("ready")
     try:
         while not args.stop_file.exists():
             threading.Event().wait(0.05)

@@ -155,7 +155,7 @@ def helper(args, emit):
     shared, limits = config.shared, config.helper
     if fake:
         from .fake_detector import FakeDetector
-        detector = FakeDetector()
+        detector = FakeDetector(service_ms=args.fake_service_ms)
     else:
         from .detector import Detector, ModelOptions
         detector = Detector("tiny", args.root, ModelOptions(limits.provider, limits.intra_op_threads))
@@ -249,7 +249,7 @@ def requester_command(args, emit):
     shared, settings = config.shared, config.requester
     if fake:
         from .fake_detector import FakeDetector
-        detector = FakeDetector()
+        detector = FakeDetector(service_ms=args.fake_service_ms)
     else:
         from .detector import Detector, ModelOptions
         detector = Detector("tiny", args.root, ModelOptions(("CPUExecutionProvider",),
@@ -382,6 +382,7 @@ def main():
     service.add_argument("--pi-ip", required=True)
     service.add_argument("--port", type=positive_int, required=True)
     service.add_argument("--detector", choices=("tiny", "fake"), default="tiny")
+    service.add_argument("--fake-service-ms", type=int, default=0, help="fake detector service time (test-only)")
     service.add_argument("--fault-plan", type=Path)
     service.add_argument("--allow-fault-injection", action="store_true")
     service.add_argument("--transport-path", choices=("direct", "fault-proxy", "loopback"), default="direct")
@@ -409,6 +410,7 @@ def main():
     pi.add_argument("--target-ip", required=True)
     pi.add_argument("--port", type=positive_int, required=True)
     pi.add_argument("--detector", choices=("tiny", "fake"), default="tiny")
+    pi.add_argument("--fake-service-ms", type=int, default=0, help="fake detector service time (test-only)")
     pi.add_argument("--fault-plan", type=Path)
     pi.add_argument("--allow-fault-injection", action="store_true")
     pi.add_argument("--transport-path", choices=("direct", "fault-proxy", "loopback"), default="direct")

@@ -74,6 +74,14 @@ class ProxyModeTests(unittest.TestCase):
         retry = rig.call_via(attempt=2, wait_for_ready=True)     # connection 2 passes
         self.assertEqual(retry.outcome.status, "OK")
 
+    def test_refuse_window_refuses_then_passes(self):
+        rig = ProxyRig(self, {"default": {"mode": "refuse_window", "ms": 300}})
+        self.assertEqual(rig.call_via().outcome.status, "UNAVAILABLE")
+        time.sleep(0.4)
+        self.assertEqual(rig.call_via(attempt=2, wait_for_ready=True).outcome.status, "OK")
+        self.assertEqual(rig.faults[0]["action"], "refuse#1")
+        self.assertTrue(rig.faults[-1]["action"].startswith("pass#"))
+
     def test_reset_after_admission_gives_unavailable_then_attach(self):
         rig = ProxyRig(self, {"connections": [{"mode": "reset_after", "ms": 20}]}, service_ms=400)
         attempt = rig.call_via()
