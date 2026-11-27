@@ -11,7 +11,6 @@ threads, detector, socket, trace and CLI. `--script` and `--pause-publish-ms` ar
 """
 
 import argparse
-from bisect import bisect_right
 from collections import Counter, deque
 from dataclasses import dataclass
 import json
@@ -87,12 +86,13 @@ class ForegroundCore:
             handled = self.clock()
             backlog = len(self._queued) + (self._running is not None)
             admitted = backlog < self.cap
+            # emitted under the lock so a terminal (which needs the job queued) cannot precede its release
+            self.emit("foreground_release", schedule_index=index, observation_id=observation_id,
+                      jpeg_sha256=jpeg_sha256, release_ns=release_ns, deadline_ns=job.deadline_ns,
+                      handled_ns=handled, backlog=backlog, admitted=admitted)
             if admitted:
                 self._queued.append(job)
             self.counts["released"] += 1
-        self.emit("foreground_release", schedule_index=index, observation_id=observation_id,
-                  jpeg_sha256=jpeg_sha256, release_ns=release_ns, deadline_ns=job.deadline_ns,
-                  handled_ns=handled, backlog=backlog, admitted=admitted)
         if not admitted:
             self._terminal(job, "missed", "OVERFLOW")
         return admitted
@@ -163,6 +163,23 @@ def encode_snapshot(seq, snapshot, boot_id):
     return data
 
 
+def make_next_release(core, releases, deadline_ns):
+    """The next release is the first unreleased index, not the first release after the sample time: a snapshot
+    taken between a scheduled release and `core.release()` must still count that job as upcoming."""
+    def next_release(_sample_ns):
+        position = core.counts["released"]
+        return None if position >= len(releases) else (releases[position], releases[position] + deadline_ns)
+    return next_release
+
+
+def check_snapshot_fits(cap):
+    """The worst-case snapshot (cap jobs plus a next release, large timestamps) must fit the datagram limit."""
+    big = 2 ** 62
+    job = {"release_ns": big, "deadline_ns": big, "state": "running", "remaining_ns": big}
+    snapshot = {"sample_ns": big, "jobs": [job] * cap, "next_release_ns": big, "next_deadline_ns": big}
+    encode_snapshot(2 ** 31, snapshot, "0" * 36)       # raises ValueError (lower in_flight_cap) when too large
+
+
 class StatePublisher:
     """Publishes a snapshot on every change (release, start, completion) and every `interval_ns` otherwise."""
 
@@ -172,6 +189,7 @@ class StatePublisher:
         self.seq = 0
         self.last_ns = None
         self.pause = None                   # (from_ns, to_ns), test-only
+        self.failed = None                  # set when a snapshot could not be encoded
         self._lock = threading.Lock()
 
     def publish(self):
@@ -180,10 +198,21 @@ class StatePublisher:
             if self.pause is not None and self.pause[0] <= t < self.pause[1]:
                 return False
             snapshot = self.core.snapshot(t, self.next_release(t))
+            try:
+                data = encode_snapshot(self.seq + 1, snapshot, self.boot_id)
+            except ValueError as exc:                # an oversize snapshot must not kill a worker thread silently
+                self.failed = str(exc)
+                return False
             self.seq += 1
             self.last_ns = t
-            self.send(encode_snapshot(self.seq, snapshot, self.boot_id))   # inside the lock: sends stay in seq order
+            self.send(data)                          # inside the lock: sends stay in seq order
         return True
+
+    def publish_canned(self, snapshot):
+        """Test-only scripted snapshot, sent through the same lock and sequence as live ones."""
+        with self._lock:
+            self.seq += 1
+            self.send(encode_snapshot(self.seq, snapshot, self.boot_id))
 
     on_change = publish
 
@@ -260,24 +289,30 @@ def run_foreground(args):
                 for _ in range(args.warmup):
                     detector.infer(jpegs[jobs[0]["observation_id"]], shared.max_pixels)
         environment = detector.environment()
+    check_snapshot_fits(fg.in_flight_cap)
     anchor, _ = start_anchor(args)
     releases = [anchor + job["offset_ns"] for job in jobs]
-
-    def next_release(sample_ns):
-        position = bisect_right(releases, sample_ns)
-        return None if position >= len(releases) else (releases[position], releases[position] + fg.deadline_ns)
 
     core = ForegroundCore(deadline_ns=fg.deadline_ns, cap=fg.in_flight_cap,
                           service_estimate_ns=policy.b4.foreground_service_estimate_ns, clock=monotonic_ns,
                           emit=trace.emit)
     publisher = StatePublisher(core=core, send=lambda data: sock.sendto(data, target), clock=monotonic_ns,
-                               interval_ns=fg.publish_interval_ns, boot_id=boot_id, next_release=next_release)
+                               interval_ns=fg.publish_interval_ns, boot_id=boot_id,
+                               next_release=make_next_release(core, releases, fg.deadline_ns))
     if args.pause_publish_ms is not None:
         low, _, high = args.pause_publish_ms.partition(":")
         publisher.pause = (anchor + int(low) * 1_000_000, anchor + int(high) * 1_000_000)
     limits = {"in_flight_cap": fg.in_flight_cap, "deadline_ns": fg.deadline_ns,
               "publish_interval_ns": fg.publish_interval_ns, "state_port": fg.state_port,
-              "max_jpeg_bytes": shared.max_jpeg_bytes, "max_pixels": shared.max_pixels}
+              "max_jpeg_bytes": shared.max_jpeg_bytes, "max_pixels": shared.max_pixels,
+              # test hooks and fake model settings, so a paused or scripted arm is identifiable from its trace
+              "fault_injection_allowed": int(bool(args.allow_fault_injection)),
+              "script_snapshots": 0 if args.script is None else len(json.loads(Path(args.script).read_text())),
+              "script_hold_ms": int(args.script_hold_ms),
+              "fake_jitter_ms": int(args.fake_jitter_ms), "fake_service_ms": int(args.fake_service_ms),
+              "fake_device": int(args.fake_device is not None)}
+    if publisher.pause is not None:
+        limits.update(pause_from_ns=max(publisher.pause[0], 0), pause_to_ns=max(publisher.pause[1], 0))
     trace.emit("run_start", revision=args.revision, site=args.site, hostname=platform.node(), boot_id=boot_id,
                process_id=os.getpid(), role="foreground", mode="foreground", config_sha256=config.config_sha256,
                settings_status=config.status, limits=limits, dataset_manifest_sha256=dataset_digest,
@@ -326,15 +361,15 @@ def run_foreground(args):
                 trace.emit("resource_sample", source="sysfs", values=values)
 
     outcome, reason = "completed", None
-    spawn(heartbeat)
+    if args.script is None:                 # script mode sends only the canned snapshots, no live heartbeat
+        spawn(heartbeat)
     if args.resource_sample_ms and args.resource_files:
         spawn(sampler)
     try:
         if args.script is not None:
             for at_ns, snapshot in load_script(args.script, anchor):
                 sleep_until(at_ns)
-                publisher.seq += 1
-                sock.sendto(encode_snapshot(publisher.seq, snapshot, boot_id), target)
+                publisher.publish_canned(snapshot)
             sleep_until(anchor + int(args.script_hold_ms) * 1_000_000)
         else:
             spawn(worker)
@@ -344,10 +379,12 @@ def run_foreground(args):
                 publisher.on_change()
                 wake.release()
             deadline = monotonic_ns() + args.drain_timeout_ms * 1_000_000
-            while core.unfinished and monotonic_ns() < deadline:
+            while core.unfinished and monotonic_ns() < deadline and publisher.failed is None:
                 sleep(0.005)
             if core.unfinished:
                 outcome, reason = "disrupted", "DRAIN_TIMEOUT"
+        if publisher.failed is not None:
+            outcome, reason = "disrupted", "SNAPSHOT_ENCODE_FAILED"
     finally:
         stop.set()
         for thread in threads:
