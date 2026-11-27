@@ -146,15 +146,16 @@
         <div class="mock">${ctx.mockPanel(s)}${stk('cat-2', 220, { r: -50 }, -60, 6, 400)}${stk('question', 100, -30, -40, -10, 600)}</div>
         <div class="msg"><h2 data-fbh></h2><p data-fbp></p><p>${esc(s.start_hint || '')}</p>
           <button class="btn" data-retry>Retry</button><button class="btn" data-fbreplay>Show replay</button></div></div></div>
+    ${s.caveat ? `<div class="cav-card a-pop" style="--d:900ms;--rot:-1.5deg">${tape('corner')}<b>Upper bound</b> ${esc(s.caveat)}</div>` : ''}
     </div>`;
 
   L.roadmap = (s, ctx) => `
     <div class="roadmap">
     ${title(s)}
     <div class="pol stagger">${s.policies.map((p, i) => `<div class="p a-up" style="--i:${i};--d:300ms;--rot:${[-1.5, 1, -.5, 1.5, -1, .8][i]}deg"><div class="id">${p.id}</div><div class="t">${esc(p.t)}</div></div>`).join('')}</div>
-    <div class="contract a-right" style="--d:500ms"><h3>Runtime contract</h3>${bullets(s.contract, ctx)}</div>
+    <div class="contract a-right" style="--d:500ms"><h3>${esc(s.contract_h || 'Runtime contract')}</h3>${bullets(s.contract, ctx)}</div>
     <div class="weeks stagger">${s.weeks.map((w, i) => `<div class="wk a-left" style="--i:${i};--d:1000ms"><b>${esc(w.w)}</b>${esc(w.t)}</div>`).join('')}</div>
-    <div class="sticker-gray abs a-pop" style="left:1400px;top:110px;--d:1800ms;--rot:5deg"><span class="label" style="font-size:30px">Plan, not results</span></div>
+    <div class="sticker-gray abs a-pop" style="left:1400px;top:110px;--d:1800ms;--rot:5deg"><span class="label" style="font-size:30px">${esc(s.sticker || 'Plan, not results')}</span></div>
     ${stk('cat-8', 240, 1030, 24, -5, 1500)}${stk('arrow-straight', 140, 1560, 700, 0, 1900)}
     </div>${tags(s)}`;
 
@@ -175,10 +176,12 @@
     <div class="closing">
     ${title(s, 'a-left')}
     <div class="script script a-up" style="--d:500ms">${esc(s.script)}</div>
-    <div class="recap stagger">${s.recap.map((r, i) => `<div class="polaroid a-right" style="--i:${i};--d:700ms;--rot:${[-4, 2, -2][i]}deg"><div class="photo"><div class="big-num">${ctx.tpl('{{' + r.k + '|v}}')}</div></div><div class="cap">${esc(r.t)}</div></div>`).join('')}</div>
+    <div class="recap stagger">${s.recap.map((r, i) => `<div class="polaroid a-right" style="--i:${i};--d:700ms;--rot:${[-4, 2, -2][i]}deg"><div class="photo"><div class="big-num">${r.k ? ctx.tpl('{{' + r.k + '|v}}') : esc(r.big)}</div></div><div class="cap">${esc(r.t)}</div></div>`).join('')}</div>
     <div class="sticker-gray abs a-pop wig" style="left:150px;top:880px;--d:1600ms;--rot:-6deg"><span class="display" style="font-size:80px;filter:none">!!</span></div>
     ${stk('cat-1', 300, 1590, 850, 4, 1600)}${stk('heart', 90, 1680, 80, 10, 1700)}${stk('sparkle', 90, 120, 100, -8, 1900)}${stars(1740, 150, 1800)}
     </div>${tags(s)}`;
 
+  /* evidence chips + one-line limit, bottom right of claim slides. Full run IDs live only in the chip tooltips. */
+  L.limitLine = (s) => `<div class="limit-line a-fade" style="--d:1400ms">${(s.ev || []).map(e => `<b class="evc" title="${esc(e.id)}">${esc(e.k)}</b>`).join('')}${s.limit ? `<span class="lim"><b>Limit:</b> ${esc(s.limit)}</span>` : ''}</div>`;
   g.DeckLayouts = L;
 })(window);

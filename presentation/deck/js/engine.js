@@ -14,7 +14,7 @@
 
   /* ---------- results binding ---------- */
   const R = (k) => (results.values || {})[k];
-  function numTxt(v) { return v.unit === 'x' ? v.value.toFixed(1) : String(v.value); }
+  function numTxt(v) { return v.unit === 'x' || v.unit === 'pp' ? v.value.toFixed(1) : String(v.value); }
   function plain(k) { const v = R(k); return !v ? '?' : v.value == null ? 'PENDING' : `${numTxt(v)} ${v.unit}`; }
   function tpl(str, ignored) {
     return String(str).replace(/\{\{(\w+)(?:\|(\w+))?\}\}/g, (m, k, mode) => {
@@ -51,6 +51,7 @@
     el.dataset.i = i; el.dataset.id = s.id;
     el.style.setProperty('--base', (o.base || 0) + 'ms');
     el.innerHTML = DeckLayouts[s.layout](s, ctx);
+    if (s.limit || s.ev) el.insertAdjacentHTML('beforeend', DeckLayouts.limitLine(s));
     el.querySelectorAll('[data-jitter]').forEach(t => jitter(t, i));
     if (s.layout === 'scene') initScene(el, s, o);
     return el;
