@@ -160,7 +160,7 @@
     ov.onclick = e => { const t = e.target.closest('.th'); toggleOverview(false); if (t) goTo(+t.dataset.i); };
   }
   function fullscreen() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); }
-  const openPresenter = () => window.open('presenter.html', 'fleetmesh-presenter', 'width=1500,height=900');
+  const openPresenter = () => window.open('presenter.html' + (P.has('pacetest') ? '?pacetest=' + encodeURIComponent(P.get('pacetest')) : ''), 'fleetmesh-presenter', 'width=1500,height=900');
   const openPrint = () => window.open('index.html?print=1&autoprint=1', '_blank');
 
   /* ---------- input ---------- */

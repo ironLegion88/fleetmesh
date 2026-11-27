@@ -1,5 +1,5 @@
 {
-  "meta": {"title": "FleetMesh", "talk_seconds": 975, "total_seconds": 1200},
+  "meta": {"title": "FleetMesh", "talk_seconds": 900, "total_seconds": 1200},
   "slides": [
     {"id":"title","budget":45,"layout":"cover","title":"Fleet|Mesh",
      "sub":"Borrow a nearby helper's compute, or fail safely.",
@@ -8,23 +8,23 @@
      "tags":[{"type":"measured","text":"Week 1 numbers"},{"type":"planned","text":"Weeks 2-4 design"}],
      "notes":"[0:45] Open with the one-line idea. A Raspberry Pi 5 stands in for a vehicle or robot with limited compute. A Jetson Orin Nano is the nearby helper. Every request has a deadline, and if the helper cannot make it, the Pi runs the model itself. Say up front: Week 1 results are measured; Weeks 2 to 4 are design only."},
 
-    {"id":"problem","budget":60,"layout":"split","title":"The|Problem","art":"fleet",
+    {"id":"problem","budget":50,"layout":"split","title":"The|Problem","art":"fleet",
      "paras":["Vehicles and robots carry small computers, yet must spot a person in a camera frame before a deadline.","A nearby helper with a GPU can take the job, if the link is up and the helper is not busy."],
      "bullets":["Remote can be much faster","Remote can fail or arrive late","The helper has its own work"],
      "tags":[{"type":"framing","text":"Framing"}],
-     "notes":"[1:00] Frame the problem in plain terms. Limited onboard compute, hard deadlines, a helper nearby. Three tensions: remote can be much faster, it can fail or be late, and the helper has its own foreground job that must not suffer. The rest of the talk answers: how fast, how much load, and at what cost to the helper."},
+     "notes":"[0:50] Frame the problem in plain terms. Limited onboard compute, hard deadlines, a helper nearby. Three tensions: remote can be much faster, it can fail or be late, and the helper has its own foreground job that must not suffer. The rest of the talk answers: how fast, how much load, and at what cost to the helper."},
 
-    {"id":"architecture","budget":90,"layout":"art","title":"System|Architecture","art":"architecture",
+    {"id":"architecture","budget":75,"layout":"art","title":"System|Architecture","art":"architecture",
      "caption":"The Pi decides per request: borrow, or run Tiny locally. The Jetson owns admission and expiry.",
      "tags":[{"type":"planned","text":"Runtime: design"},{"type":"measured","text":"Hardware: Week 1"}],
-     "notes":"[1:30] Walk the diagram left to right. The Pi requester sends original JPEG bytes over unary gRPC on a direct link. Each request carries a deadline measured on the Pi's monotonic clock. The Jetson admits work against the remaining budget and expires what it cannot finish. If the remote answer does not land in time, one local attempt is reserved, so the Pi falls back to its own Tiny model. Separately a periodic foreground detector runs on the Jetson, and borrowing must not hurt it. The runtime contract is the Week 2 design, not yet a result."},
+     "notes":"[1:15] Walk the diagram left to right. The Pi requester sends original JPEG bytes over unary gRPC on a direct link. Each request carries a deadline measured on the Pi's monotonic clock. The Jetson admits work against the remaining budget and expires what it cannot finish. If the remote answer does not land in time, one local attempt is reserved, so the Pi falls back to its own Tiny model. Separately a periodic foreground detector runs on the Jetson, and borrowing must not hurt it. The runtime contract is the Week 2 design, not yet a result."},
 
     {"id":"testbed","budget":45,"layout":"split","title":"The|Testbed","art":"testbed",
      "bullets":["Raspberry Pi 5 8 GB: requester","Jetson Orin Nano 8 GB dev kit: helper, 25 W mode","Isolated direct Ethernet, static peers, helper reachable only from the Pi","Link {{link_rate}}, about {{link_rtt}} round trip (CAT6A)","Wi-Fi is management only, never on a measured path"],
      "tags":[{"type":"measured","text":"Week 1"}],
      "notes":"[0:45] No photos yet, so these are drawn. Two boards and one cable. The owner swapped the cable to CAT6A: the link went from 100 Mb/s to 1000 Mb/s with about 0.29 ms ICMP round trip. We claim no cause, and earlier runs are labelled old-cable. Wi-Fi is only for management; the hotspot dropping once did not touch the test link."},
 
-    {"id":"method","budget":75,"layout":"steps","title":"Method",
+    {"id":"method","budget":60,"layout":"steps","title":"Method",
      "steps":[
       {"h":"Matched JPEGs","t":"64 seeded COCO val2017 images, original JPEG bytes, identical on both boards."},
       {"h":"Pinned models","t":"YOLOX-Tiny ONNX with fixed preprocessing, labels and thresholds. Manifest digests verified."},
@@ -32,15 +32,15 @@
       {"h":"Warm profiling","t":"10 warmups, 10 repetitions, 640 samples per configuration. p50, p95, p99."}],
      "story":{"big":"{{clock_bound}}","head":"Fix the method before the data","t":"The first error model (half-span, 4 ms) was picked after seeing a result and was rejected. The drift-based model was frozen first, an independent reviewer recomputed it, and it passes the {{clock_limit|v}} limit."},
      "tags":[{"type":"measured","text":"Week 1"}],
-     "notes":"[1:15] Matched inputs and pinned models make the comparison fair. For clocks: Cloudflare's best root delay was about 164 ms against a 5 ms budget, so no external source qualified; the Jetson restricted to the Pi is the reference. The 2 ms bound story is the talking point: the first model was chosen after seeing a result, so it was disclosed and rejected. The drift-based model was fixed before the final data and independently recomputed. A pass only means something if the method came first. It supports relative alignment, not absolute UTC."},
+     "notes":"[1:00] Matched inputs and pinned models make the comparison fair. For clocks: Cloudflare's best root delay was about 164 ms against a 5 ms budget, so no external source qualified; the Jetson restricted to the Pi is the reference. The 2 ms bound story is the talking point: the first model was chosen after seeing a result, so it was disclosed and rejected. The drift-based model was fixed before the final data and independently recomputed. A pass only means something if the method came first. It supports relative alignment, not absolute UTC."},
 
-    {"id":"results","budget":75,"layout":"bars","title":"CPU vs|CUDA",
+    {"id":"results","budget":65,"layout":"bars","title":"CPU vs|CUDA",
      "y":"Service time, p50 (ms, lower is better)","ymax":120,
      "lead":"Per image: decode, preprocess, ONNX, postprocess. Same 64 JPEGs and pinned Tiny model, warm, p50.",
      "series":[{"key":"pi_nano_p50","label":"Pi Nano","color":"maroon"},{"key":"pi_tiny_p50","label":"Pi Tiny","color":"maroon"},{"key":"jetson_cpu_tiny_p50","label":"Jetson CPU Tiny","color":"brick"},{"key":"jetson_cuda_tiny_p50","label":"Jetson CUDA Tiny","color":"ochre"}],
      "aside":[{"big":"{{cuda_speedup|v}}","t":"CUDA vs six-thread CPU on the same Jetson"},{"big":"","t":"CPU-only borrowing gives no gain: Jetson CPU ties the Pi."},{"big":"","t":"All {{cuda_nodes|v}} profiled nodes ran on CUDA, no CPU fallback."}],
      "tags":[{"type":"measured","text":"Week 1 profiling"}],
-     "notes":"[1:15] Pi Tiny at four threads is 103.7 ms; Nano is 50.9. The Jetson CPU at 25 W ties the Pi at 100.7 ms, so borrowing without the accelerator does not pay. With CUDA it is 24.8 ms, 4.0 times faster than six CPU threads. Decode, preprocess and postprocess are now about half the service time. ONNX Runtime 1.31.1 failed with no kernels for this GPU; 1.32.0 works. Remote borrowing is viable in principle; this is service time on the board, not the end-to-end remote latency."},
+     "notes":"[1:05] Pi Tiny at four threads is 103.7 ms; Nano is 50.9. The Jetson CPU at 25 W ties the Pi at 100.7 ms, so borrowing without the accelerator does not pay. With CUDA it is 24.8 ms, 4.0 times faster than six CPU threads. Decode, preprocess and postprocess are now about half the service time. ONNX Runtime 1.31.1 failed with no kernels for this GPU; 1.32.0 works. Remote borrowing is viable in principle; this is service time on the board, not the end-to-end remote latency."},
 
     {"id":"knee","budget":60,"layout":"knee","title":"Remote Load|and the Knee",
      "x":"Offered rate (req/s)","y":"Timely results (%)",
@@ -70,14 +70,14 @@
      "tags":[{"type":"simulated","text":"Simulation, not measured"}],
      "notes":"[1:45] Everything here is simulated. It shows what many vehicles borrowing from a few helpers could look like if the policies behave as designed. It uses Week 1 service times as inputs but produces no measured result. Press Replay to restart the scenario."},
 
-    {"id":"roadmap","budget":60,"layout":"roadmap","title":"Roadmap",
+    {"id":"roadmap","budget":45,"layout":"roadmap","title":"Roadmap",
      "policies":[{"id":"B0","t":"Local only"},{"id":"B1","t":"Remote only"},{"id":"B2","t":"Estimated fastest"},{"id":"B3","t":"Fixed reserve"},{"id":"B4","t":"Foreground-informed admission"},{"id":"B5","t":"Remote first, local fallback"}],
      "contract":["Pi commits one valid result before the earlier of deadline and freshness cutoff","Jetson owns admission and expiry; bounded FIFO","One budget-gated retry, only on UNAVAILABLE","Duplicate tracking replays results without redispatch"],
      "weeks":[{"w":"Week 2","t":"Runtime correctness"},{"w":"Week 3","t":"Policies, calibration"},{"w":"Week 4","t":"Evaluation, delivery"}],
      "tags":[{"type":"planned","text":"Design, not results"}],
-     "notes":"[1:00] This slide is a plan. Six policies: B0 local only, B1 remote only, B2 estimated fastest, B3 fixed reserve, B4 foreground-informed admission, B5 remote first with local fallback. B0 and B1 stay on their named route; B2 to B5 allow a budget-gated Tiny fallback. The runtime contract on the right is the reviewed Week 2 design. Weeks 2 to 4 are design only today; no results exist for any policy."},
+     "notes":"[0:45] This slide is a plan. Six policies: B0 local only, B1 remote only, B2 estimated fastest, B3 fixed reserve, B4 foreground-informed admission, B5 remote first with local fallback. B0 and B1 stay on their named route; B2 to B5 allow a budget-gated Tiny fallback. The runtime contract on the right is the reviewed Week 2 design. Weeks 2 to 4 are design only today; no results exist for any policy."},
 
-    {"id":"decisions","budget":60,"layout":"cards","title":"Decisions and|Lessons",
+    {"id":"decisions","budget":50,"layout":"cards","title":"Decisions and|Lessons",
      "cards":[
       {"h":"Disclose the post-hoc pick","t":"The clock error model chosen after seeing data was rejected. Freeze the method first."},
       {"h":"CUDA, not TensorRT","t":"ORT 1.32.0 on CUDA now; TensorRT adds 2.4 GB, deferred. Version 1.31.1 fails with no kernels."},
@@ -86,7 +86,7 @@
       {"h":"No cause claimed","t":"The cable swap took the link from 100 to 1000 Mb/s. Old-cable runs stay labelled."},
       {"h":"Review caught real issues","t":"Independent review found problems in the clock model, Week 2 retry and channel behavior, and the pre-admission pixel check. All fixed before use."}],
      "tags":[{"type":"measured","text":"Week 1 evidence"},{"type":"framing","text":"Process"}],
-     "notes":"[1:00] Three or four of these are enough on stage. Lead with the review point: independent review caught real issues in the clock model, the Week 2 retry and channel behavior, and the pre-admission pixel check, each fixed before use. Then the disclosed post-hoc choice, then the CUDA finding that borrowing only pays off with the accelerator."},
+     "notes":"[0:50] Three or four of these are enough on stage. Lead with the review point: independent review caught real issues in the clock model, the Week 2 retry and channel behavior, and the pre-admission pixel check, each fixed before use. Then the disclosed post-hoc choice, then the CUDA finding that borrowing only pays off with the accelerator."},
 
     {"id":"limits","budget":30,"layout":"limits","title":"Limits and|Next Steps",
      "limits":["Two boards, one link, one model family","Relative clock alignment only, no absolute UTC claim","Ambient temperature not measured; Jetson CPU capped at 1.344 GHz in 25 W mode","Demo prototype is not the reviewed runtime","Load capacity, knee and foreground effect are pending"],
@@ -94,10 +94,10 @@
      "tags":[{"type":"measured","text":"Week 1"},{"type":"pending","text":"Pending items listed"},{"type":"planned","text":"Weeks 2-4"}],
      "notes":"[0:30] Be direct about the limits. Small testbed, relative clock alignment only, a prototype demo, and three headline numbers still pending: capacity, the knee, and the foreground effect. The next steps are the load pilot, the paired foreground run, then the runtime, policies and evaluation weeks."},
 
-    {"id":"questions","budget":225,"layout":"closing","title":"Questions?",
+    {"id":"questions","budget":300,"layout":"closing","title":"Questions?",
      "script":"thank you for listening",
      "recap":[{"k":"jetson_cuda_tiny_p50","t":"Jetson CUDA Tiny"},{"k":"cuda_speedup","t":"faster than CPU"},{"k":"clock_bound","t":"clock bound"}],
      "tags":[{"type":"measured","text":"Week 1 numbers"},{"type":"planned","text":"Weeks 2-4 design"}],
-     "notes":"[3:45 + Q&A] Recap three measured numbers, repeat that the rest is design, and open for questions. Backup: the results slide, the 2 ms clock story, and the roadmap."}
+     "notes":"[5:00 + Q&A] Recap three measured numbers, repeat that the rest is design, and open for questions. Backup: the results slide, the 2 ms clock story, and the roadmap."}
   ]
 }
