@@ -205,6 +205,7 @@ body.print .progress,body.print .hud{display:none}
 .stk.cat,.stk[class*=stk-cat]{pointer-events:auto}
 .react{display:flex;align-items:center;gap:6px;height:92px;position:relative;margin-left:8px}
 .react .stk{margin-top:36px;filter:none}
+.scene .react .stk{--s:86px!important;margin-top:0}.scene .react .stk-lightning,.scene .react .stk-wifi,.scene .react .stk-plane,.scene .react .stk-sparkle{--s:62px!important}
 .slide p,.slide li,.slide .sub,.slide .cap-r,.slide .lead-t,.slide .t{text-shadow:0 0 6px var(--paper-hi),0 0 2px var(--paper-hi)}
 .contract,.contract *,.story,.story *,.card.hot,.card.hot *,.tile.inv,.tile.inv *,.wk,.wk *,.polaroid,.polaroid *,.scene .hdr *,.btn,.sw,.sw *,.progress .cnt{text-shadow:none}
 
