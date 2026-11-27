@@ -639,5 +639,84 @@ class StaticContractTests(unittest.TestCase):
         self.assertEqual(source.count("self.detector("), 1)
 
 
+
+class TimedGuard(AdmissionGuard):
+    """A Week 3 style guard: it receives the coordinator's in-lock time and the dispatch time."""
+
+    name = "timed"
+    timed = True
+
+    def __init__(self):
+        self.calls, self.refuse_recheck = [], None
+
+    def reserve(self, key, t):
+        self.calls.append(("reserve", key, t))
+
+    def recheck(self, key, t):
+        self.calls.append(("recheck", key, t))
+        return self.refuse_recheck
+
+    def on_dispatch(self, key, dispatch_ns):
+        self.calls.append(("dispatch", key, dispatch_ns))
+
+    def charge(self, key, dispatch_ns, physical_done_ns):
+        self.calls.append(("charge", key, dispatch_ns, physical_done_ns))
+
+    def release(self, key):
+        self.calls.append(("release", key))
+
+    def detail(self):
+        return {"estimate_ns": 7}
+
+
+class TimedGuardTests(unittest.TestCase):
+    def test_guard_receives_in_lock_time_and_dispatch_time(self):
+        h = Harness(base=1000)
+        h.coord.guard = guard = TimedGuard()
+        h.at(5)
+        h.submit(1, 1, 100, t_in=0)                                   # the entry read is older than the in-lock read
+        self.assertEqual(guard.calls, [("reserve", h.key(1), h.base + 5)])
+        h.at(8)
+        work = h.coord.step_worker()
+        self.assertEqual(guard.calls[1:3], [("recheck", h.key(1), h.base + 8), ("dispatch", h.key(1), h.base + 8)])
+        self.assertEqual(guard.calls[3], ("charge", h.key(1), h.base + 8, h.base + 18))     # detector took 10
+        self.assertEqual(work.dispatch_ns, h.base + 8)
+        events = [(f["action"], f["decision_ns"], f.get("reason")) for f in h.event("guard")]
+        self.assertEqual(events, [("reserve", h.base + 5, None), ("recheck", h.base + 8, None),
+                                  ("dispatch", h.base + 8, None), ("charge", h.base + 18, None)])
+        self.assertTrue(all(f["guard"] == "timed" and f["estimate_ns"] == 7 and f["request_id"] == rid(1).hex()
+                            for f in h.event("guard")))
+        self.assertEqual(h.event("dispatch")[0]["guard"], "timed")
+
+    def test_guard_refusal_at_dispatch_closes_without_dispatch_and_releases(self):
+        h = Harness()
+        h.coord.guard = guard = TimedGuard()
+        waiter = h.submit(1, 1, 100).waiter
+        guard.refuse_recheck = "FOREGROUND_RISK"
+        self.assertIsNone(h.coord.step_worker())
+        self.assertEqual((h.calls, h.dispatches(1), h.event("dispatch"), h.coord.active), ([], 0, [], 0))
+        self.assertEqual([c[0] for c in guard.calls], ["reserve", "recheck", "release"])      # never dispatched
+        self.assertEqual(h.event("queue", action="guard_refuse")[0]["reason"], "FOREGROUND_RISK")
+        self.assertEqual([(f["action"], f.get("reason")) for f in h.event("guard")],
+                         [("reserve", None), ("recheck_refuse", "FOREGROUND_RISK"), ("release", None)])
+        out = h.coord.check_send(waiter)
+        self.assertEqual((out.ok, out.outcome, out.reason), (False, "refused", "FOREGROUND_RISK"))
+
+    def test_guard_refusal_at_admission_traces_a_refuse_event_and_expiry_releases(self):
+        h = Harness()
+        h.coord.guard = guard = TimedGuard()
+        guard.reserve = lambda key, t: "FIXED_ALLOWANCE"
+        self.assertEqual(h.submit(1, 1, 100).reason, "FIXED_ALLOWANCE")
+        self.assertEqual([(f["action"], f["reason"]) for f in h.event("guard")], [("refuse", "FIXED_ALLOWANCE")])
+        self.assertEqual((h.coord.pending, len(h.coord.ledger), h.event("dispatch")), (0, 0, []))
+        h2 = Harness()
+        h2.coord.guard = guard2 = TimedGuard()
+        h2.submit(1, 1, 20)
+        h2.at(50)                                                     # the head expired before dispatch
+        self.assertIsNone(h2.coord.step_worker())
+        self.assertEqual([c[0] for c in guard2.calls], ["reserve", "release"])
+        self.assertEqual([f["action"] for f in h2.event("guard")], ["reserve", "release"])
+
+
 if __name__ == "__main__":
     unittest.main()

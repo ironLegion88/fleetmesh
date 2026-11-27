@@ -94,8 +94,10 @@ class InferenceService(binding.InferenceServiceServicer):
     `faults` an optional helper-side FaultInjector. The coordinator holds all state under its lock.
     """
 
-    def __init__(self, detector, pi_ip, helper, shared, gate, emit, faults=None, clock=monotonic_ns, guard=None):
+    def __init__(self, detector, pi_ip, helper, shared, gate, emit, faults=None, clock=monotonic_ns, guard=None,
+                 receiver=None):
         self.detector, self.helper, self.shared = detector, helper, shared
+        self.receiver = receiver            # optional foreground state receiver, stopped at shutdown
         self.pi_ip = str(ipaddress.IPv4Address(pi_ip))
         self.emit, self.faults, self.clock = emit, faults, clock
         self.gate = gate
@@ -134,6 +136,8 @@ class InferenceService(binding.InferenceServiceServicer):
         return True
 
     def shutdown(self):
+        if self.receiver is not None:
+            self.receiver.stop()
         self._stop.set()
         for _ in self._threads:
             self._tokens.release()
@@ -357,7 +361,7 @@ class HelperServer:
         return self.server.wait_for_termination(timeout)
 
 
-def serve(detector, address, port, pi_ip, helper, shared, gate, emit, faults=None, guard=None):
+def serve(detector, address, port, pi_ip, helper, shared, gate, emit, faults=None, guard=None, receiver=None):
     target = endpoint(address, port)
     endpoint(pi_ip, port)
     if address == pi_ip and not ipaddress.IPv4Address(address).is_loopback:
@@ -368,7 +372,7 @@ def serve(detector, address, port, pi_ip, helper, shared, gate, emit, faults=Non
     server = grpc.server(ThreadPoolExecutor(max_workers=handlers),
                          options=(*transport_options(shared.max_jpeg_bytes), ("grpc.so_reuseport", 0)),
                          maximum_concurrent_rpcs=handlers)
-    service = InferenceService(detector, pi_ip, helper, shared, gate, emit, faults, guard=guard)
+    service = InferenceService(detector, pi_ip, helper, shared, gate, emit, faults, guard=guard, receiver=receiver)
     binding.add_InferenceServiceServicer_to_server(service, server)
     server.add_insecure_port(target)
     service.start()
