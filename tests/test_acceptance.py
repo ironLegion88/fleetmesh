@@ -9,6 +9,7 @@ import shutil
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from fleetmesh import acceptance
 from fleetmesh.acceptance_scenarios import BASE_CONFIG, BOARD_REPEATS, CATALOG, CORE_IDS, SCENARIOS, W_ONLY
@@ -247,6 +248,25 @@ class RemoteProcessTests(unittest.TestCase):
         scn.procs["helper"], scn.owners["helper"] = Proc(), (scn.jet, "jetson.jsonl")
         scn.terminate_all()
         self.assertEqual(killed, ["jetson.jsonl"])
+
+    def test_run_scenario_terminates_remote_processes_and_fetches_traces_after_a_failure(self):
+        killed, fetched = [], []
+
+        class Proc:
+            def poll(self):
+                return None
+
+        def boom(scn):
+            scn.procs["helper"], scn.owners["helper"] = Proc(), (scn.jet, "jetson.jsonl")
+            raise RuntimeError("scenario failed")
+
+        with mock.patch.object(acceptance.Scenario, "run_standard", boom),                 mock.patch.object(acceptance.Scenario, "fetch_traces", lambda scn: fetched.append(scn.id)),                 mock.patch.object(acceptance.LocalHost, "kill", lambda host, proc, out: killed.append(out)):
+            result = acceptance.run_scenario(CATALOG["F0b"], make_env(dataset={
+                "manifest": "m", "sha256": "s", "observations": [{"id": 1, "sha256": "aa"}]}))
+        self.assertFalse(result["pass"])
+        self.assertEqual(result.get("error"), "RuntimeError: scenario failed")
+        self.assertEqual(killed, ["jetson.jsonl"])
+        self.assertEqual(fetched, ["F0b"])
 
     @unittest.skipUnless(shutil.which("sh") and shutil.which("sleep"), "needs a POSIX shell")
     def test_kill_by_pid_file_ends_the_process(self):
