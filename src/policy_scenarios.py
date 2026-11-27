@@ -145,6 +145,7 @@ def build_scenarios(seconds=DEFAULT_SECONDS):
         arm("P5a", "B5", seconds=s, helper=refusing,
             expect={"require": [req(event_type="placement", phase="fallback", decision="local"),
                                 req(event_type="placement", phase="initial", decision="remote")]}),
+        # Deviation: 150 ms deadline and freshness (fixture base 400 ms) so B5's idle estimate exceeds the budget.
         arm("P5b", "B5", seconds=s, requester={"deadline_ms": 150, "freshness_ms": 150},
             expect={"require": [req(event_type="placement", phase="initial", decision="local")]}),
         arm("VS", "seq-nano", seconds=s, helper=refusing,
