@@ -1,0 +1,29 @@
+{
+  "status": null,
+  "estimator": {
+    "feedback_window": null,
+    "feedback_min_samples": null,
+    "feedback_quantile_permille": null,
+    "feedback_stale_ms": null
+  },
+  "variants": {
+    "nano_service_estimate_ms": null
+  },
+  "b3": {
+    "window_ms": null,
+    "service_estimate_ms": null,
+    "allowance_ms": null
+  },
+  "b4": {
+    "service_estimate_ms": null,
+    "stale_ms": null,
+    "foreground_service_estimate_ms": null,
+    "margin_ms": null
+  },
+  "foreground": {
+    "deadline_ms": null,
+    "publish_interval_ms": null,
+    "in_flight_cap": null,
+    "state_port": null
+  }
+}

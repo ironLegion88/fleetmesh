@@ -9,7 +9,7 @@ A quick orientation for people and agents. Read this before searching the tree. 
 | `src/` | Implementation, installed as the `fleetmesh` package (`package-dir` in `pyproject.toml`). |
 | `manifests/` | Pinned JSON for models, labels and the COCO smoke subset. Packaged as `fleetmesh.manifests`. |
 | `tests/` | Workstation unit tests (`python -m unittest discover tests`). |
-| `configs/` | Run configuration templates. `week2-test-profile.template.json` is all nulls until the owner approves a profile. |
+| `configs/` | Run configuration templates. `week2-test-profile.template.json` and `week3-policy.template.json` are all nulls until the owner approves a profile. |
 | `docs/` | Public guides and the Checkpoint 1 documents. |
 | `runs/` | Local evidence, one directory per run ID. Ignored by Git. |
 | `artifacts/` | Downloaded model and dataset files. Ignored by Git. |
@@ -24,8 +24,10 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `__main__.py` | CLI entry (`python -m fleetmesh`). Subcommands: `fetch`, `local`, `provider-probe`, `helper` (Week 2: `--config`, `--run-id`, `--closed-runs-file`, optional fault plan), `requester` (Week 2), `remote`, `compare`. |
 | `detector.py` | Shared YOLOX ONNX Runtime path: JPEG decode, preprocessing, inference, score bounds and clipping, NMS. Used by requester and helper. |
 | `rpc.py` | Unary gRPC transport: identity, response validation, the helper `InferenceService` (entry pipeline, ingress counter, worker threads, waiters, drain) around the coordinator, `serve`, and the client `call_attempt`. |
-| `requester_core.py` | Week 2 Pi requester state machine: `Observation` (R, D, F, C, single commit), `LocalLane`, reserve, retry gate, fallback, fixed `RoutePolicy`, terminal reasons. Injected clock, transport, validator and local executor. |
+| `requester_core.py` | Week 2 Pi requester state machine (Week 3 adds the policy call, parallel branches, withdraw and the lane drain): `Observation` (R, D, F, C, single commit), `LocalLane`, reserve, retry gate, fallback, fixed `RoutePolicy`, terminal reasons. Injected clock, transport, validator and local executor. |
 | `requester.py` | Week 2 requester runtime: run channel `RpcTransport`, in-flight pool, local worker threads, schedule release, trace (`python -m fleetmesh requester`). |
+| `policy.py` | Week 3 Pi policy engine: `ReplyTimingTracker`, `RouteCostEstimator`, `RouteView`/`Placement`, policies B0 to B5 and the separate `seq-nano` and `par-nano` variants. |
+| `policy_config.py` | Week 3 strict loader for the policy settings file (`configs/week3-policy.template.json`, all nulls). Placeholders only, nothing frozen. |
 | `fake_detector.py` | Deterministic weight-free detector for workstation loopback tests (`helper --detector fake`, needs `--allow-fault-injection`). |
 | `inference.proto` | Wire contract. Matches `docs/checkpoint-1/architecture-and-contracts.md`. |
 | `artifacts.py` | Manifest loading, SHA-256 checks, download and materialize of models and COCO inputs. |
