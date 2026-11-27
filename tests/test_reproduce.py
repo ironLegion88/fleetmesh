@@ -223,12 +223,45 @@ class WholeTool(unittest.TestCase):
             self.assertFalse((root / "week1-x" / "reproduce").exists())
 
 
+def tree_hashes(root):
+    return {str(p): (hashlib.sha256(p.read_bytes()).hexdigest(), p.stat().st_mtime_ns)
+            for p in sorted(Path(root).rglob("*")) if p.is_file()}
+
+
+class NoWritesIntoEvidence(unittest.TestCase):
+    def test_b01_comparison_leaves_the_run_directory_untouched(self):
+        def terminal(route, conf):
+            return [{"event_type": "offer", "request_id": "r", "schedule_index": 0},
+                    {"event_type": "app_terminal", "request_id": "r", "winner_route": route,
+                     "winner_detections": [{"class_id": 1, "confidence": conf, "xmin": 0.1, "ymin": 0.1, "xmax": 0.5, "ymax": 0.5}]}]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "week2-direct-x"
+            results = []
+            for name, route, conf in (("F0a", "local", 0.9), ("F0b", "remote", 0.9002)):
+                write_jsonl(root / "scenarios" / f"{name}-B01-r1" / "pi.jsonl", terminal(route, conf))
+                results.append({"scenario": name, "dir": f"scenarios\{name}-B01-r1"})
+            before = tree_hashes(root)
+            summary = R.pure_b01(root, results)
+            self.assertTrue(summary["pass"])
+            self.assertAlmostEqual(summary["max_abs_diff"], 0.0002, places=6)
+            self.assertEqual(tree_hashes(root), before)
+            self.assertFalse((root / "b01-compare.json").exists())
+
+
 REAL = R.default_root()
 
 
 @unittest.skipUnless((REAL / R.IDS["load"]).exists() and (REAL / R.IDS["week2"][0]).exists(),
                      "saved evidence is not present (ignored, local only)")
 class RealEvidence(unittest.TestCase):
+    def test_no_file_under_any_week2_run_changes(self):
+        runs = sorted(REAL.glob("week2-*"))
+        before = {str(d): tree_hashes(d) for d in runs}
+        before_top = sorted(p.name for p in REAL.iterdir())
+        R.run(REAL)
+        self.assertEqual({str(d): tree_hashes(d) for d in runs}, before)
+        self.assertEqual(sorted(p.name for p in REAL.iterdir()), before_top)
+
     def test_real_evidence_is_complete_and_unchanged(self):
         before = {p: p.stat().st_mtime_ns for p in REAL.glob("week1-load-pilot-*/*.json")}
         report = R.run(REAL)
@@ -237,6 +270,7 @@ class RealEvidence(unittest.TestCase):
         self.assertGreater(counts.get("PASS", 0), 250)
         self.assertEqual({p: p.stat().st_mtime_ns for p in REAL.glob("week1-load-pilot-*/*.json")}, before)
         by_id = {r["id"]: r for r in report.rows}
+        self.assertNotIn("MISMATCH", counts, [r["claim"] for r in report.rows if r["status"] == "MISMATCH"])
         self.assertEqual(by_id["warm.pi.tiny.t4.CPU.service.p50"]["status"], "PASS")
         self.assertEqual(by_id["week2.cumulative.scenarios"]["value"], 31)
 

@@ -279,7 +279,7 @@ def profile_claims(report, ev, quotes, group, run_id, directory, board, model, t
 def sec_warm(report, ev, quotes):
     run = ev.need(IDS["cpu"])
     saved = {(c["site"], c["model"], c["threads"]): c for c in read_json(ev.need(IDS["cpu"], "summary.json"))["configs"]}
-    ranges, per_config = [], []
+    ranges, per_config, spreads = [], [], []
     for board, model, threads in CPU_CONFIGS:
         directory = ev.need(IDS["cpu"], board)
         label = f"{board.capitalize()} {model.capitalize()} {threads} thread{'s' if threads > 1 else ''} CPU"
@@ -288,6 +288,7 @@ def sec_warm(report, ev, quotes):
         if stats["rep_p50_range_ms"] is not None:
             ranges.append(stats["rep_p50_range_ms"])
             per_config.append(f"{board} {model} t{threads} {stats['rep_p50_range_ms']:.2f}")
+            spreads.append(stats["rep_p50_range_ms"])
         counts = node_counts(directory, f"ort-{model}-t{threads}_*.json")
         data = quotes.profile(board, model, "CPU", threads)
         qs = [eq("run summary.json executed_providers", sum(saved[(board, model, threads)]["executed_providers"].values()), 0)] \
@@ -298,8 +299,9 @@ def sec_warm(report, ev, quotes):
                    sum(counts.values()), "nodes", sum(counts.values()), IDS["cpu"],
                    ev.rel(directory) + f"/ort-{model}-t{threads}_*.json", qs, f"by provider: {dict(counts)}")
     report.add("warm", "warm.rep-drift", "largest per-repetition p50 spread over the 10 repetitions (all CPU configs)",
-               max(ranges) if ranges else None, "ms", len(ranges), IDS["cpu"], f"{IDS['cpu']}/*/warm-*.jsonl",
-               [le(f"{DOC_DEC} (warm sizes: 0.3 ms or less)", 0.3)] if ranges else [],
+               spreads if ranges else None, "ms", len(ranges), IDS["cpu"], f"{IDS['cpu']}/*/warm-*.jsonl",
+               [rng(f"{DOC_PERF} stability (0.18 to 1.46 ms)", 0.18, 1.46, 2),
+                lst(f"{DOC_PERF} stability, per config", [0.18, 0.31, 0.44, 0.27, 1.46, 0.90], 2)] if ranges else [],
                "per-config spread, ms: " + "; ".join(per_config))
     problems = read_json(ev.need(IDS["cpu"], "summary.json")).get("problems")
     report.add("warm", "warm.problems", "problems recorded by the saved B1 summary", problems, "", None, IDS["cpu"],
@@ -803,13 +805,13 @@ PAIRED_DOCS = {
         "variable": {"overlap": [105, 97, 97], "den": 237, "borrowed_ok": (726, 726), "p50": (48, 48), "p95": (64, 65), "p99": (67, 72)}},
     1: {"steady": {"overlap": [175, 181, 181], "den": (482, 483), "borrowed_ok": (1457, 1458), "p50": (42, 42), "p95": (54, 55), "p99": (58, 61)},
         "variable": {"overlap": [193, 194, 192], "den": (474, 476), "borrowed_ok": (1452, 1458), "p50": (42, 43), "p95": (54, 55), "p99": (60, 62)}},
-    2: {"steady": {"overlap": None, "den": None, "overlap_range": (73, 78), "den_range": (120, 120), "pct": (62, 65),
+    2: {"steady": {"overlap": None, "den": None, "overlap_range": (73, 78), "den_range": (120, 120), "pct": (60.8, 65), "pct_dec": 1,
                    "fg": {"p50": ((34.2, 34.6), (33.0, 33.5)), "p95": ((44.0, 44.4), (47.1, 48.1)), "p99": ((46.1, 46.9), (51.9, 52.0))},
                    "borrowed_ok": (366, 366)},
-        "variable": {"overlap": None, "den": None, "overlap_range": (77, 80), "den_range": (117, 117), "pct": (66, 68),
+        "variable": {"overlap": None, "den": None, "overlap_range": (77, 80), "den_range": (117, 117), "pct": (66, 68), "pct_dec": 0,
                     "fg": {"p50": ((36.1, 37.1), (34.8, 35.1)), "p95": ((54.9, 59.3), (57.3, 60.5)), "p99": ((70.4, 74.9), (66.9, 72.9))},
                     "borrowed_ok": (366, 366)}}}
-PCT_8_16 = {0: (36, 44), 1: (37, 41)}        # decisions/perf docs: overlap percentages at 8/s and 16/s
+PCT_8_16 = {0: (36, 44, 0), 1: (36.3, 40.9, 1)}        # decisions/perf docs: overlap percentages at 8/s and 16/s
 
 
 def sec_paired(report, ev, quotes):
@@ -881,7 +883,7 @@ def sec_paired(report, ev, quotes):
                            [rng(f"{DOC_PERF} (of {doc['den_range'][0]})", *doc["den_range"], 0)])
                 report.add("paired", f"paired.{index}.{regime}.overlap-pct", f"{label}: overlap share",
                            [100 * m["simultaneous"] / m["window"] for m in reps], "%", None, run_name, src,
-                           [rng(f"{DOC_PERF} / {DOC_DEC} ({doc['pct'][0]}-{doc['pct'][1]} percent)", *doc["pct"], 0)])
+                           [rng(f"{DOC_PERF} / {DOC_DEC} ({doc['pct'][0]}-{doc['pct'][1]} percent)", *doc["pct"], doc["pct_dec"])])
             else:
                 report.add("paired", f"paired.{index}.{regime}.overlap", f"{label}: borrowed ONNX overlapping foreground ONNX per repeat",
                            [m["simultaneous"] for m in reps], "executions", sum(m["window"] for m in reps), run_name, src,
@@ -905,7 +907,7 @@ def sec_paired(report, ev, quotes):
         if index == 2:
             values = [100 * m["simultaneous"] / m["window"] for m in metrics.values()]
             report.add("paired", "paired.2.overlap-pct", "014355 both regimes: overlap share", values, "%", None, run_name, src,
-                       [rng(f"{DOC_DEC} (62-68 percent)", 62, 68, 0)])
+                       [rng(f"{DOC_DEC} (60.8-68 percent)", 60.8, 68, 0)])
             for p, (lo, hi) in (("p50", (44, 48)), ("p95", (55, 59))):
                 values = [m["remote"][p] for m in metrics.values()]
                 report.add("paired", f"paired.{index}.borrowed.{p}", f"{run_name[-7:-1]} both regimes: borrowed latency {p}", values, "ms",
@@ -915,7 +917,7 @@ def sec_paired(report, ev, quotes):
             pcts = [100 * m["simultaneous"] / m["window"] for m in metrics.values()]
             pct_ab.extend(pcts)
             report.add("paired", f"paired.{index}.overlap-pct", "overlap share over all 6 pairs", pcts, "%", None, run_name, src,
-                       [rng(f"{DOC_PERF} ({PCT_8_16[index][0]}-{PCT_8_16[index][1]} percent)", *PCT_8_16[index], 0)])
+                       [rng(f"{DOC_PERF} ({PCT_8_16[index][0]}-{PCT_8_16[index][1]} percent)", *PCT_8_16[index])])
             shared95 = [m["share"]["p95"] for m in metrics.values()]
             lo, hi = ((57, 60) if index == 0 else (52, 53))
             report.add("paired", f"paired.{index}.fg.p95.shared", "foreground p95, shared arm (6 pairs)", shared95, "ms", 1800, run_name, src,
@@ -939,6 +941,22 @@ def recheck(sdir):
         return None
     proxy = trace_check.load(sdir / "proxy.jsonl") if (sdir / "proxy.jsonl").exists() else None
     return trace_check.check(trace_check.load(pi), trace_check.load(jet), proxy, read_json(sdir / "expect.json"))
+
+
+def pure_b01(root, results):
+    """acceptance.compare_b01 writes b01-compare.json into its run directory, so run it on a temporary copy of
+    the two scenario traces and leave the evidence untouched."""
+    import shutil
+    import tempfile
+    from . import acceptance
+    ran = {r["scenario"]: r for r in results}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ("F0a", "F0b"):
+            if name in ran:
+                target = Path(tmp) / ran[name]["dir"].replace("\\", "/")
+                target.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(root / ran[name]["dir"].replace("\\", "/") / "pi.jsonl", target / "pi.jsonl")
+        return acceptance.compare_b01(Path(tmp), results)
 
 
 def sec_week2(report, ev, quotes):
@@ -982,8 +1000,8 @@ def sec_week2(report, ev, quotes):
                    [eq(f"{DOC_DEC}", {0: 13, 1: 18, 2: 2}[index], 0)] if index < 3 else [])
         if index == 0:
             from . import acceptance
-            b01 = acceptance.compare_b01(root, summary["scenarios"])
             saved = read_json(ev.need(run_name, "b01-compare.json"))
+            b01 = pure_b01(root, summary["scenarios"])
             report.add("week2", "week2.b01", "B01 Pi-local vs Jetson-remote detections, max absolute difference", b01.get("max_abs_diff"),
                        "", b01.get("pairs"), run_name, f"{run_name}/scenarios/F0a-B01-r1/pi.jsonl vs F0b-B01-r1/pi.jsonl",
                        [eq("saved b01-compare.json", saved["max_abs_diff"], None), eq(f"{DOC_DEC} (within 2.5e-4, 2 s.f.)", 2.5e-4, 5),

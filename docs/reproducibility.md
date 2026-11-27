@@ -41,3 +41,13 @@ The raw-trace paths reuse the project's own validators (`profile_summary.check_r
 ## Tests
 
 `tests/test_reproduce.py` uses small synthetic traces, and, when the ignored evidence is present, one read-only integration test (skipped otherwise).
+
+## Read-only guarantee
+
+The tool writes only to its output directory and to a temporary directory. `acceptance.compare_b01` writes `b01-compare.json` into the run it is given, so the tool runs it on a temporary copy of the two scenario traces and reads the saved `b01-compare.json` untouched. `tests/test_reproduce.py` hashes every file under every Week 2 run in the evidence root (and a synthetic fixture) before and after a full run and fails on any change.
+
+Record: the first verification run of an earlier version (bf77bbd) called `compare_b01` on the real run and rewrote `week2-direct-ef30efa-20261127T025722Z/b01-compare.json`. Its content still equals the copy in that run's `summary.json`; only the file's timestamp changed.
+
+## Deck data
+
+The deck's `results.json` is checked when `--deck-data` is given or auto-detected. It rounds the CUDA speedup to 4.0; the recomputed ratio is 4.06 (4.1 to one decimal), which the tool reports as a MISMATCH until that file is corrected in the presentation worktree. Runs without the deck file report 0 MISMATCH.
