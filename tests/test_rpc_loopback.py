@@ -227,6 +227,14 @@ class WireTests(unittest.TestCase):
         attempt = call_attempt(rig.channel, huge, identity, timeout_ns=5 * S, remaining_validity_ns=5 * S)
         self.assertEqual((attempt.outcome.status, attempt.outcome.status_source), ("RESOURCE_EXHAUSTED", "library"))
 
+    def test_a_second_helper_cannot_share_the_port(self):
+        """SO_REUSEPORT is off: an orphaned helper makes the next bind fail instead of splitting the traffic."""
+        rig = Rig(self)
+        with self.assertRaises(Exception):
+            other = serve(FakeDetector(), PI, rig.port, PI, helper_config(), rig.shared,
+                          RunGate(uuid.UUID(int=77).bytes, Path(rig.tmp.name) / "other.txt"), lambda *a, **k: None)
+            other.stop(0).wait()
+
     def test_expired_while_waiting_returns_request_expired(self):
         rig = Rig(self, service_ms=400)
         attempt = rig.call(1, timeout=5 * S, validity=100_000_000)
