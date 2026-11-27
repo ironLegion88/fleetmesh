@@ -37,9 +37,10 @@ class Fault:
         return request_id == self.request_id
 
 
-def deterministic_request_id(run_id_hex, observation_id):
-    """A 32-hex request ID derived from the run and observation, so plans can target it in advance."""
-    return hashlib.sha256(f"{run_id_hex}:{observation_id}".encode("ascii")).hexdigest()[:32]
+def deterministic_request_id(run_id_hex, schedule_index):
+    """A 32-hex request ID derived from the run and schedule index (unique per offer even when a
+    schedule repeats an observation), so plans can target a helper fault before the run starts."""
+    return hashlib.sha256(f"{run_id_hex}:{schedule_index}".encode("ascii")).hexdigest()[:32]
 
 
 @dataclass(frozen=True)
