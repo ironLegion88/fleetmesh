@@ -1,0 +1,1678 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FleetMesh Study Guide</title>
+<meta name="description" content="Self-contained study guide to the FleetMesh ML Systems project: architecture, deadlines, clocks, wire protocol, state machines, policies, evidence, simulation, decisions, Q&amp;A and cheat sheet.">
+<style>
+:root {
+  --bg: #fbfaf7; --surface: #ffffff; --ink: #1b1b1a; --ink2: #4f4d48; --muted: #87847c; --line: #dfdbd2;
+  --accent: #2a78d6; --accent-soft: #e9f2fc; --orange: #c4521d; --orange-soft: #fdefe7;
+  --good: #1d7a3a; --good-soft: #e8f5eb; --bad: #b3261e; --bad-soft: #fbeae8;
+  --warn: #8a5300; --warn-soft: #fdf4e0; --sim: #5a48c9; --sim-soft: #efecfb; --code: #f2efe8;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 12px; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.58 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+a { color: var(--accent); }
+.wrap { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 36px; max-width: 1280px; margin: 0 auto; padding: 0 16px; }
+nav.toc { position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; padding: 22px 4px 40px 0; font-size: 14px; border-right: 1px solid var(--line); }
+nav.toc .brand { font-weight: 700; font-size: 16px; margin-bottom: 4px; }
+nav.toc .sub { color: var(--muted); font-size: 12.5px; margin-bottom: 14px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; }
+nav.toc li { margin: 1px 0; }
+nav.toc a { display: block; padding: 4px 10px; border-radius: 6px; color: var(--ink2); text-decoration: none; }
+nav.toc a:hover { background: #f0ede6; color: var(--ink); }
+nav.toc a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+nav.toc ol ol a { padding-left: 24px; font-size: 13px; }
+main { padding: 26px 0 120px; min-width: 0; max-width: 940px; }
+h1 { font-size: 32px; line-height: 1.2; margin: 0 0 6px; }
+h2 { font-size: 25px; margin: 56px 0 10px; padding-top: 14px; border-top: 2px solid var(--ink); }
+h2 .num { color: var(--accent); margin-right: 8px; }
+h3 { font-size: 19px; margin: 30px 0 8px; }
+h4 { font-size: 16px; margin: 20px 0 6px; }
+p { margin: 8px 0 12px; }
+ul, ol { padding-left: 22px; margin: 6px 0 12px; }
+li { margin: 3px 0; }
+code, .mono { font-family: ui-monospace, "Cascadia Code", Consolas, "SFMono-Regular", Menlo, monospace; font-size: 0.88em; }
+code { background: var(--code); padding: 1px 5px; border-radius: 4px; }
+pre { background: var(--code); padding: 12px 14px; border-radius: 8px; overflow-x: auto; font-size: 13.5px; line-height: 1.5; margin: 10px 0 14px; }
+pre code { background: none; padding: 0; font-size: inherit; }
+.lede { font-size: 18px; color: var(--ink2); margin: 0 0 18px; }
+.meta { color: var(--muted); font-size: 13.5px; margin-bottom: 18px; }
+.tw { overflow-x: auto; margin: 10px 0 16px; }
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; background: var(--surface); }
+th, td { border-bottom: 1px solid var(--line); padding: 7px 9px; text-align: left; vertical-align: top; }
+th { background: #f4f1ea; font-weight: 600; font-size: 13.5px; }
+tr:last-child td { border-bottom: none; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+figure { margin: 18px 0 22px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 14px 10px; }
+figure svg { width: 100%; height: auto; display: block; }
+figcaption { font-size: 13.5px; color: var(--ink2); margin-top: 8px; line-height: 1.45; }
+figcaption b { color: var(--ink); }
+.note { border-left: 4px solid var(--line); background: var(--surface); padding: 10px 14px; margin: 14px 0; border-radius: 0 8px 8px 0; font-size: 15px; }
+.note > :first-child { margin-top: 0; } .note > :last-child { margin-bottom: 0; }
+.note .lbl { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 3px; }
+.analogy { border-color: #b59bd8; background: #f7f3fc; } .analogy .lbl { color: #6b4ba0; }
+.prof { border-color: var(--accent); background: var(--accent-soft); } .prof .lbl { color: var(--accent); }
+.limit { border-color: var(--warn); background: var(--warn-soft); } .limit .lbl { color: var(--warn); }
+.codesays { border-color: var(--bad); background: var(--bad-soft); } .codesays .lbl { color: var(--bad); }
+.key { border-color: var(--good); background: var(--good-soft); } .key .lbl { color: var(--good); }
+.tag { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .05em; padding: 1px 6px; border-radius: 4px; border: 1px solid; vertical-align: 2px; white-space: nowrap; }
+.t-meas { color: var(--good); border-color: var(--good); background: var(--good-soft); }
+.t-impl { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.t-sim { color: var(--sim); border-color: var(--sim); background: var(--sim-soft); }
+.t-proto { color: var(--orange); border-color: var(--orange); background: var(--orange-soft); }
+.t-not { color: var(--bad); border-color: var(--bad); background: var(--bad-soft); }
+.t-plan { color: var(--muted); border-color: var(--muted); background: #f3f2ef; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.card h4 { margin-top: 0; }
+.big { font-size: 30px; font-weight: 700; line-height: 1.1; }
+.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 14px 0 18px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.stat .big { font-size: 26px; }
+.stat .cap { font-size: 13px; color: var(--ink2); line-height: 1.35; margin-top: 4px; }
+details.qa { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; margin: 8px 0; padding: 0 14px; }
+details.qa summary { cursor: pointer; padding: 10px 0; font-weight: 600; list-style: none; }
+details.qa summary::-webkit-details-marker { display: none; }
+details.qa summary::before { content: "+"; display: inline-block; width: 18px; color: var(--accent); font-weight: 700; }
+details.qa[open] summary::before { content: "–"; }
+details.qa .ans { padding: 0 0 12px 18px; font-size: 15px; }
+details.qa .ans p { margin: 4px 0 8px; }
+.btns { display: flex; gap: 8px; margin: 8px 0 12px; flex-wrap: wrap; }
+button { font: inherit; font-size: 14px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+button:hover { background: #f0ede6; }
+.dec { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.dec .card { display: grid; grid-template-columns: 200px 1fr; gap: 6px 14px; }
+.dec .card .t { font-weight: 700; grid-row: span 3; }
+.dec .card .r { font-size: 14.5px; }
+.dec .card .r b { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; margin-right: 6px; }
+dl.gloss { display: grid; grid-template-columns: 210px 1fr; gap: 6px 16px; font-size: 14.5px; }
+dl.gloss dt { font-weight: 700; font-family: ui-monospace, Consolas, monospace; font-size: 13.5px; }
+dl.gloss dd { margin: 0; }
+.kbd { font-family: ui-monospace, Consolas, monospace; background: var(--code); padding: 0 4px; border-radius: 3px; }
+/* SVG vocabulary */
+svg text { fill: var(--ink); font-size: 13px; }
+svg .sm { font-size: 11.5px; fill: var(--ink2); }
+svg .xs { font-size: 10.5px; fill: var(--ink2); }
+svg .lg { font-size: 15px; font-weight: 700; }
+svg .b { font-weight: 700; }
+svg .mono { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; }
+svg .mid { text-anchor: middle; }
+svg .end { text-anchor: end; }
+svg .w { fill: #fff; stroke: #a7a297; stroke-width: 1.2; }
+svg .pi { fill: #e9f2fc; stroke: #2a78d6; stroke-width: 1.4; }
+svg .pi-soft { fill: #f3f8fe; stroke: #2a78d6; stroke-width: 1.2; }
+svg .jet { fill: #fdefe7; stroke: #c4521d; stroke-width: 1.4; }
+svg .jet-soft { fill: #fef7f2; stroke: #c4521d; stroke-width: 1.2; }
+svg .grey { fill: #f4f2ed; stroke: #b3afa5; stroke-width: 1.2; }
+svg .good { fill: #e8f5eb; stroke: #1d7a3a; stroke-width: 1.3; }
+svg .bad { fill: #fbeae8; stroke: #b3261e; stroke-width: 1.3; }
+svg .warn { fill: #fdf4e0; stroke: #8a5300; stroke-width: 1.3; }
+svg .simf { fill: #efecfb; stroke: #5a48c9; stroke-width: 1.3; }
+svg .notebox { fill: #fffdf6; stroke: #d8d1bd; stroke-width: 1; }
+svg .ln { stroke: #55534e; stroke-width: 1.4; fill: none; }
+svg .arr { stroke: #55534e; stroke-width: 1.4; fill: none; marker-end: url(#ah); }
+svg .arr-b { stroke: #2a78d6; stroke-width: 1.6; fill: none; marker-end: url(#ahb); }
+svg .arr-o { stroke: #c4521d; stroke-width: 1.6; fill: none; marker-end: url(#aho); }
+svg .arr-g { stroke: #1d7a3a; stroke-width: 1.6; fill: none; marker-end: url(#ahg); }
+svg .arr-r { stroke: #b3261e; stroke-width: 1.4; fill: none; marker-end: url(#ahr); }
+svg .dash { stroke-dasharray: 5 4; }
+svg .dot { stroke-dasharray: 2 3; }
+svg .life { stroke: #b3afa5; stroke-width: 1.2; stroke-dasharray: 4 4; }
+svg .grid { stroke: #ebe8e1; stroke-width: 1; }
+svg .axis { stroke: #87847c; stroke-width: 1; }
+svg .s1 { fill: #2a78d6; } svg .s2 { fill: #eb6834; } svg .s3 { fill: #1baf7a; } svg .sv { fill: #6250d6; }
+svg .st1 { stroke: #2a78d6; } svg .st2 { stroke: #eb6834; } svg .st3 { stroke: #1baf7a; }
+svg .hatch { fill: url(#hatch); stroke: #87847c; stroke-width: 1; }
+svg text.halo, svg .halo text { paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+@media (max-width: 960px) {
+  .wrap { grid-template-columns: 1fr; gap: 0; }
+  nav.toc { position: static; max-height: none; border-right: none; border-bottom: 1px solid var(--line); }
+  .stats { grid-template-columns: 1fr 1fr; }
+  .grid2 { grid-template-columns: 1fr; }
+  .dec .card { grid-template-columns: 1fr; }
+  .dec .card .t { grid-row: auto; }
+  dl.gloss { grid-template-columns: 1fr; }
+}
+@media print { nav.toc { display: none; } .wrap { display: block; } details.qa { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55534e"/></marker>
+    <marker id="ahb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2a78d6"/></marker>
+    <marker id="aho" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c4521d"/></marker>
+    <marker id="ahg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1d7a3a"/></marker>
+    <marker id="ahr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b3261e"/></marker>
+    <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#f4f2ed"/><line x1="0" y1="0" x2="0" y2="6" stroke="#9c988e" stroke-width="2"/></pattern>
+  </defs>
+</svg>
+
+<div class="wrap">
+<nav class="toc" aria-label="Contents">
+  <div class="brand">FleetMesh study guide</div>
+  <div class="sub">15 min talk + 5 min Q&amp;A</div>
+  <ol>
+    <li><a href="#start">0 · Read this first</a></li>
+    <li><a href="#s1">1 · Big picture and why</a></li>
+    <li><a href="#s2">2 · Architecture</a></li>
+    <li><a href="#s3">3 · Life of one request</a></li>
+    <li><a href="#s4">4 · Clocks</a></li>
+    <li><a href="#s5">5 · Wire protocol</a></li>
+    <li><a href="#s6">6 · State machines</a>
+      <ol>
+        <li><a href="#s6-entry">Helper entry pipeline</a></li>
+        <li><a href="#s6-helper">Helper ledger</a></li>
+        <li><a href="#s6-req">Requester</a></li>
+      </ol>
+    </li>
+    <li><a href="#s7">7 · Fallback reserve math</a></li>
+    <li><a href="#s8">8 · Policies and guards</a></li>
+    <li><a href="#s9">9 · Evidence</a>
+      <ol>
+        <li><a href="#s9-cuda">CPU vs CUDA</a></li>
+        <li><a href="#s9-load">Load knee, constrained link</a></li>
+        <li><a href="#s9-fg">Foreground interference</a></li>
+        <li><a href="#s9-rt">Runtime acceptance</a></li>
+        <li><a href="#s9-tests">Testing the tests</a></li>
+        <li><a href="#s9-repro">Reproducibility</a></li>
+      </ol>
+    </li>
+    <li><a href="#s10">10 · The simulation</a></li>
+    <li><a href="#s11">11 · Decisions and tradeoffs</a></li>
+    <li><a href="#s12">12 · Professor Q&amp;A</a></li>
+    <li><a href="#s13">13 · Cheat sheet and glossary</a></li>
+    <li><a href="#appx">A · Code vs docs findings</a></li>
+  </ol>
+</nav>
+
+<main>
+<!-- ============================================================ 0 -->
+<section id="start">
+<h1>FleetMesh, from zero to Q&amp;A-ready</h1>
+<p class="lede">A small, weaker node can borrow GPU inference from a stronger nearby node, with a hard deadline and a safe local fallback.</p>
+<p class="meta">Built from the repository at <code>main</code> commit <code>c44f4ca</code> (docs and <code>src/</code>) and <code>presentation/final-structure.md</code> on <code>feat/presentation</code>, on 2026-11-27. Every number below comes from those files or the run summaries they cite. Where the code and the docs disagree, a red <b>Code says</b> box tells you. Reading time: about 75 minutes. Skim the diagrams first, then the boxes, then the tables.</p>
+
+<div class="stats">
+  <div class="stat"><div class="big">4.1×</div><div class="cap">Jetson CUDA vs Jetson 6-thread CPU for YOLOX-Tiny (24.8 vs 100.7 ms p50). <span class="tag t-meas">MEASURED</span></div></div>
+  <div class="stat"><div class="big">0.0 pp</div><div class="cap">Extra foreground deadline misses when the Jetson lent its GPU at 8/s and 16/s. <span class="tag t-meas">MEASURED</span></div></div>
+  <div class="stat"><div class="big">31/31</div><div class="cap">Runtime fault scenarios passed on the real boards (43-run schedule). <span class="tag t-meas">MEASURED</span></div></div>
+  <div class="stat"><div class="big">299</div><div class="cap">Quoted numbers recomputed from raw traces by <code>reproduce.py</code>, all PASS. <span class="tag t-meas">MEASURED</span></div></div>
+</div>
+
+<div class="note key"><span class="lbl">The 60-second version</span>
+<p>The Raspberry Pi 5 (requester) gets camera-like observations (COCO JPEGs) on a schedule. Each has a hard cutoff <b>C = min(deadline D, freshness F)</b> on the Pi's own monotonic clock. The Pi chooses: run YOLOX-Tiny locally (~104 ms) or send it over wired Ethernet by gRPC to a Jetson Orin Nano (helper), whose GPU runs it in ~25 ms. The Jetson can say no (bounded queue, admission guards) and has its own periodic "foreground" detection job to protect. Before sending, the Pi keeps a <b>reserve</b>: enough time to run locally if the remote route fails. Failures are explicit: one retry, only on <code>UNAVAILABLE</code>, only if it fits; duplicates attach to running work or replay a stored result instead of running twice; expired work never returns OK. Every observation ends with exactly one outcome, and every event is traced so a checker and a reproduction tool can verify it.</p>
+</div>
+
+<div class="note prof"><span class="lbl">How to use this guide</span>
+<p>Sections 1 to 3 give the whole system. Sections 4 to 8 are the mechanisms a professor will probe. Section 9 is the evidence, section 12 has 50 practice questions with answers (click to reveal, or use "Show all"), and section 13 is the one-page cheat sheet to reread right before the talk. The talk tags every claim: <span class="tag t-meas">MEASURED</span> on the boards, <span class="tag t-impl">IMPLEMENTED</span> built and tested but not a board result, <span class="tag t-sim">SIMULATED</span>, <span class="tag t-proto">PROTOTYPE</span> (the live demo), and <span class="tag t-not">NOT RUN</span>. Use the same words in Q&amp;A.</p>
+</div>
+</section>
+
+<!-- ============================================================ 1 -->
+<section id="s1">
+<h2><span class="num">1</span>Big picture and why</h2>
+
+<figure>
+<svg viewBox="0 0 860 310" role="img" aria-labelledby="f1t"><title id="f1t">Pi borrows the Jetson's GPU under a deadline, with a local fallback</title>
+  <text class="b mid" x="430" y="26">Hard cutoff C = min(deadline D, freshness F) on the Pi clock · exactly one outcome per observation</text>
+  <rect class="pi" x="20" y="50" width="260" height="160" rx="10"/>
+  <text class="lg" x="38" y="78">Raspberry Pi 5 · requester</text>
+  <text x="38" y="102">CPU only (ONNX Runtime CPU)</text>
+  <text x="38" y="124">YOLOX-Tiny ≈ 103.7 ms p50 (4 threads)</text>
+  <text x="38" y="150">owns: releases, placement,</text>
+  <text x="38" y="168">result validation, the one commit</text>
+  <text class="sm" x="38" y="194">the "small or weaker node"</text>
+  <rect class="jet" x="580" y="50" width="260" height="160" rx="10"/>
+  <text class="lg" x="598" y="78">Jetson Orin Nano · helper</text>
+  <text x="598" y="102">GPU (ONNX Runtime CUDA)</text>
+  <text x="598" y="124">YOLOX-Tiny ≈ 24.8 ms p50</text>
+  <text x="598" y="150">owns: admission, dedup, queue,</text>
+  <text x="598" y="168">its own foreground deadlines</text>
+  <text class="sm" x="598" y="194">the "stronger nearby node"</text>
+  <path class="arr-b" d="M284,96 L576,96"/>
+  <text class="mid" x="430" y="88">① borrow: JPEG + identity + remaining budget</text>
+  <text class="sm mid" x="430" y="128">isolated wired Ethernet · unary gRPC</text>
+  <path class="arr-o" d="M576,154 L284,154"/>
+  <text class="mid" x="430" y="174">② valid result, or an explicit refusal or error</text>
+  <path class="arr-g" d="M80,212 C80,280 220,280 220,216"/>
+  <text x="30" y="298">③ fallback: run locally inside the reserved time</text>
+  <rect class="grey" x="580" y="232" width="260" height="56" rx="8"/>
+  <text x="596" y="255">④ the Jetson's periodic foreground</text>
+  <text x="596" y="274">job keeps running; we measure its misses</text>
+</svg>
+<figcaption><b>The whole idea in one picture.</b> Two outcome metrics follow from it: (1) did the Pi get one valid answer before C, and (2) did the Jetson's own job miss more deadlines because it lent its GPU.</figcaption>
+</figure>
+
+<h3>The problem</h3>
+<p>Edge devices run perception models on a schedule (think robots or cameras). A Raspberry Pi 5 runs YOLOX-Tiny in about 104 ms on four CPU threads. A nearby Jetson Orin Nano runs the same model in about 25 ms on its GPU. So why not always send the frame over? Three reasons, and they are the whole project:</p>
+<ol>
+<li><b>Late is worthless.</b> Transfer, queueing and failures can make a remote answer arrive after the deadline. A late detection counts as a failure.</li>
+<li><b>The helper can say no or disappear.</b> It has finite capacity (one worker, bounded queue) and can crash, reset or be unreachable.</li>
+<li><b>Lending has a cost.</b> The Jetson runs its own periodic, deadline-bound foreground inference. Borrowed work competes with it for the GPU. "Low utilisation" is not the same as "spare capacity you can lend safely."</li>
+</ol>
+
+<h3>One-paragraph pitch</h3>
+<p>FleetMesh lets a constrained requester borrow GPU inference from a stronger neighbour under a hard per-request deadline. The requester decides <i>where</i> each observation runs (placement); the helper independently decides <i>whether</i> to accept it (admission). Each observation gets exactly one terminal outcome, committed strictly before its cutoff, and the requester always keeps enough time in reserve to fall back to local inference. We measured when borrowing pays (only with the GPU: 4.1×), what it costs the helper (tail latency, not deadline misses, at the tested loads), built a runtime whose failure semantics passed all 31 fault scenarios on the real boards, and made every quoted number recomputable from raw traces.</p>
+
+<div class="note analogy"><span class="lbl">Analogy</span>
+<p>You have a dinner deadline and a small oven. Your neighbour has a big fast oven but also bakes bread for their own family every hour. You ask to borrow it, telling them "I need this back within 40 minutes." They may say "no, my bread is due," and you must accept that. While you wait, you keep your own oven preheated and stop waiting early enough that you can still cook at home if they never answer. That stopping point is the <b>reserve</b>. If you knock twice, they recognise the same dish and don't bake it twice (<b>deduplication</b>). You knock again only if the door didn't open (<b>UNAVAILABLE</b>), never if they said no or you ran out of waiting time.</p>
+</div>
+
+<h3>Two outcome metrics (from the specification)</h3>
+<div class="tw"><table>
+<tr><th>Metric</th><th>Definition</th><th>Why defined this way</th></tr>
+<tr><td><b>Timely useful inference</b> (requester side)</td><td>Fraction of <i>all offered</i> observations for which the Pi committed one valid result before C <i>and</i> the result passes the person-detection criterion (scored offline against COCO annotations). Overflow, refusal, expiry, late and invalid results stay in the denominator.</td><td>A policy cannot look good by dropping work. Scoring needs an approved split and thresholds (OD2), which are pending, so the board runs report timely <i>valid</i> rates.</td></tr>
+<tr><td><b>Foreground interference</b> (helper side)</td><td>Change in the Jetson's foreground deadline-miss rate between a sharing trial and its matched helper-only trial, in percentage points (pp). Misses include late completion, overflow and execution failure over all scheduled jobs.</td><td>A paired control isolates the effect of borrowing from the foreground's own noise.</td></tr>
+</table></div>
+
+<h3>What FleetMesh is NOT</h3>
+<div class="grid2">
+<div class="card"><ul>
+<li><b>Not model partitioning.</b> The whole model runs on one device. There is no layer split (as in Neurosurgeon-style work).</li>
+<li><b>Not a fleet scheduler.</b> One requester, one helper, stationary, wired. Fleet scale exists only in a labelled simulation.</li>
+<li><b>Not distributed exactly-once.</b> Exactly one <i>committed outcome</i> per observation and at most one borrowed <i>dispatch</i> per key. Wasted work is possible and is charged and traced.</li>
+<li><b>Not training.</b> Pretrained YOLOX inference only.</li>
+</ul></div>
+<div class="card"><ul>
+<li><b>Not clock-synchronised deadlines.</b> Deadlines use each board's monotonic clock. Wall clocks are aligned only to 2 ms, relative, for start anchors and checks. No UTC claim.</li>
+<li><b>Not TensorRT.</b> ONNX Runtime CUDA only. TensorRT was deferred (2.4 GB runtime).</li>
+<li><b>Not a measured policy comparison.</b> Policies B0 to B5 are implemented and workstation-tested, but have <span class="tag t-not">NOT RUN</span> on the boards.</li>
+<li><b>Not secured for the open internet.</b> Plaintext gRPC on an isolated link, a Pi-only peer check and firewall rules.</li>
+</ul></div>
+</div>
+
+<h3>Status at a glance</h3>
+<div class="tw"><table>
+<tr><th>Piece</th><th>Status</th></tr>
+<tr><td>Testbed, matched models and inputs, clock bound, CPU/CUDA profiles, load knee, constrained link, paired foreground trials</td><td><span class="tag t-meas">MEASURED</span> on the boards (Week 1 tools, helper revision <code>c0c22b3</code>)</td></tr>
+<tr><td>Runtime: wire contract, admission, dedup, retry, fallback, traces</td><td><span class="tag t-impl">IMPLEMENTED</span> and <span class="tag t-meas">MEASURED</span> for correctness: 31/31 scenarios on the boards at <code>ef30efa</code></td></tr>
+<tr><td>Policies B0 to B5, estimator, B3/B4 guards, foreground process, board driver</td><td><span class="tag t-impl">IMPLEMENTED</span>, workstation-verified with a fake device; board comparison <span class="tag t-not">NOT RUN</span></td></tr>
+<tr><td>Fleet simulation</td><td><span class="tag t-sim">SIMULATED</span>, calibrated from measured service times, many assumptions</td></tr>
+<tr><td>Live demo dashboard</td><td><span class="tag t-proto">PROTOTYPE</span> of the fallback idea, not the reviewed runtime</td></tr>
+<tr><td>Held-out split, scoring thresholds, frozen settings</td><td><span class="tag t-not">NOT RUN</span>, pending owner decisions OD1 to OD5</td></tr>
+</table></div>
+<p>The project ran in four stages ("weeks") with named agent roles (Implementer, Planner, Reviewer, QA, Orchestrator) and the owner approving every profiling-derived setting. The talk does not use week labels, but run IDs still start with <code>week1-</code>, <code>week2-</code>, <code>week3-</code>.</p>
+</section>
+
+<!-- ============================================================ 2 -->
+<section id="s2">
+<h2><span class="num">2</span>System architecture and component map</h2>
+
+<figure>
+<svg viewBox="0 0 900 560" role="img" aria-labelledby="f2t"><title id="f2t">Component map of the Pi requester, the Jetson helper and the offline tools</title>
+  <rect class="pi-soft" x="10" y="10" width="360" height="450" rx="12"/>
+  <text class="lg" x="28" y="34">Raspberry Pi 5 · requester process</text>
+  <rect class="w" x="30" y="48" width="320" height="48" rx="7"/>
+  <text class="b" x="44" y="68">Schedule replay → Observation (R, D, F, C)</text>
+  <text class="sm" x="44" y="86">requester.py · requester_core.Observation</text>
+  <rect class="w" x="30" y="112" width="320" height="48" rx="7"/>
+  <text class="b" x="44" y="132">Placement policy + route-cost estimator</text>
+  <text class="sm" x="44" y="150">policy.py (B0–B5, seq-nano, par-nano)</text>
+  <rect class="w" x="30" y="180" width="155" height="72" rx="7"/>
+  <text class="b" x="42" y="200">Local lane</text>
+  <text class="sm" x="42" y="218">bounded FIFO + ORT</text>
+  <text class="sm" x="42" y="234">CPU worker(s)</text>
+  <text class="xs" x="42" y="248">LocalLane · detector.py</text>
+  <rect class="w" x="195" y="180" width="155" height="72" rx="7"/>
+  <text class="b" x="207" y="200">gRPC client</text>
+  <text class="sm" x="207" y="218">one run channel,</text>
+  <text class="sm" x="207" y="234">automatic retries off</text>
+  <text class="xs" x="207" y="248">rpc.call_attempt</text>
+  <rect class="w" x="30" y="275" width="320" height="48" rx="7"/>
+  <text class="b" x="44" y="295">Validate + one atomic commit (t_c &lt; C)</text>
+  <text class="sm" x="44" y="313">Observation.commit under a lock</text>
+  <rect class="w" x="30" y="340" width="320" height="40" rx="7"/>
+  <text x="44" y="365">JSONL trace, schema v1 (telemetry.py)</text>
+  <rect class="grey dash" x="30" y="400" width="320" height="44" rx="7"/>
+  <text x="44" y="420">Fault proxy on 127.0.0.1 (tests only)</text>
+  <text class="sm" x="44" y="436">fault_proxy.py · refuse, reset, blackhole, delay</text>
+  <path class="arr" d="M190,96 L190,110"/>
+  <path class="arr" d="M110,160 L110,178"/>
+  <path class="arr" d="M272,160 L272,178"/>
+  <path class="arr" d="M108,252 L108,273"/>
+  <path class="arr" d="M272,252 L272,273"/>
+
+  <rect class="jet-soft" x="530" y="10" width="360" height="450" rx="12"/>
+  <text class="lg" x="548" y="34">Jetson Orin Nano · helper processes</text>
+  <rect class="w" x="550" y="48" width="320" height="64" rx="7"/>
+  <text class="b" x="564" y="68">gRPC Infer endpoint (entry pipeline)</text>
+  <text class="sm" x="564" y="86">peer · ingress · identity · budget · size</text>
+  <text class="sm" x="564" y="102">SHA-256 · JPEG header · model · run gate</text>
+  <rect class="w" x="550" y="128" width="320" height="80" rx="7"/>
+  <text class="b" x="564" y="148">Coordinator (one lock, pure logic)</text>
+  <text class="sm" x="564" y="166">dedup ledger · bounded FIFO · result cache</text>
+  <text class="sm" x="564" y="182">admission table · worker step · send check</text>
+  <text class="xs" x="564" y="199">helper_admission.Coordinator</text>
+  <rect class="w" x="550" y="226" width="155" height="66" rx="7"/>
+  <text class="b" x="562" y="246">Borrowed worker</text>
+  <text class="sm" x="562" y="264">ORT CUDA, YOLOX-Tiny</text>
+  <text class="xs" x="562" y="281">1 worker in all runs</text>
+  <rect class="w" x="715" y="226" width="155" height="66" rx="7"/>
+  <text class="b" x="727" y="246">Admission guard</text>
+  <text class="sm" x="727" y="264">common · B3 · B4</text>
+  <text class="xs" x="727" y="281">guards.py</text>
+  <rect class="w" x="550" y="320" width="320" height="62" rx="7"/>
+  <text class="b" x="564" y="340">Foreground stream (separate process)</text>
+  <text class="sm" x="564" y="358">periodic YOLOX-Tiny, own ORT session</text>
+  <text class="xs" x="564" y="374">foreground.py → UDP loopback snapshots ≤ 2 KB</text>
+  <rect class="w" x="550" y="398" width="320" height="46" rx="7"/>
+  <text x="564" y="418">JSONL trace · run gate · closed-runs file</text>
+  <text class="sm" x="564" y="435">one active run ID per helper process</text>
+  <path class="arr" d="M710,112 L710,126"/>
+  <path class="arr" d="M628,208 L628,224"/>
+  <path class="arr" d="M650,224 L650,210"/>
+  <path class="arr" d="M792,208 L792,224"/>
+  <path class="arr" d="M792,320 L792,294"/>
+
+  <path class="arr-b" d="M350,205 L548,70"/>
+  <path class="arr-o" d="M548,96 L350,228"/>
+  <text class="b mid" x="450" y="62">Infer()</text>
+  <text class="sm mid" x="450" y="262">unary gRPC</text>
+  <text class="sm mid" x="450" y="278">plaintext, Pi-only</text>
+  <text class="sm mid" x="450" y="294">isolated 1 GbE</text>
+  <text class="sm mid" x="450" y="310">CAT6A, ~0.29 ms RTT</text>
+  <path class="arr-o dash" d="M530,482 L372,482"/>
+  <text class="sm mid" x="450" y="475">chrony NTP, UDP 123</text>
+  <text class="sm mid" x="450" y="498">Jetson = sole reference</text>
+  <rect class="grey" x="10" y="512" width="880" height="40" rx="8"/>
+  <text class="mid" x="450" y="537">Offline, after each run: trace_check · policy_check · evaluation · clock_qualification · reproduce read the JSONL traces</text>
+</svg>
+<figcaption><b>Who owns what.</b> The Pi owns releases, placement, validation and the commit. The Jetson owns admission, deduplication, queue dispatch and foreground timing. Both run Python and ONNX Runtime (ORT). Blue arrow: request. Orange arrow: reply or structured error.</figcaption>
+</figure>
+
+<h3>Component table</h3>
+<div class="tw"><table>
+<tr><th>Component</th><th>Node</th><th>File</th><th>Job in one line</th></tr>
+<tr><td>Schedule replay</td><td>Pi</td><td><code>requester.py</code></td><td>Releases each observation at <code>R = anchor + offset</code> on the monotonic clock; deterministic request IDs; in-flight thread pool.</td></tr>
+<tr><td>Observation and commit</td><td>Pi</td><td><code>requester_core.py</code></td><td>Holds R, D, F, C. One lock-protected commit. Emits exactly one <code>app_terminal</code>.</td></tr>
+<tr><td>Local lane</td><td>Pi</td><td><code>requester_core.LocalLane</code></td><td>Bounded FIFO with a worker count; running work holds its slot until done.</td></tr>
+<tr><td>Policy engine</td><td>Pi</td><td><code>policy.py</code></td><td>B0 to B5 and two Nano variants; reply-timing tracker; route-cost estimator.</td></tr>
+<tr><td>Transport</td><td>Pi</td><td><code>rpc.py</code> (<code>call_attempt</code>, <code>start_attempt</code>)</td><td>Sends one attempt with a finite timeout; returns a classified outcome and wire sizes.</td></tr>
+<tr><td>Wire contract</td><td>both</td><td><code>inference.proto</code>, <code>wire_status.py</code></td><td>Messages; failure reason to gRPC code; client classification of errors.</td></tr>
+<tr><td>Helper service</td><td>Jetson</td><td><code>rpc.InferenceService</code></td><td>Entry pipeline, ingress counter, worker threads, waiters, drain.</td></tr>
+<tr><td>Coordinator</td><td>Jetson</td><td><code>helper_admission.py</code></td><td>The state machine: run gate, dedup ledger, cache, bounded FIFO, admission table, worker step, send check, guard hooks. Injected clock and detector.</td></tr>
+<tr><td>Guards</td><td>Jetson</td><td><code>guards.py</code></td><td><code>CommonGuard</code> (never refuses), B3 <code>FixedAllowanceGuard</code>, B4 <code>ForegroundGuard</code>, the UDP <code>ForegroundStateReceiver</code>.</td></tr>
+<tr><td>Foreground stream</td><td>Jetson</td><td><code>foreground.py</code></td><td>Separate process: periodic YOLOX-Tiny, one worker, in-flight cap, miss rule, state snapshots.</td></tr>
+<tr><td>Detector</td><td>both</td><td><code>detector.py</code></td><td>JPEG decode, letterbox to 416×416 (pad 114), ORT run, clip probabilities, class-agnostic NMS (IoU 0.45), score &gt; 0.1, normalize boxes.</td></tr>
+<tr><td>Fault tools</td><td>tests</td><td><code>faults.py</code>, <code>fault_proxy.py</code>, <code>dedup_probe.py</code></td><td>Gated delays and failures; a userspace TCP proxy; crafted duplicate attempts.</td></tr>
+<tr><td>Checkers</td><td>offline</td><td><code>trace_check.py</code>, <code>policy_check.py</code>, <code>reproduce.py</code>, <code>clock_qualification.py</code></td><td>Contract invariants on traces; policy invariants; recompute every number; clock bound.</td></tr>
+</table></div>
+
+<div class="note key"><span class="lbl">Design pattern worth naming</span>
+<p><b>Pure core, threaded shell.</b> <code>helper_admission.Coordinator</code> and <code>requester_core.Requester</code> never read wall time and never call the model inside a transition. Clock, detector, transport and sleep are injected. Tests drive <code>step_worker()</code> with a fake clock, so boundary cases like "publish exactly at E" are deterministic. <code>rpc.py</code> and <code>requester.py</code> add the threads, gRPC and real clock around them.</p>
+</div>
+
+<h3>Testbed</h3>
+<div class="tw"><table>
+<tr><th>Item</th><th>Value</th></tr>
+<tr><td>Requester</td><td>Raspberry Pi 5, 8 GB, CPU <code>CPUExecutionProvider</code> (ORT 1.22.0), 4 intra-op threads for the local lane</td></tr>
+<tr><td>Helper</td><td>Jetson Orin Nano 8 GB developer kit, 25 W power mode, onnxruntime-gpu 1.32.0, CUDA 13.2, cuDNN 9.20, TF32 on, CUDA provider first then CPU</td></tr>
+<tr><td>Link</td><td>Direct CAT6A cable, 1000 Mb/s full duplex, MTU 1500, ICMP round trip ≈ 0.29 ms, no gateway or DNS on the test interface; separate Wi-Fi management path</td></tr>
+<tr><td>Access control</td><td>Helper binds its exact Ethernet address; app-level peer check returns bare <code>PERMISSION_DENIED</code> for any peer that is not the Pi; firewall allow-then-drop rules were used in the smoke and acceptance sessions</td></tr>
+<tr><td>Model</td><td>Pinned upstream YOLOX-Tiny ONNX on both boards (matched manifests), YOLOX-Nano on the Pi for fallback variants; 416×416 input</td></tr>
+<tr><td>Data</td><td>COCO 2017 validation, original JPEG bytes, seeded selections with SHA-256 per file; mean request ≈ 154 KB</td></tr>
+<tr><td>Interfaces</td><td>Pi <code>eth0</code>, Jetson <code>enP8p1s0</code>; hostnames <code>fleetmesh-pi</code>, <code>fleetmesh-jetson</code></td></tr>
+</table></div>
+<div class="note limit"><span class="lbl">Limit to state</span><p>Two devices, one direct link, one model family, 25 W, one ambient condition, about two days of evidence. Nothing generalises beyond this testbed without more runs.</p></div>
+</section>
+
+<!-- ============================================================ 3 -->
+<section id="s3">
+<h2><span class="num">3</span>Life of one request</h2>
+<p>Follow one observation through the remote route with a successful answer. Numbers in circles match the step table below.</p>
+
+<figure>
+<svg viewBox="0 0 900 620" role="img" aria-labelledby="f3t"><title id="f3t">Sequence diagram of one remote request</title>
+  <g>
+    <rect class="pi" x="15" y="12" width="130" height="38" rx="6"/><text class="b mid" x="80" y="36">Pi requester</text>
+    <rect class="pi" x="165" y="12" width="130" height="38" rx="6"/><text class="b mid" x="230" y="36">Pi local lane</text>
+    <rect class="jet" x="355" y="12" width="130" height="38" rx="6"/><text class="b mid" x="420" y="36">Jetson entry</text>
+    <rect class="jet" x="535" y="12" width="130" height="38" rx="6"/><text class="b mid" x="600" y="36">Coordinator</text>
+    <rect class="jet" x="725" y="12" width="130" height="38" rx="6"/><text class="b mid" x="790" y="36">Worker (GPU)</text>
+    <line class="life" x1="80" y1="50" x2="80" y2="600"/>
+    <line class="life" x1="230" y1="50" x2="230" y2="600"/>
+    <line class="life" x1="420" y1="50" x2="420" y2="600"/>
+    <line class="life" x1="600" y1="50" x2="600" y2="600"/>
+    <line class="life" x1="790" y1="50" x2="790" y2="600"/>
+  </g>
+  <rect class="notebox" x="20" y="60" width="440" height="26" rx="5"/>
+  <text x="30" y="78">① release at R; C = min(D, F); emit offer (in-flight cap check)</text>
+  <rect class="notebox" x="20" y="94" width="500" height="26" rx="5"/>
+  <text x="30" y="112">② policy → remote; reserve = local_reserve + H; W = C − reserve</text>
+  <path class="arr-b" d="M80,150 L418,150"/>
+  <g class="halo">
+  <text x="92" y="143">③ Infer(identity, attempt 1, JPEG, remaining_validity = C − t_s)</text>
+  <text class="sm" x="92" y="166">gRPC timeout = W − t_s (finite, always)</text>
+  <rect class="notebox" x="300" y="180" width="470" height="26" rx="5"/>
+  <text x="310" y="198">④ read t_in; run 9 checks; w = t_in + min(validity, rpc_remaining)</text>
+  <path class="arr-o" d="M420,238 L598,238"/>
+  <text x="428" y="231">⑤ submit → accept: E = w, QUEUED</text>
+  <path class="arr-o" d="M600,278 L788,278"/>
+  <text x="608" y="271">⑥ pop: t &lt; E, recheck → RUNNING</text>
+  <rect class="notebox" x="620" y="294" width="270" height="26" rx="5"/>
+  <text x="630" y="312">⑦ decode · preprocess · ONNX · postprocess</text>
+  <path class="arr-o" d="M790,352 L602,352"/>
+  <text x="610" y="345">⑧ done &lt; E, publish &lt; E → SUCCEEDED</text>
+  <path class="arr-o" d="M600,392 L422,392"/>
+  <text x="428" y="385">⑨ notify; send check: t &lt; E, t &lt; w, live</text>
+  <path class="arr-b" d="M420,440 L82,440"/>
+  <text x="92" y="433">⑩ OK InferResponse(EXECUTED, origin 1, detections)</text>
+  </g>
+  <rect class="notebox" x="20" y="458" width="440" height="26" rx="5"/>
+  <text x="30" y="476">⑪ validate echoed identity and boxes; commit iff t_c &lt; C</text>
+  <rect class="notebox" x="20" y="492" width="440" height="26" rx="5"/>
+  <text x="30" y="510">⑫ app_terminal SUCCESS (exactly one per observation)</text>
+  <rect class="grey dash" x="12" y="534" width="876" height="70" rx="8"/>
+  <text class="b" x="24" y="554">If it goes wrong:</text>
+  <text x="140" y="554">UNAVAILABLE → at most one retry (attempt 2, same identity) if it still fits before W.</text>
+  <text x="140" y="574">Any other failure, or no fit → fallback check: t + local_reserve &lt; C and lane capacity.</text>
+  <path class="arr-g" d="M80,592 L228,592"/>
+  <text class="sm" x="240" y="596">one local attempt (never more)</text>
+</svg>
+<figcaption><b>Sequence of one successful remote observation.</b> Blue: crosses the network from the Pi. Orange: happens on the Jetson. The Jetson never sees a Pi timestamp; it receives durations (remaining validity and the gRPC timeout) and converts them with its own clock at entry.</figcaption>
+</figure>
+
+<h3>The deadline timeline, and who owns which clock</h3>
+<figure>
+<svg viewBox="0 0 900 290" role="img" aria-labelledby="f3bt"><title id="f3bt">Deadline timeline on the Pi clock and the Jetson clock</title>
+  <text class="b" x="20" y="22">Pi monotonic clock</text>
+  <line class="ln" x1="95" y1="38" x2="820" y2="38"/><line class="ln" x1="95" y1="32" x2="95" y2="44"/><line class="ln" x1="820" y1="32" x2="820" y2="44"/>
+  <text class="sm mid" x="458" y="30">remaining_validity_ns = C − t_s  (sent on the wire as a duration)</text>
+  <rect x="95" y="62" width="605" height="26" fill="#e9f2fc" stroke="#2a78d6"/>
+  <text class="mid" x="398" y="80">remote caller wait: gRPC timeout = W − t_s</text>
+  <rect x="700" y="62" width="24" height="26" fill="#fdefe7" stroke="#c4521d"/>
+  <rect x="724" y="62" width="96" height="26" fill="#e8f5eb" stroke="#1d7a3a"/>
+  <text class="sm mid" x="772" y="80">local_reserve</text>
+  <text class="sm mid" x="712" y="56">H</text>
+  <line class="axis" x1="40" y1="100" x2="870" y2="100"/>
+  <line class="ln" x1="60" y1="94" x2="60" y2="106"/><text class="mid" x="60" y="122">R</text>
+  <line class="ln" x1="95" y1="94" x2="95" y2="106"/><text class="mid" x="97" y="122">t_s</text>
+  <line class="ln" x1="700" y1="94" x2="700" y2="106"/><text class="mid" x="690" y="122">W = C − reserve</text>
+  <line class="ln" x1="820" y1="94" x2="820" y2="106"/><text class="b mid" x="820" y="122">C = min(D, F)</text>
+  <text class="sm" x="240" y="142">reserve_dispatch = local_reserve + H (only while a fallback is feasible, else 0)</text>
+  <text class="b" x="20" y="186">Jetson monotonic clock (independent)</text>
+  <line class="axis" x1="40" y1="230" x2="870" y2="230"/>
+  <line class="ln" x1="118" y1="224" x2="118" y2="236"/><text class="mid" x="118" y="252">t_in</text>
+  <line class="ln" x1="716" y1="224" x2="716" y2="236"/><text class="mid" x="716" y="252">w ≈ W + δ</text>
+  <path class="arr dot" d="M95,106 L116,222"/>
+  <text class="sm" x="112" y="166">one-way delay δ</text>
+  <rect x="118" y="198" width="598" height="20" fill="#fdefe7" stroke="#c4521d" opacity="0.7"/>
+  <text class="sm mid" x="440" y="213">w = t_in + min(validity, rpc time remaining); first admission sets E = w</text>
+  <text class="sm" x="40" y="278">Because the timeout header is relative and arrives δ late, the helper's w is a little after the Pi's W: a helper OK sent in that gap is an "unobserved_send".</text>
+</svg>
+<figcaption><b>Two clocks, no subtraction across them.</b> R, D, F, C, W live on the Pi clock. t_in, w and E live on the Jetson clock. Only durations cross the wire.</figcaption>
+</figure>
+
+<div class="tw"><table>
+<tr><th>Symbol</th><th>Meaning</th><th>Clock</th><th>Set by</th></tr>
+<tr><td><code>R</code></td><td>Scheduled release of the observation</td><td>Pi monotonic</td><td>schedule replay</td></tr>
+<tr><td><code>D = R + DEADLINE</code></td><td>Application deadline</td><td>Pi</td><td>config (test profile 1500 ms)</td></tr>
+<tr><td><code>F = R + FRESHNESS</code></td><td>Freshness cutoff (how old a result may be)</td><td>Pi</td><td>config (test profile 1500 ms)</td></tr>
+<tr><td><code>C = min(D, F)</code></td><td>The one cutoff used for every attempt and the commit</td><td>Pi</td><td><code>Observation</code></td></tr>
+<tr><td><code>t_s</code>, <code>W</code></td><td>Send time; caller-wait limit <code>W = C − reserve_dispatch(t_s)</code></td><td>Pi</td><td><code>_remote_route</code></td></tr>
+<tr><td><code>t_in</code></td><td>Helper entry time, read once</td><td>Jetson</td><td><code>InferenceService.Infer</code></td></tr>
+<tr><td><code>w</code></td><td>This waiter's deadline on the helper</td><td>Jetson</td><td>entry pipeline step 4</td></tr>
+<tr><td><code>E</code></td><td>Original work expiry: the first admitted waiter's <code>w</code>; attach or replay never changes it</td><td>Jetson</td><td>coordinator</td></tr>
+<tr><td><code>t_c</code></td><td>Commit check read inside the commit lock</td><td>Pi</td><td><code>Observation.commit</code></td></tr>
+</table></div>
+
+<h3>Step table</h3>
+<div class="tw"><table>
+<tr><th>#</th><th>What happens</th><th>Code</th></tr>
+<tr><td>①</td><td>At R the Pi creates the observation, emits <code>offer</code>. If the in-flight cap is full (test profile: 4), it ends at once as <code>REQUESTER_OVERFLOW</code>.</td><td><code>Requester.offer</code></td></tr>
+<tr><td>②</td><td>Placement builds a <code>RouteView</code> at a fresh <code>t</code> (lane state, local and remote estimates, reserve, channel state) and asks the policy. Remote is chosen.</td><td><code>Requester.handle</code>, <code>route_view</code></td></tr>
+<tr><td>③</td><td>Read <code>t_s</code>. Recompute the reserve. <code>timeout = C − reserve − t_s</code>; if ≤ 0, skip (<code>CALLER_WAIT_EXHAUSTED</code>). Send with <code>remaining_validity = C − t_s</code>, attempt 1, <code>wait_for_ready=False</code>.</td><td><code>_remote_route</code></td></tr>
+<tr><td>④</td><td>Helper reads <code>t_in</code> once and runs its entry checks in order. The first failure answers the call. <code>w = t_in + min(validity, floor(rpc_remaining))</code>.</td><td><code>InferenceService.Infer</code></td></tr>
+<tr><td>⑤</td><td>Under the coordinator lock: new key with capacity and guard OK → create entry with <code>E = w</code>, origin = this attempt, state QUEUED, attach the waiter, enqueue.</td><td><code>Coordinator.submit</code>, <code>_admit_new</code></td></tr>
+<tr><td>⑥</td><td>A worker pops the head. If <code>t ≥ E</code> close as expired without running. If the guard recheck refuses, close. Else RUNNING, record <code>dispatch_ns</code>.</td><td><code>pop_for_dispatch</code></td></tr>
+<tr><td>⑦</td><td>Outside the lock: detector plus output validation; read <code>physical_done_ns</code>.</td><td><code>InferenceService._run</code></td></tr>
+<tr><td>⑧</td><td>Charge the guard always. Publish only if <code>physical_done &lt; E</code> and the publish check <code>t &lt; E</code>; else close <code>REQUEST_EXPIRED</code>.</td><td><code>Coordinator.complete</code></td></tr>
+<tr><td>⑨</td><td>The waiter wakes; send check under the lock: <code>t &lt; E</code>, <code>t &lt; w</code>, call still active. Disposition EXECUTED for the creator, ATTACHED for others.</td><td><code>check_send</code></td></tr>
+<tr><td>⑩</td><td>OK response with the exact attempt identity echoed, disposition and origin attempt.</td><td><code>_wait</code>, <code>_response</code></td></tr>
+<tr><td>⑪</td><td>Pi validates identity field by field, disposition, origin, all six detection fields and bounds; then commits under the observation lock iff nothing committed and <code>t_c &lt; C</code>. Else <code>LATE_DEADLINE</code> (t_c ≥ D) or <code>LATE_FRESHNESS</code>.</td><td><code>validate_response</code>, <code>Observation.commit</code></td></tr>
+<tr><td>⑫</td><td>Exactly one <code>app_terminal</code>. Later or losing results are trace-only.</td><td><code>_emit_terminal</code></td></tr>
+</table></div>
+</section>
+
+<!-- ============================================================ 4 -->
+<section id="s4">
+<h2><span class="num">4</span>Clocks</h2>
+
+<figure>
+<svg viewBox="0 0 880 330" role="img" aria-labelledby="f4t"><title id="f4t">Clock domains and the 2 ms bound</title>
+  <rect class="pi" x="20" y="14" width="330" height="178" rx="10"/>
+  <text class="lg" x="36" y="38">Pi 5</text>
+  <rect class="w" x="36" y="50" width="298" height="60" rx="6"/>
+  <text class="b" x="48" y="70">Monotonic clock</text>
+  <text class="sm" x="48" y="87">R, D, F, C, t_s, W, commit t_c</text>
+  <text class="sm" x="48" y="102">never stepped; every deadline uses it</text>
+  <rect class="w" x="36" y="120" width="298" height="60" rx="6"/>
+  <text class="b" x="48" y="140">Wall clock (chrony client)</text>
+  <text class="sm" x="48" y="157">only for the shared start anchor and</text>
+  <text class="sm" x="48" y="172">cross-host coverage checks</text>
+  <rect class="jet" x="530" y="14" width="330" height="178" rx="10"/>
+  <text class="lg" x="546" y="38">Jetson</text>
+  <rect class="w" x="546" y="50" width="298" height="60" rx="6"/>
+  <text class="b" x="558" y="70">Monotonic clock</text>
+  <text class="sm" x="558" y="87">t_in, w, E, dispatch, publish, send checks</text>
+  <text class="sm" x="558" y="102">foreground jobs and guards (same boot_id)</text>
+  <rect class="w" x="546" y="120" width="298" height="60" rx="6"/>
+  <text class="b" x="558" y="140">Wall clock = chrony local reference</text>
+  <text class="sm" x="558" y="157">stratum 10, reference ID 7F7F0101,</text>
+  <text class="sm" x="558" y="172">no sources, no smoothing</text>
+  <path class="arr-b" d="M336,80 L544,80"/>
+  <text class="sm mid" x="440" y="66">durations only:</text>
+  <text class="sm mid" x="440" y="100">validity + gRPC timeout</text>
+  <path class="arr-o" d="M544,150 L336,150"/>
+  <text class="sm mid" x="440" y="140">NTP, UDP 123</text>
+  <text class="sm mid" x="440" y="168">Pi-only, never shaped</text>
+  <text class="b" x="20" y="226">Clock bound for run week1-clock-20261126T205355Z (drift-based model)</text>
+  <rect x="40" y="240" width="32" height="28" fill="#2a78d6"/>
+  <rect x="72" y="240" width="286" height="28" fill="#eb6834"/>
+  <line class="ln" x1="360" y1="234" x2="360" y2="276"/>
+  <line x1="840" y1="234" x2="840" y2="276" stroke="#b3261e" stroke-width="2" stroke-dasharray="5 4"/>
+  <text class="sm" x="40" y="288">max Pi E 0.198 ms</text>
+  <text class="sm" x="84" y="258" style="fill:#fff">drift 37.6 ppm × (47.7 s + 4.1 ms) ≈ 1.79</text>
+  <text class="b" x="368" y="258">→ round up: 2 ms</text>
+  <text class="sm end" x="834" y="258">5 ms limit</text>
+  <text class="sm" x="40" y="314">Scale: 0 to 5 ms. Jetson |System time| 0.03 µs is negligible. 10% rule: smallest cross-host margin 2.18 s, so the limit there is 218 ms.</text>
+</svg>
+<figcaption><b>Monotonic for deadlines, wall clock only for coordination.</b> The 2 ms bound is not used by any deadline; it only checks that a shared start time and the "helper covered the requester's run" check are valid.</figcaption>
+</figure>
+
+<h3>The rule: never subtract timestamps across hosts</h3>
+<p>The Pi measures R, D, F, C and commit on its own monotonic clock. The Jetson measures t_in, w, E and foreground deadlines on its own monotonic clock. When the Pi sends a request it sends <i>durations</i>: <code>remaining_validity_ns = C − t_s</code> and the gRPC timeout. The helper samples its clock at entry and converts: <code>w = t_in + min(remaining_validity_ns, floor(rpc_time_remaining × 10⁹))</code>. Cross-node records are joined by run ID, request ID and attempt number, never by time.</p>
+<div class="note analogy"><span class="lbl">Analogy</span><p>Instead of saying "be back at 7:42 by my watch," you say "you have 15 minutes from when you hear this." The neighbour's watch can be wrong; it only needs to tick at the right speed.</p></div>
+
+<h3>Why the helper takes the minimum of two budgets</h3>
+<ul>
+<li><code>remaining_validity_ns</code> is the time to C. It says when the answer stops being useful at all.</li>
+<li>The gRPC time remaining is the caller's wait limit <code>W − t_s</code>, which is shorter by the reserve. After that the Pi has stopped listening and moved to fallback.</li>
+<li>So the helper should never run work for a caller who has already left: <code>w</code> takes the smaller one. A call with no gRPC deadline is refused as <code>MALFORMED_REQUEST</code>. gRPC reports a huge finite number (about 9.2e18 s) for "no deadline", so the helper treats anything above <code>max_rpc_remaining_ms</code> (10 000 ms in the test profile) as missing. Reviewer pass P2 found that bug before hardware.</li>
+</ul>
+
+<h3>Chrony setup and why</h3>
+<div class="tw"><table>
+<tr><th>Choice</th><th>Detail</th></tr>
+<tr><td>Reference</td><td>Jetson serves chrony as a local reference (stratum 10, ID <code>7F7F0101</code>, no smoothing, bound to the test address, <code>allow</code> only the Pi /32). The Pi uses the Jetson as its only <code>server</code>.</td></tr>
+<tr><td>Why not internet NTP</td><td>Cloudflare's best root delay was about 164 ms against a 5 ms budget, so no external source could qualify.</td></tr>
+<tr><td>Isolation</td><td>UDP 123 allowed only from the Pi. NTP bypasses the shaper in the constrained-link runs (a band layout sends UDP 123 to an unshaped band).</td></tr>
+<tr><td>Acceptance criteria</td><td>Bound ≤ 5 ms and ≤ 10% of the smallest cross-host timing margin; 5 s sampling; no step, restart, reboot or source switch in a measured window.</td></tr>
+<tr><td>What it supports</td><td>Relative Pi-to-Jetson alignment for shared starts and coverage checks. Not UTC. Not a bound under link shaping (each shaped trial was qualified again).</td></tr>
+</table></div>
+
+<h3>The bound formula (frozen in <code>clock_qualification.py</code>)</h3>
+<pre><code>E_sample = |System time| + Root dispersion + Root delay / 2         (from chronyc tracking)
+rate     = max over samples of (|Frequency| + Skew), summed over both boards   [ppm]
+bound    = max Pi E + max Jetson |System time|
+         + rate × max(worst sample gap, worst source age)
+         + rate × max sample span
+rounded up to whole ms, minimum 1 ms</code></pre>
+<p>Run <code>week1-clock-20261126T205355Z</code>: 12-minute window, 145 samples per board at 5 s, no step or source change. Terms: max Pi E 0.198 ms, Jetson |System time| 0.03 µs, rate 37.6 ppm (Pi |Frequency| 26.8 + Skew 1.1; Jetson 10.3 + 0), worst gap 5.0 s, worst source age 47.7 s, max span 4.1 ms, drift allowance 1.79 ms → <b>2 ms</b>. Every later trial (33 in the load pilot, all paired and constrained arms) bounded at 1 to 3 ms.</p>
+<div class="note prof"><span class="lbl">Professor will like this</span><p>The first error model (half-span, 4 ms) was picked <i>after</i> seeing a result. The owner and the Reviewer rejected it, and the final drift-based model was frozen before the qualifying data. "A pass is only meaningful if the method was fixed before the data, so the post-hoc choice was disclosed and reversed." Half-span and full-span both charge collector latency (how long <code>chronyc</code> takes to answer) as clock error; a faster tool would change the "uncertainty" without changing the clocks.</p></div>
+</section>
+
+<!-- ============================================================ 5 -->
+<section id="s5">
+<h2><span class="num">5</span>The wire protocol</h2>
+<p>Service path <code>/fleetmesh.v1.InferenceService/Infer</code>, proto3, package <code>fleetmesh.v1</code> (the package is the wire major version). One unary RPC. The proto in <code>src/inference.proto</code> matches the contract document exactly.</p>
+
+<figure>
+<svg viewBox="0 0 900 330" role="img" aria-labelledby="f5t"><title id="f5t">Protobuf messages and the error envelope</title>
+  <rect class="pi" x="20" y="16" width="260" height="122" rx="8"/>
+  <text class="b" x="34" y="38">InferRequest</text>
+  <text class="mono" x="34" y="62">1 identity: AttemptIdentity</text>
+  <text class="mono" x="34" y="84">2 jpeg: bytes (original file)</text>
+  <text class="mono" x="34" y="106">3 remaining_validity_ns</text>
+  <text class="xs" x="34" y="126">present, positive, uint64</text>
+  <rect class="w" x="320" y="16" width="272" height="196" rx="8"/>
+  <text class="b" x="334" y="38">AttemptIdentity</text>
+  <text class="mono" x="334" y="62">1 run_id          16 B, nonzero</text>
+  <text class="mono" x="334" y="82">2 request_id      16 B, nonzero</text>
+  <text class="mono" x="334" y="102">3 attempt_number  1 | 2</text>
+  <text class="mono" x="334" y="122">4 observation_id  COCO image ID</text>
+  <text class="mono" x="334" y="142">5 jpeg_sha256     32 B</text>
+  <text class="mono" x="334" y="162">6 model_manifest_sha256 32 B</text>
+  <text class="xs" x="334" y="184">dedup key = (run_id, request_id)</text>
+  <text class="xs" x="334" y="200">immutable = observation_id + both digests</text>
+  <rect class="jet" x="630" y="16" width="250" height="150" rx="8"/>
+  <text class="b" x="644" y="38">InferResponse (OK only)</text>
+  <text class="mono" x="644" y="62">1 identity: exact echo</text>
+  <text class="mono" x="644" y="84">2 detections[] (may be empty)</text>
+  <text class="mono" x="644" y="106">3 disposition</text>
+  <text class="xs" x="660" y="122">EXECUTED | ATTACHED | REPLAYED</text>
+  <text class="mono" x="644" y="144">4 origin_attempt_number</text>
+  <text class="xs" x="660" y="160">which attempt created the work</text>
+  <rect class="bad" x="630" y="186" width="250" height="126" rx="8"/>
+  <text class="b" x="644" y="208">Non-OK: google.rpc.Status</text>
+  <text class="mono" x="644" y="230">code = status_for(reason)</text>
+  <text class="mono" x="644" y="250">message = reason name</text>
+  <text class="mono" x="644" y="270">details = [InferenceFailure</text>
+  <text class="mono" x="660" y="290">{reason, identity?}]  exactly one</text>
+  <rect class="w" x="20" y="166" width="260" height="146" rx="8"/>
+  <text class="b" x="34" y="188">Detection (in InferResponse)</text>
+  <text class="mono" x="34" y="212">class_id  0-based label index</text>
+  <text class="mono" x="34" y="232">confidence  finite, in [0, 1]</text>
+  <text class="mono" x="34" y="252">0 ≤ xmin &lt; xmax ≤ 1</text>
+  <text class="mono" x="34" y="272">0 ≤ ymin &lt; ymax ≤ 1</text>
+  <text class="xs" x="34" y="294">all six present; fractions of the image; ≤ 100</text>
+  <path class="arr" d="M280,58 L318,58"/>
+  <path class="arr" d="M628,58 L594,58"/>
+  <path class="arr dash" d="M628,290 L594,190"/>
+</svg>
+<figcaption><b>Messages.</b> Identity is carried in both directions and checked field by field. An error carries no InferResponse; it carries a canonical gRPC code plus exactly one packed <code>InferenceFailure</code> (the gRPC "richer error model").</figcaption>
+</figure>
+
+<h3>Identity and dedup fields</h3>
+<div class="tw"><table>
+<tr><th>Field</th><th>Purpose</th><th>Checked where</th></tr>
+<tr><td><code>run_id</code></td><td>One trial instance. The helper accepts only its active run.</td><td>Run gate: other or closed run → <code>RUN_NOT_ACTIVE</code></td></tr>
+<tr><td><code>request_id</code></td><td>One logical request, unique in the run, the same in both attempts. Derived deterministically: first 32 hex of SHA-256 of <code>run_id:schedule_index</code>, so a fault plan can target a request before the run.</td><td>Dedup ledger key with run_id</td></tr>
+<tr><td><code>attempt_number</code></td><td>1, or 2 for the only retry. Anything else is <code>MALFORMED_REQUEST</code>.</td><td>Helper structure check; Pi echo check</td></tr>
+<tr><td><code>observation_id</code></td><td>The COCO image ID. Presence required even when 0 (proto3 <code>optional</code>).</td><td>Immutable identity</td></tr>
+<tr><td><code>jpeg_sha256</code></td><td>Digest of the exact original JPEG bytes. Recomputed on every submission, including retries.</td><td><code>DIGEST_MISMATCH</code></td></tr>
+<tr><td><code>model_manifest_sha256</code></td><td>Digest of the pinned manifest file: ONNX artifact, input contract, label map and postprocessing.</td><td><code>MODEL_NOT_ALLOWED</code></td></tr>
+</table></div>
+<p>A matching key whose observation ID or either digest differs is <code>IDENTITY_CONFLICT</code> and the entry is left unchanged. Unknown or unspecified enum values in fields needed to interpret an outcome are rejected, and every "required" field is checked explicitly because proto3 has no required fields.</p>
+
+<h3>Failure reason to gRPC status, and what the Pi does</h3>
+<div class="tw"><table>
+<tr><th>Canonical code</th><th>Reasons (helper application)</th><th>Retry?</th><th>Why</th></tr>
+<tr><td><code>OK</code></td><td>valid InferResponse</td><td>—</td><td>Validate and try to commit.</td></tr>
+<tr><td><code>INVALID_ARGUMENT</code></td><td>MALFORMED_REQUEST, INVALID_IMAGE, DIGEST_MISMATCH</td><td>No</td><td>Deterministic: the same bytes fail again.</td></tr>
+<tr><td><code>FAILED_PRECONDITION</code></td><td>MODEL_NOT_ALLOWED, RUN_NOT_ACTIVE, PRIOR_WORK_CLOSED</td><td>No</td><td>State or configuration, not luck.</td></tr>
+<tr><td><code>ALREADY_EXISTS</code></td><td>IDENTITY_CONFLICT</td><td>No</td><td>Same key, different content: a bug, not a transient.</td></tr>
+<tr><td><code>RESOURCE_EXHAUSTED</code></td><td>INGRESS_LIMIT, QUEUE_LIMIT, WORKER_CAPACITY, DEDUP_LIMIT, FIXED_ALLOWANCE, FOREGROUND_RISK, STALE_FOREGROUND_STATE</td><td>No</td><td>The helper said no. Retrying adds load at the overload point. Use the local fallback.</td></tr>
+<tr><td><code>DEADLINE_EXCEEDED</code></td><td>REQUEST_EXPIRED, or the client library's own deadline</td><td>No</td><td>The timeout was set to W, so when it fires only the fallback reserve is left. A timeout also does not prove the helper stopped.</td></tr>
+<tr><td><code>INTERNAL</code></td><td>WORK_EXECUTION_FAILED</td><td>No</td><td>Execution failed; fall back.</td></tr>
+<tr><td><code>CANCELLED</code></td><td>CALL_CANCELLED</td><td>No</td><td>Usually our own cancel (parallel variant).</td></tr>
+<tr><td><code>PERMISSION_DENIED</code></td><td>none (bare status, peer is not the Pi)</td><td>No</td><td>No enum reason exists; adding one would change the wire. Traced as <code>PEER_NOT_ALLOWED</code>.</td></tr>
+<tr><td><code>UNAVAILABLE</code></td><td>never from the helper app; only gRPC library or transport</td><td><b>Once</b>, if it fits</td><td>Connection-level failure; often the request never arrived, and if it did, dedup makes the retry attach or replay.</td></tr>
+</table></div>
+
+<figure>
+<svg viewBox="0 0 900 370" role="img" aria-labelledby="f5bt"><title id="f5bt">Retry decision flowchart</title>
+  <rect class="w" x="40" y="10" width="260" height="40" rx="8"/>
+  <text class="b mid" x="170" y="35">Attempt 1 ends, status not OK</text>
+  <path class="arr" d="M170,50 L170,68"/>
+  <polygon class="warn" points="170,70 305,112 170,154 35,112"/>
+  <text class="b mid" x="170" y="108">canonical code ==</text>
+  <text class="b mid" x="170" y="126">UNAVAILABLE?</text>
+  <path class="arr" d="M305,112 L378,112"/>
+  <text class="sm" x="318" y="104">no</text>
+  <rect class="grey" x="380" y="88" width="490" height="48" rx="8"/>
+  <text x="394" y="108">No retry. Go to the policy's fallback check:</text>
+  <text class="sm" x="394" y="126">one local attempt if lane capacity and t + local_reserve &lt; C, else a terminal failure</text>
+  <path class="arr" d="M170,154 L170,180"/>
+  <text class="sm" x="178" y="172">yes</text>
+  <polygon class="warn" points="170,182 342,236 170,290 2,236"/>
+  <text class="b mid" x="170" y="224">nothing final yet and</text>
+  <text class="b mid" x="170" y="242">t + REMOTE_ATTEMPT_EST</text>
+  <text class="b mid" x="170" y="260">&lt; C − reserve(t)?</text>
+  <path class="arr" d="M345,236 L378,236"/>
+  <text class="sm" x="350" y="228">no</text>
+  <rect class="grey" x="380" y="212" width="490" height="48" rx="8"/>
+  <text x="394" y="232">Trace placement phase=retry, decision=skip, RETRY_NOT_FIT.</text>
+  <text class="sm" x="394" y="250">Then the same fallback check.</text>
+  <path class="arr" d="M170,290 L170,312"/>
+  <text class="sm" x="178" y="306">yes</text>
+  <rect class="good" x="20" y="314" width="850" height="48" rx="8"/>
+  <text x="34" y="334">Attempt 2: same run, request, observation, digests and JPEG bytes; attempt_number = 2; wait_for_ready = True;</text>
+  <text x="34" y="352">timeout = C − reserve − t; validity = C − t. There is never a third attempt.</text>
+</svg>
+<figcaption><b>The retry gate</b> (<code>Requester._remote_route</code> and <code>retry_fits</code>). Only the canonical code matters, whatever the status source. gRPC's own retries and hedging are disabled on every channel and server (<code>grpc.enable_retries=0</code>).</figcaption>
+</figure>
+
+<h3>Why only UNAVAILABLE, and why <code>wait_for_ready</code> on attempt 2</h3>
+<p>A spike (S0, Windows loopback, 20 trials per variant) mapped how failures surface with <code>wait_for_ready=False</code>: refused connect, reset after the server received the request, upstream FIN, server process killed, and <code>server.stop(0)</code> all surfaced as <code>UNAVAILABLE</code>. Then it measured whether a retry reaches the server:</p>
+<div class="tw"><table>
+<tr><th>Before attempt 2</th><th class="n">Run channel, no wait</th><th class="n">Run channel, wait_for_ready</th><th class="n">Fresh channel, no wait</th></tr>
+<tr><td>Refused connect, then the server starts</td><td class="n">2/20</td><td class="n"><b>20/20</b> (p50 1.9 ms, max 17 ms)</td><td class="n">16/20</td></tr>
+<tr><td>Reset after admission</td><td class="n">19/20</td><td class="n"><b>20/20</b></td><td class="n">20/20</td></tr>
+</table></div>
+<p>Without waiting, the channel sat in <code>TRANSIENT_FAILURE</code> and failed in under 2 ms in 19 of 20 trials. The pre-set rule required a variant that reached the server every time, so attempt 2 uses the run channel with <code>wait_for_ready=True</code>, bounded by its timeout. Attempt 1 stays <code>wait_for_ready=False</code> so it fails fast. If the helper stays unreachable, attempt 2 ends at its timeout with a library <code>DEADLINE_EXCEEDED</code>. The boards re-confirmed this on Linux (F10a: attempt 1 <code>UNAVAILABLE</code> in 0.4 ms, attempt 2 OK; F11: reset after admission, attempt 2 <code>ATTACHED</code>).</p>
+
+<h3>How the client classifies an error (<code>wire_status.classify_rpc_error</code>)</h3>
+<div class="tw"><table>
+<tr><th><code>status_source</code></th><th>Condition</th></tr>
+<tr><td><code>ok</code></td><td>Status OK; the response then goes to validation.</td></tr>
+<tr><td><code>library</code></td><td>Non-OK with no <code>grpc-status-details-bin</code> trailer (includes PERMISSION_DENIED, transport failures).</td></tr>
+<tr><td><code>application</code></td><td>Exactly one <code>InferenceFailure</code>, known nonzero reason, code equals <code>status_for(reason)</code>, any identity equals the attempt's.</td></tr>
+<tr><td><code>application_invalid</code></td><td>Details present but a check fails; flags: <code>code_mismatch</code>, <code>identity_mismatch</code>, <code>unknown_reason</code>, <code>extra_details</code>.</td></tr>
+</table></div>
+<p>The trailer is decoded directly as <code>google.rpc.Status</code>, because <code>grpc_status.rpc_status.from_call</code> raises on a code mismatch and could not set <code>code_mismatch</code>.</p>
+</section>
+
+<!-- ============================================================ 6 -->
+<section id="s6">
+<h2><span class="num">6</span>Helper admission and the state machines</h2>
+
+<h3 id="s6-entry">6.1 Helper entry pipeline (before any shared state)</h3>
+<figure>
+<svg viewBox="0 0 900 175" role="img" aria-labelledby="f6et"><title id="f6et">Ten-step helper entry pipeline</title>
+  <g>
+    <rect class="jet" x="8" y="20" width="82" height="64" rx="6"/><text class="b mid" x="49" y="38">1</text><text class="xs mid" x="49" y="56">Peer is</text><text class="xs mid" x="49" y="70">the Pi?</text>
+    <rect class="jet" x="97" y="20" width="82" height="64" rx="6"/><text class="b mid" x="138" y="38">2</text><text class="xs mid" x="138" y="56">Ingress</text><text class="xs mid" x="138" y="70">≤ limit</text>
+    <rect class="jet" x="186" y="20" width="82" height="64" rx="6"/><text class="b mid" x="227" y="38">3</text><text class="xs mid" x="227" y="56">Identity, validity,</text><text class="xs mid" x="227" y="70">gRPC deadline</text>
+    <rect class="jet" x="275" y="20" width="82" height="64" rx="6"/><text class="b mid" x="316" y="38">4</text><text class="xs mid" x="316" y="56">w &gt; t_in</text><text class="xs mid" x="316" y="70">(budget left)</text>
+    <rect class="jet" x="364" y="20" width="82" height="64" rx="6"/><text class="b mid" x="405" y="38">5</text><text class="xs mid" x="405" y="56">Payload</text><text class="xs mid" x="405" y="70">size</text>
+    <rect class="jet" x="453" y="20" width="82" height="64" rx="6"/><text class="b mid" x="494" y="38">6</text><text class="xs mid" x="494" y="56">SHA-256 of</text><text class="xs mid" x="494" y="70">JPEG bytes</text>
+    <rect class="jet" x="542" y="20" width="82" height="64" rx="6"/><text class="b mid" x="583" y="38">7</text><text class="xs mid" x="583" y="56">JPEG header</text><text class="xs mid" x="583" y="70">≤ max pixels</text>
+    <rect class="jet" x="631" y="20" width="82" height="64" rx="6"/><text class="b mid" x="672" y="38">8</text><text class="xs mid" x="672" y="56">Model</text><text class="xs mid" x="672" y="70">manifest</text>
+    <rect class="jet" x="720" y="20" width="82" height="64" rx="6"/><text class="b mid" x="761" y="38">9</text><text class="xs mid" x="761" y="56">Run gate</text><text class="xs mid" x="761" y="70">active run</text>
+    <rect class="good" x="809" y="20" width="82" height="64" rx="6"/><text class="b mid" x="850" y="38">10</text><text class="xs mid" x="850" y="56">Coordinator</text><text class="xs mid" x="850" y="70">submit (lock)</text>
+  </g>
+  <g class="xs">
+    <text class="xs mid" x="49" y="104">PERMISSION_</text><text class="xs mid" x="49" y="117">DENIED (bare)</text>
+    <text class="xs mid" x="138" y="104">INGRESS_</text><text class="xs mid" x="138" y="117">LIMIT</text>
+    <text class="xs mid" x="227" y="104">MALFORMED_</text><text class="xs mid" x="227" y="117">REQUEST</text>
+    <text class="xs mid" x="316" y="104">REQUEST_</text><text class="xs mid" x="316" y="117">EXPIRED</text>
+    <text class="xs mid" x="405" y="104">INVALID_</text><text class="xs mid" x="405" y="117">IMAGE</text>
+    <text class="xs mid" x="494" y="104">DIGEST_</text><text class="xs mid" x="494" y="117">MISMATCH</text>
+    <text class="xs mid" x="583" y="104">INVALID_</text><text class="xs mid" x="583" y="117">IMAGE</text>
+    <text class="xs mid" x="672" y="104">MODEL_NOT_</text><text class="xs mid" x="672" y="117">ALLOWED</text>
+    <text class="xs mid" x="761" y="104">RUN_NOT_</text><text class="xs mid" x="761" y="117">ACTIVE</text>
+    <text class="xs mid" x="850" y="104">admission</text><text class="xs mid" x="850" y="117">table</text>
+  </g>
+  <path class="arr" d="M8,138 L888,138"/>
+  <text class="sm" x="12" y="156">Order matters: the first failure answers the call, each exit releases the ingress slot once,</text>
+  <text class="sm" x="12" y="172">and nothing refused here can reach a worker. The header check (7) never decodes the image.</text>
+</svg>
+<figcaption><b>Entry pipeline</b> in <code>InferenceService.Infer</code>; matches the contract's ten steps. Every handler invocation, including refusals, ends with exactly one <code>waiter_end</code> trace event.</figcaption>
+</figure>
+
+<h3 id="s6-helper">6.2 Helper ledger: one entry per (run_id, request_id)</h3>
+<figure>
+<svg viewBox="0 0 900 345" role="img" aria-labelledby="f6ht"><title id="f6ht">Helper ledger entry state machine</title>
+  <circle class="grey" cx="50" cy="170" r="30"/><text class="sm mid" x="50" y="166">no</text><text class="sm mid" x="50" y="180">entry</text>
+  <rect class="w" x="140" y="145" width="130" height="50" rx="8"/><text class="b mid" x="205" y="175">QUEUED</text>
+  <rect class="w" x="370" y="145" width="130" height="50" rx="8"/><text class="b mid" x="435" y="175">RUNNING</text>
+  <rect class="good" x="600" y="50" width="130" height="50" rx="8"/><text class="b mid" x="665" y="80">SUCCEEDED</text>
+  <rect class="grey" x="760" y="50" width="130" height="50" rx="8"/><text class="b mid" x="825" y="72">SUCCEEDED_</text><text class="b mid" x="825" y="90">EVICTED</text>
+  <rect class="bad" x="600" y="250" width="200" height="54" rx="8"/><text class="b mid" x="700" y="272">CLOSED(reason)</text><text class="xs mid" x="700" y="290">stored reason answers later retries</text>
+  <path class="arr" d="M80,170 L138,170"/><text class="sm" x="84" y="160">accept</text><text class="xs" x="84" y="190">E = w</text>
+  <path class="arr" d="M270,170 L368,170"/><text class="sm" x="280" y="160">dispatch</text><text class="xs" x="276" y="188">t &lt; E, recheck ok</text>
+  <path class="arr-g" d="M500,155 L598,80"/><text class="xs" x="548" y="134">done &lt; E and</text><text class="xs" x="548" y="147">publish &lt; E</text>
+  <path class="arr" d="M730,75 L758,75"/><text class="xs" x="740" y="120">evicted (oldest first),</text><text class="xs" x="740" y="133">or retention ends at t ≥ E</text>
+  <path class="arr-r" d="M470,195 L598,265"/><text class="xs" x="368" y="232">late completion or publish,</text><text class="xs" x="368" y="245">or execution failure</text>
+  <path class="arr-r" d="M205,195 L205,292 L598,292"/><text class="xs" x="215" y="312">popped at t ≥ E, or guard recheck refuses: closes without ever running</text>
+  <path class="arr" d="M180,145 C168,104 242,104 230,145"/><text class="xs" x="160" y="100">attach waiter</text>
+  <path class="arr" d="M410,145 C398,104 472,104 460,145"/><text class="xs" x="390" y="100">attach waiter</text>
+  <path class="arr" d="M640,50 C628,10 702,10 690,50"/><text class="xs" x="708" y="22">replay (t &lt; E, t &lt; w)</text>
+  <text class="sm" x="12" y="336">No arrow returns to QUEUED, so a key is dispatched at most once per run. Entries stay as tombstones for the whole run and count against DEDUP_MAX_KEYS.</text>
+</svg>
+<figcaption><b>Ledger state machine</b> (<code>helper_admission.py</code>). Attach is allowed only before E, within the new waiter's own budget and under <code>WAITER_LIMIT</code>. Replay is allowed only before E and the waiter's own w. Expired work never yields OK or a cache entry, but it keeps its worker slot and is charged for its full physical service.</figcaption>
+</figure>
+
+<h4>Admission table (first matching row wins, under one lock)</h4>
+<div class="tw"><table>
+<tr><th>Ledger state</th><th>Condition</th><th>Result</th></tr>
+<tr><td>any existing</td><td>observation ID or a digest differs</td><td><code>IDENTITY_CONFLICT</code>, entry unchanged</td></tr>
+<tr><td>none</td><td>ledger full (<code>DEDUP_MAX_KEYS</code>)</td><td><code>DEDUP_LIMIT</code> (old tombstones are kept, new keys refused)</td></tr>
+<tr><td>none</td><td><code>pending + active ≥ workers + max_pending</code></td><td><code>WORKER_CAPACITY</code> if max_pending = 0, else <code>QUEUE_LIMIT</code></td></tr>
+<tr><td>none</td><td>guard <code>reserve()</code> refuses</td><td>guard reason (FIXED_ALLOWANCE, FOREGROUND_RISK, STALE_FOREGROUND_STATE)</td></tr>
+<tr><td>none</td><td>otherwise</td><td>create entry, <code>E = w</code>, origin = this attempt, QUEUED, enqueue. <b>The only row that enqueues.</b></td></tr>
+<tr><td>QUEUED, RUNNING</td><td><code>t ≥ E</code></td><td><code>REQUEST_EXPIRED</code></td></tr>
+<tr><td>QUEUED, RUNNING</td><td>live waiters ≥ <code>WAITER_LIMIT</code></td><td><code>DEDUP_LIMIT</code></td></tr>
+<tr><td>QUEUED, RUNNING</td><td>otherwise</td><td>attach this waiter</td></tr>
+<tr><td>SUCCEEDED, SUCCEEDED_EVICTED</td><td><code>t ≥ E</code></td><td><code>REQUEST_EXPIRED</code></td></tr>
+<tr><td>SUCCEEDED</td><td><code>t ≥ w</code></td><td><code>REQUEST_EXPIRED</code></td></tr>
+<tr><td>SUCCEEDED</td><td>otherwise</td><td>OK <code>REPLAYED</code> with this attempt's identity and the stored origin</td></tr>
+<tr><td>SUCCEEDED_EVICTED</td><td><code>t &lt; E</code></td><td><code>PRIOR_WORK_CLOSED</code></td></tr>
+<tr><td>CLOSED(reason)</td><td>—</td><td>the stored reason</td></tr>
+</table></div>
+<div class="note codesays"><span class="lbl">Code says (small differences from the doc table)</span>
+<p>(1) For QUEUED and RUNNING, <code>Coordinator.submit</code> refuses <code>REQUEST_EXPIRED</code> when <code>t ≥ E</code> <i>or</i> <code>t ≥ w</code> (the new waiter's own deadline); the doc row lists only <code>t ≥ E</code>. New-key admission also refuses at <code>t ≥ w</code>. (2) <code>submit</code> checks the run gate first, before the identity-conflict row; this matters only if the gate closes between the entry check and the lock (a drain race). Both are stricter, not looser, than the doc.</p>
+</div>
+
+<h4>Capacity, worker step, waiters, drain</h4>
+<ul>
+<li><b>Capacity rule:</b> a new key fits iff <code>pending + active &lt; workers + max_pending</code>. So <code>active ≤ workers</code> and <code>pending + active ≤ workers + max_pending</code> always. Test profile: 1 worker, max_pending 25, ingress limit 52 (+2 library headroom), <code>WAITER_LIMIT</code> 2, <code>DEDUP_MAX_KEYS</code> 1024, cache 27 entries and 81 432 bytes, at most 100 detections, 2 MiB JPEG, 4 194 304 pixels. All test-provisional.</li>
+<li><b>Worker step:</b> pop head; expire if <code>t ≥ E</code>; guard recheck; RUNNING; run detector outside the lock; <code>guard.charge</code> always runs; publish only if <code>physical_done &lt; E</code> and <code>t_pub &lt; E</code>. A result bigger than the cache byte cap is still delivered to live waiters, and the entry becomes SUCCEEDED_EVICTED.</li>
+<li><b>Waiter:</b> wakes on a notification, its own <code>w</code>, or cancellation (via <code>context.add_callback</code>). Outcomes: <code>sent_ok</code>, <code>expired</code> (success barred by E), <code>deadline</code> (its own w passed first), <code>cancelled</code>, <code>refused</code>. Cancellation or timeout removes only that waiter; the work continues and keeps its slot.</li>
+<li><b>Run gate and drain:</b> <code>--run-id</code> names the single active run. The closed-runs file is append-only and fsynced before ready; a helper refuses to start with a listed run ID (F18). On SIGTERM or the stop file the helper closes the gate first (<code>RUN_NOT_ACTIVE</code> for new calls), lets queued work dispatch or expire and running work finish, writes <code>run_end</code>, then stops the server. That is why <code>UNAVAILABLE</code> never comes from the helper application.</li>
+</ul>
+
+<h4>The three original-expiry cases (E4 in the plan; scenarios F2 to F4, F13, F14 on the boards)</h4>
+<div class="tw"><table>
+<tr><th>Case</th><th>Setup (helper clock, E at t=100)</th><th>Required result</th></tr>
+<tr><td>Timely attach</td><td>Attempt 1 cancelled while running; attempt 2 attaches before 100; work finishes, publishes and sends before 100.</td><td>Attempt 2 gets <code>ATTACHED</code>, origin 1, one dispatch.</td></tr>
+<tr><td>Late completion or publication</td><td>Physical completion at 110, or completion before 100 but publication at ≥ 100, or a send delayed to 100.</td><td>Zero OK, zero cache writes; live retry gets <code>DEADLINE_EXCEEDED / REQUEST_EXPIRED</code>; one dispatch; full service charged.</td></tr>
+<tr><td>Replay after waiters left</td><td>Attempt 1 cancelled; work finishes and publishes before 100 with no live waiters; retry before 100.</td><td><code>REPLAYED</code>, origin 1, one dispatch. A retry at or after 100: no replay, no redispatch, terminal marker kept.</td></tr>
+</table></div>
+
+<h3 id="s6-req">6.3 Requester state machine (per observation)</h3>
+<figure>
+<svg viewBox="0 0 900 395" role="img" aria-labelledby="f6rt"><title id="f6rt">Requester observation state machine</title>
+  <rect class="pi" x="10" y="150" width="110" height="50" rx="8"/><text class="b mid" x="65" y="172">OFFER</text><text class="xs mid" x="65" y="189">emit offer</text>
+  <rect class="bad" x="10" y="265" width="150" height="30" rx="15"/><text class="xs mid" x="85" y="284">REQUESTER_OVERFLOW</text>
+  <path class="arr-r" d="M65,200 L65,263"/><text class="xs" x="72" y="236">in-flight cap full</text>
+  <rect class="pi" x="160" y="150" width="120" height="50" rx="8"/><text class="b mid" x="220" y="172">PLACEMENT</text><text class="xs mid" x="220" y="189">policy.initial(view)</text>
+  <path class="arr" d="M120,175 L158,175"/>
+  <rect class="bad" x="150" y="330" width="145" height="30" rx="15"/><text class="xs mid" x="222" y="349">NO_FEASIBLE_ROUTE</text>
+  <path class="arr-r" d="M220,200 L220,328"/><text class="xs" x="226" y="270">skip</text>
+  <rect class="w" x="330" y="22" width="200" height="60" rx="8"/><text class="b mid" x="430" y="42">LOCAL LANE</text><text class="xs mid" x="430" y="58">bounded FIFO, t &lt; C at enqueue</text><text class="xs mid" x="430" y="73">dequeue at t ≥ C → LOCAL_EXPIRED</text>
+  <rect class="w" x="330" y="150" width="150" height="50" rx="8"/><text class="b mid" x="405" y="172">REMOTE attempt 1</text><text class="xs mid" x="405" y="189">wait_for_ready = False</text>
+  <rect class="w" x="565" y="150" width="150" height="50" rx="8"/><text class="b mid" x="640" y="172">REMOTE attempt 2</text><text class="xs mid" x="640" y="189">wait_for_ready = True</text>
+  <rect class="warn" x="565" y="265" width="150" height="56" rx="8"/><text class="b mid" x="640" y="285">FALLBACK CHECK</text><text class="xs mid" x="640" y="300">lane capacity and</text><text class="xs mid" x="640" y="313">t + local_reserve &lt; C</text>
+  <rect class="pi" x="740" y="118" width="150" height="62" rx="8"/><text class="b mid" x="815" y="142">COMMIT (lock)</text><text class="xs mid" x="815" y="160">valid and t_c &lt; C ?</text>
+  <rect class="good" x="740" y="40" width="150" height="30" rx="15"/><text class="xs mid" x="815" y="59">SUCCESS</text>
+  <rect class="bad" x="740" y="213" width="150" height="36" rx="15"/><text class="xs mid" x="815" y="228">LATE_DEADLINE /</text><text class="xs mid" x="815" y="241">LATE_FRESHNESS</text>
+  <rect class="bad" x="740" y="300" width="150" height="30" rx="15"/><text class="xs mid" x="815" y="319">FALLBACK_INFEASIBLE</text>
+  <path class="arr" d="M232,150 L330,62"/><text class="xs" x="250" y="96">local</text>
+  <path class="arr" d="M280,175 L328,175"/><text class="xs" x="284" y="193">remote</text>
+  <path class="arr" d="M480,175 L563,175"/><text class="xs" x="486" y="166">UNAVAILABLE</text><text class="xs" x="494" y="193">and fits</text>
+  <path class="arr" d="M420,200 L565,284"/><text class="xs" x="340" y="252">other failure,</text><text class="xs" x="340" y="265">invalid, or no fit</text>
+  <path class="arr" d="M640,200 L640,263"/><text class="xs" x="646" y="236">fails</text>
+  <path class="arr-g" d="M405,150 L405,106 L728,106 L728,140 L738,140"/><text class="xs" x="600" y="100">OK</text>
+  <path class="arr-g" d="M715,166 L738,160"/><text class="xs" x="716" y="152">OK</text>
+  <path class="arr-g" d="M640,321 L640,372 L314,372 L314,70 L328,70"/><text class="xs" x="330" y="388">feasible → exactly one local attempt (seq fallback)</text>
+  <path class="arr-r" d="M715,298 L738,312"/>
+  <path class="arr" d="M530,52 L738,128"/><text class="xs" x="580" y="66">run → result</text>
+  <path class="arr-g" d="M815,118 L815,72"/>
+  <path class="arr-r" d="M815,180 L815,211"/>
+</svg>
+<figcaption><b>Requester per-observation states</b> (<code>requester_core.py</code>). Shown for a policy with sequential fallback (B2 to B5, <code>remote-fallback</code>). In B1 or <code>remote</code> mode there is no reserve and no fallback, so a failed remote route ends as <code>REMOTE_FAILED</code>, <code>CALLER_WAIT_EXHAUSTED</code> or <code>INVALID_RESULT</code>. A local initial attempt is terminal: no remote attempt follows it.</figcaption>
+</figure>
+
+<h4>The single commit</h4>
+<p><code>Observation.commit(candidate)</code> holds the observation lock. If a terminal state already exists the candidate is trace-only. An invalid candidate returns "invalid" <i>without</i> consuming the terminal state (so a fallback can still commit). Otherwise it reads <code>t_c</code> and commits iff <code>t_c &lt; C</code>; else the observation ends late (<code>LATE_DEADLINE</code> if <code>t_c ≥ D</code>, otherwise <code>LATE_FRESHNESS</code>). Strict <code>&lt;</code> everywhere: "<code>&lt;</code> never becomes <code>≤</code>".</p>
+
+<h4>Terminal reasons (exactly one per offered observation)</h4>
+<div class="tw"><table>
+<tr><th>Reason</th><th>Meaning</th></tr>
+<tr><td><code>SUCCESS</code></td><td>A candidate committed before C.</td></tr>
+<tr><td><code>REQUESTER_OVERFLOW</code></td><td>In-flight cap full at offer.</td></tr>
+<tr><td><code>LOCAL_QUEUE_LIMIT</code>, <code>CUTOFF_PASSED</code></td><td>Local initial decision: no lane capacity, or <code>t ≥ C</code> at enqueue.</td></tr>
+<tr><td><code>LOCAL_EXPIRED</code></td><td>A local or fallback item was dequeued at <code>t ≥ C</code> and never ran.</td></tr>
+<tr><td><code>LOCAL_EXECUTION_FAILED</code></td><td>The local detector raised.</td></tr>
+<tr><td><code>CALLER_WAIT_EXHAUSTED</code></td><td>No-fallback mode: attempt 1 skipped because its timeout was not positive.</td></tr>
+<tr><td><code>REMOTE_FAILED</code>, <code>INVALID_RESULT</code></td><td>No-fallback mode: remote route ended without OK, or OK failed validation.</td></tr>
+<tr><td><code>FALLBACK_INFEASIBLE</code></td><td>Fallback mode: the fallback recheck failed.</td></tr>
+<tr><td><code>LATE_DEADLINE</code>, <code>LATE_FRESHNESS</code></td><td>A valid candidate reached the commit at or after C.</td></tr>
+<tr><td><code>NO_FEASIBLE_ROUTE</code></td><td>Policies B2 to B5 and par-nano: no route eligible at the initial decision.</td></tr>
+<tr><td><code>ALL_ROUTES_FAILED</code></td><td>par-nano only: both branches ended without a commit.</td></tr>
+</table></div>
+</section>
+
+<!-- ============================================================ 7 -->
+<section id="s7">
+<h2><span class="num">7</span>Fallback reserve math</h2>
+<pre><code>local_reserve(t)    = ceil((pending + active + 1) / LOCAL_WORKERS) × LOCAL_SERVICE_ESTIMATE + VALIDATION_ESTIMATE
+fallback feasible   ⇔  lane has capacity  and  t + local_reserve(t) &lt; C
+reserve_dispatch(t) = local_reserve(t) + HANDOFF_ESTIMATE    if fallback is allowed and feasible, else 0
+
+attempt k:  W_k = C − reserve_dispatch(t_s);  timeout = W_k − t_s;  remaining_validity = C − t_s
+retry gate: t + REMOTE_ATTEMPT_ESTIMATE &lt; C − reserve_dispatch(t)       (same W)
+fallback recheck: t + local_reserve(t) &lt; C                              (no H here)</code></pre>
+<p><code>ceil((pending + active + 1) / workers)</code> counts how many "waves" of local service must finish before this job's turn ends, including itself. It is the same formula as the policy's local estimate (<code>policy.local_completion_estimate</code>).</p>
+
+<figure>
+<svg viewBox="0 0 900 330" role="img" aria-labelledby="f7t"><title id="f7t">Worked reserve example with the test profile</title>
+  <text class="b" x="40" y="22">Whole budget: deadline = freshness = 1500 ms, so C = R + 1500 ms (test-provisional profile, idle lane)</text>
+  <rect x="40" y="36" width="721.6" height="24" fill="#e9f2fc" stroke="#2a78d6"/>
+  <text class="mid" x="400" y="53">attempt-1 timeout ≈ 1353 ms (if sent at R)</text>
+  <rect x="761.6" y="36" width="13.3" height="24" fill="#fdefe7" stroke="#c4521d"/>
+  <rect x="774.9" y="36" width="65.1" height="24" fill="#e8f5eb" stroke="#1d7a3a"/>
+  <line class="axis" x1="40" y1="70" x2="840" y2="70"/>
+  <line class="ln" x1="40" y1="64" x2="40" y2="76"/><text class="mid" x="40" y="90">R</text>
+  <line class="ln" x1="708.3" y1="64" x2="708.3" y2="76"/><text class="sm mid" x="690" y="90">R+1253</text>
+  <line class="ln" x1="761.6" y1="64" x2="761.6" y2="76"/><text class="sm mid" x="770" y="106">W = C − 147</text>
+  <line class="ln" x1="840" y1="64" x2="840" y2="76"/><text class="b mid" x="846" y="90">C</text>
+  <text class="xs" x="420" y="122">R+1253 = last moment a retry may start: t + 100 &lt; C − 147</text>
+  <text class="b" x="40" y="156">Zoom: the last 160 ms (R+1340 to C)</text>
+  <rect x="105" y="170" width="125" height="24" fill="#fdefe7" stroke="#c4521d"/>
+  <text class="sm mid" x="167" y="187">H = 25 ms</text>
+  <rect x="230" y="170" width="610" height="24" fill="#e8f5eb" stroke="#1d7a3a"/>
+  <text class="sm mid" x="535" y="187">local_reserve = 1 wave × 121 ms + 1 ms validation = 122 ms</text>
+  <line class="axis" x1="40" y1="206" x2="840" y2="206"/>
+  <line class="ln" x1="105" y1="200" x2="105" y2="212"/><text class="sm mid" x="105" y="226">W</text>
+  <line class="ln" x1="230" y1="200" x2="230" y2="212"/><text class="sm mid" x="230" y="226">C − 122</text>
+  <line class="ln" x1="840" y1="200" x2="840" y2="212"/><text class="sm mid" x="840" y="226">C</text>
+  <text class="xs" x="40" y="244">F12a on the boards (slow helper):</text>
+  <line x1="122" y1="252" x2="122" y2="278" stroke="#c4521d" stroke-width="2"/>
+  <rect x="122" y="258" width="518" height="18" fill="#e9f2fc" stroke="#2a78d6"/>
+  <text class="xs mid" x="380" y="271">fallback queued ≈ 3.4 ms after W, local Tiny runs (p50 ≈ 104 ms, p99 121, max 141)</text>
+  <line x1="640" y1="242" x2="640" y2="284" stroke="#1d7a3a" stroke-width="2"/>
+  <text class="xs" x="646" y="254">commit</text>
+  <line class="ln" x1="640" y1="294" x2="840" y2="294"/><line class="ln" x1="640" y1="289" x2="640" y2="299"/><line class="ln" x1="840" y1="289" x2="840" y2="299"/>
+  <text class="xs mid" x="740" y="312">39.4 to 40.4 ms spare before C (2 runs)</text>
+</svg>
+<figcaption><b>Worked example</b> with the approved test-only profile (<code>runs/week2-t0b-package</code>): local service estimate 121 ms (the Pi Tiny p99 from 640 samples), validation 1 ms, handoff H 25 ms, remote attempt estimate 100 ms, one local worker. reserve_dispatch = 122 + 25 = 147 ms. The F12a scenario's fallback started 147 ms before C against a 141 ms local maximum, which is why it commits about 40 ms early and why the Planner flagged a roughly 1% LATE_DEADLINE risk (it did not occur in its runs).</figcaption>
+</figure>
+
+<h3>Why H (the handoff estimate) exists</h3>
+<p>A remote attempt that runs to its full timeout ends at or slightly after <code>W</code> (library overshoot plus thread wake-up). Without H, the fallback recheck <code>t + local_reserve &lt; C</code> would fail for every full-length wait (blackhole, slow helper, attempt 2 to a dead helper), because the reserve was exactly <code>local_reserve</code> and some of it was already used by the overshoot. Review resolved this by adding H to the <i>dispatch</i> reserve only, while the fallback recheck keeps its unchanged form, so no contract rule is skipped. H is 25 ms in the test profile; preflight measured overshoot plus wake-up p99 3.11 to 3.19 ms on an idle Pi, and F12a's fallback placement minus the library deadline was 3.4 ms. The preflight fails the run if the p99 exceeds the profile value.</p>
+
+<h3>Recheck at dispatch, and fail fast</h3>
+<ul>
+<li>The reserve is recomputed immediately before each send, from fresh lane counts. If the lane filled up, local fallback may now be infeasible, so the reserve becomes 0 and remote gets the whole remaining time (there is nothing to save time for).</li>
+<li>If the computed timeout is ≤ 0, the call is skipped (<code>CALLER_WAIT_EXHAUSTED</code>) and the fallback check runs at once.</li>
+<li>On every remote failure the Pi rechecks actual time, lane capacity and <code>local_reserve</code> before enqueuing the one fallback.</li>
+<li><b>Fail fast on the helper.</b> A refusal (<code>RESOURCE_EXHAUSTED</code>) comes back in milliseconds, leaving the Pi its time to run locally. A long helper queue would turn overload into lateness for everyone. The load pilot showed exactly this: past about 16/s the single-worker helper refused, with no timeouts or expiries.</li>
+</ul>
+<div class="note analogy"><span class="lbl">Analogy</span><p>A "no" at the door in 5 seconds is far better than waiting 40 minutes and getting dinner after the guests left. Backpressure as an explicit, fast refusal is a gift to the caller.</p></div>
+</section>
+
+<!-- ============================================================ 8 -->
+<section id="s8">
+<h2><span class="num">8</span>Policies, guards and the foreground stream</h2>
+<p>Placement (Pi) and admission (Jetson) are separate decisions. A policy is a <i>pair</i>: a requester rule plus a helper guard.</p>
+
+<figure>
+<svg viewBox="0 0 900 205" role="img" aria-labelledby="f8t"><title id="f8t">Policy decision pipeline</title>
+  <rect class="pi" x="8" y="20" width="165" height="140" rx="8"/><text class="b" x="18" y="42">RouteView at fresh t</text>
+  <text class="xs" x="18" y="64">lane pending, active,</text><text class="xs" x="18" y="80">capacity</text><text class="xs" x="18" y="96">est_local, reply(t)</text><text class="xs" x="18" y="112">reserve_ns, caller_wait</text><text class="xs" x="18" y="128">channel state</text>
+  <rect class="pi" x="191" y="20" width="165" height="140" rx="8"/><text class="b" x="201" y="42">Base eligibility</text>
+  <text class="xs" x="201" y="64">local: capacity and</text><text class="xs" x="201" y="80">t &lt; C</text><text class="xs" x="201" y="100">remote: channel not</text><text class="xs" x="201" y="116">SHUTDOWN and</text><text class="xs" x="201" y="132">caller_wait &gt; 0</text>
+  <rect class="pi" x="374" y="20" width="165" height="140" rx="8"/><text class="b" x="384" y="42">Cutoff screen</text>
+  <text class="xs" x="384" y="64">B3, B4 (and B5 local)</text><text class="xs" x="384" y="84">local: t + est_local &lt; C</text><text class="xs" x="384" y="104">remote: t + reply(t)</text><text class="xs" x="384" y="120">  &lt; C − reserve</text><text class="xs" x="384" y="140">B2: no screen</text>
+  <rect class="pi" x="557" y="20" width="165" height="140" rx="8"/><text class="b" x="567" y="42">Choose</text>
+  <text class="xs" x="567" y="64">B0 local, B1 remote</text><text class="xs" x="567" y="84">B2, B3, B4: fastest</text><text class="xs" x="567" y="100">estimate, tie → local</text><text class="xs" x="567" y="120">B5: remote if eligible,</text><text class="xs" x="567" y="136">else screened local</text>
+  <rect class="jet" x="740" y="20" width="152" height="140" rx="8"/><text class="b" x="750" y="42">Helper guard</text>
+  <text class="xs" x="750" y="64">B0: none</text><text class="xs" x="750" y="84">B1, B2, B5: common</text><text class="xs" x="750" y="104">B3: fixed allowance</text><text class="xs" x="750" y="124">B4: foreground</text>
+  <path class="arr" d="M173,90 L189,90"/><path class="arr" d="M356,90 L372,90"/><path class="arr" d="M539,90 L555,90"/><path class="arr" d="M722,90 L738,90"/>
+  <text class="sm" x="8" y="190">Pi side decides where to try. Jetson side decides whether to accept. Both apply on every remote attempt; the hard cutoff C applies to every policy.</text>
+</svg>
+<figcaption><b>Placement pipeline</b> (<code>policy.py</code>). <code>remote_available</code> stays true while the channel is in <code>TRANSIENT_FAILURE</code>; whether to stop trying remote during an outage is open owner decision OD5.</figcaption>
+</figure>
+
+<h3>The six policies and two variants</h3>
+<div class="tw"><table>
+<tr><th>Policy</th><th>Requester rule</th><th>Fallback</th><th>Helper guard</th><th>Point of the baseline</th></tr>
+<tr><td><b>B0</b> local only</td><td>Always local Tiny</td><td>none</td><td>none</td><td>No-borrowing reference</td></tr>
+<tr><td><b>B1</b> remote only</td><td>Always remote, no reserve, one budget-gated retry</td><td>none</td><td>common</td><td>Pure offload; shows saturation</td></tr>
+<tr><td><b>B2</b> estimated fastest</td><td>Faster estimate among base-eligible routes, no cutoff screen</td><td>one local Tiny</td><td>common</td><td>Speed-greedy, deadline-blind</td></tr>
+<tr><td><b>B3</b> fixed reservation</td><td>Same rule object as B4: fastest among screened routes</td><td>one local Tiny</td><td>fixed rolling service-time allowance</td><td>Simple helper budget, tuned by sweep</td></tr>
+<tr><td><b>B4</b> foreground-informed</td><td>Identical to B3 (parity on purpose)</td><td>one local Tiny</td><td>foreground backlog, slack and next-release guard</td><td>Workload-aware protection</td></tr>
+<tr><td><b>B5</b> remote-first</td><td>Remote if base-eligible; else local if eligible and screened</td><td>one local Tiny</td><td>common</td><td>Aggressive borrowing with safety net</td></tr>
+<tr><td><code>seq-nano</code></td><td>Remote Tiny first</td><td>one local <i>Nano</i> (reserve uses the Nano estimate)</td><td>common</td><td>Smaller fallback model</td></tr>
+<tr><td><code>par-nano</code></td><td>Local Nano and remote Tiny at once; first valid commit wins</td><td>—</td><td>common</td><td>Racing; losing work is traced</td></tr>
+</table></div>
+<p>B3 and B4 share one requester rule so that any difference between them comes from the helper guard alone. In <code>par-nano</code>, a local win cancels the RPC (<code>CANCELLED</code>, <code>requester_cancelled=true</code>, never retried; the helper keeps charging running work), a remote win withdraws a still-queued local item, and a remote refusal leaves the local branch running.</p>
+
+<h3>Route-cost estimator</h3>
+<pre><code>est_local(t)  = ceil((pending + active + 1) / LOCAL_WORKERS) × S_local + VALIDATION_ESTIMATE
+samples       = (end_ns, rpc_ns) of remote attempts with status OK, measured on the Pi
+fresh(t)      = newest FEEDBACK_WINDOW samples with t − end_ns &lt; FEEDBACK_STALE
+reply(t)      = nearest_rank(rpc_ns over fresh(t), FEEDBACK_QUANTILE)   if |fresh| ≥ FEEDBACK_MIN_SAMPLES
+              = REMOTE_ATTEMPT_ESTIMATE (conservative)                    otherwise
+est_remote(t) = reply(t) + VALIDATION_ESTIMATE;   source = recent | stale | missing</code></pre>
+<p>Refusals and transport failures are traced but never recorded, because they return quickly and would bias the estimate downward. No Jetson queue polling: the Pi only learns from its own reply timings.</p>
+<div class="note limit"><span class="lbl">The exploration problem</span><p>A policy that never tries the helper never learns its reply time, so a conservative estimate can keep a policy local forever. The workstation harness found this directly: with a slow helper the estimator never saw an OK reply.</p></div>
+
+<h3>Helper guards (<code>guards.py</code>, run under the coordinator lock, never block)</h3>
+<p><b><code>TrackingGuard</code></b> keeps the borrowed-work view both guards need: queued keys with their reserved estimate, active keys with <code>dispatch_ns</code>, and completed charges <code>(physical_done_ns, service_ns)</code>. Hooks: <code>reserve(key, t)</code> at admission, <code>recheck(key, t)</code> at dispatch, <code>on_dispatch</code>, <code>charge</code> at completion (always), <code>release</code> on any exit that never dispatched.</p>
+<h4>B3 FixedAllowanceGuard</h4>
+<pre><code>usage(t) = Σ queued E3  +  Σ active max(E3, t − dispatch)  +  Σ service of charges with t − W3 &lt; done ≤ t
+reserve:  refuse FIXED_ALLOWANCE if usage(t) + E3 &gt; A3      (equality admitted; A3 = 0 refuses everything)
+recheck:  refuse FIXED_ALLOWANCE if usage(t) &gt; A3           (own reservation already counted)</code></pre>
+<p>A running reservation never drops below elapsed service, so an overrunning job is charged honestly. At completion the estimate is replaced by the actual service.</p>
+<h4>B4 ForegroundGuard</h4>
+<figure>
+<svg viewBox="0 0 900 250" role="img" aria-labelledby="f8bt"><title id="f8bt">B4 serial timeline cursor walk, illustrative numbers</title>
+  <text class="b" x="20" y="22">B4 asks: if this borrowed job is added to one serial timeline, does every unfinished foreground job</text>
+  <text class="b" x="20" y="40">and the next release still finish strictly before its deadline?   (illustrative ms, not measured)</text>
+  <rect x="169.1" y="110" width="90.9" height="30" fill="#fdefe7" stroke="#c4521d"/><text class="xs mid" x="214" y="129">E4 = 25</text>
+  <rect class="hatch" x="260" y="110" width="18.2" height="30"/><text class="xs mid" x="269" y="156">M4</text>
+  <rect x="278.2" y="110" width="54.5" height="30" fill="#e9f2fc" stroke="#2a78d6"/><text class="xs mid" x="305" y="129">A: 15</text>
+  <rect x="460" y="110" width="90.9" height="30" fill="#e9f2fc" stroke="#2a78d6"/><text class="xs mid" x="505" y="129">B: 25</text>
+  <line class="axis" x1="60" y1="150" x2="860" y2="150"/>
+  <polygon points="96.4,150 91,162 101.8,162" fill="#2a78d6"/><text class="xs mid" x="96" y="176">A released −20</text><text class="xs mid" x="96" y="189">(running)</text>
+  <line class="ln" x1="169.1" y1="146" x2="169.1" y2="154"/><text class="xs mid" x="169" y="176">t = 0</text>
+  <line x1="460" y1="96" x2="460" y2="160" stroke="#b3261e" stroke-width="1.5" stroke-dasharray="4 3"/><text class="xs mid" x="460" y="176">A deadline 80</text><text class="xs mid" x="460" y="189">B next release 80</text>
+  <line x1="805.5" y1="96" x2="805.5" y2="160" stroke="#b3261e" stroke-width="1.5" stroke-dasharray="4 3"/><text class="xs mid" x="805" y="176">B deadline 180</text>
+  <text class="xs" x="170" y="72">cursor = t + committed (0) + E4 + M4 = 30</text>
+  <text class="xs" x="300" y="90">after A: 30 + 15 = 45 &lt; 80 ✓ slack 35</text>
+  <text class="xs" x="560" y="90">after B: max(45, 80) + 25 = 105 &lt; 180 ✓</text>
+  <text class="sm" x="20" y="222">Every job fits, so admit (min slack 35). If any job's cursor reached its deadline: refuse FOREGROUND_RISK. A missing or stale snapshot: refuse STALE_FOREGROUND_STATE.</text>
+  <text class="sm" x="20" y="242">The real GPU ran borrowed and foreground work concurrently, so this serial model is conservative and may refuse work the device could absorb.</text>
+</svg>
+<figcaption><b>B4's fit test.</b> At admission, "committed" includes queued borrowed estimates plus what remains of running ones; at the dispatch recheck only the running part counts (the candidate is the FIFO head). Every decision traces the binding job and its slack or deficit.</figcaption>
+</figure>
+<ul>
+<li>Staleness: refuse if there is no snapshot or <code>t − sample_ns ≥ STALE4</code>. <code>STALE4</code> must exceed the publish interval (loader check) and must not exceed the foreground's minimum release gap (the foreground refuses to start otherwise), so at most one release can go unobserved after a sample.</li>
+<li>Remaining service of a queued foreground job is the foreground estimate; of a running one, <code>max(estimate − (sample − start), 0)</code>. The guard does not age it by the sample age (conservative).</li>
+<li>The foreground estimate comes from <i>service</i> time, not response time. A reviewer found that response time would make B4 refuse nearly everything at a 50 ms period, because the timeline adds service on top.</li>
+</ul>
+
+<h3>The foreground stream</h3>
+<p><code>python -m fleetmesh.foreground</code> is a separate Jetson process with its own detector session. It replays a seeded schedule from the shared start anchor: one worker, an in-flight cap counting queued and running jobs, every admitted job runs to completion. A job is on time only if it completes strictly before its deadline; otherwise it is missed with reason <code>LATE</code>, <code>OVERFLOW</code> (cap full at release, never runs) or <code>EXECUTION_FAILED</code>. After every release, start and completion, and every publish interval, it sends a compact JSON snapshot (≤ 2 KB) over UDP to <code>127.0.0.1</code>. The helper's receiver accepts only loopback sources, its own <code>boot_id</code> (so both processes share one monotonic clock), and strictly increasing <code>seq</code>; it keeps only the latest snapshot.</p>
+
+<h3>Implemented versus measured</h3>
+<div class="tw"><table>
+<tr><th>Item</th><th>Status</th></tr>
+<tr><td>B0 to B5, seq-nano, par-nano, estimator, B3/B4 guards, foreground process</td><td><span class="tag t-impl">IMPLEMENTED</span>; suite of 396 tests passed at the merge</td></tr>
+<tr><td>Workstation scenarios P0 to P5, VS, VP1 to VP3, B3 sweep (C1), B4 guard check (C2)</td><td>Ran on a fake shared device (concurrency 1, deliberately serial). Labelled <b>"harness exercised, not a result"</b>.</td></tr>
+<tr><td>Board driver <code>policy_runs boards</code> (budget gate, resume, per-arm clock rules)</td><td>Written; ran only as a loopback stand-in. <span class="tag t-not">NOT RUN</span> on the boards</td></tr>
+<tr><td>Held-out split, scoring thresholds (C4), freeze of any setting</td><td><span class="tag t-not">NOT RUN</span>; waiting on OD1 to OD5</td></tr>
+<tr><td>Measured paired foreground trials</td><td>Used the Week 1 profiling foreground tool and Week 1 helper, not <code>foreground.py</code> and not the B3/B4 guards</td></tr>
+</table></div>
+<div class="note prof"><span class="lbl">Say it plainly</span><p>"The six policies are built on the verified runtime and tested on the workstation. The board comparison has not run, so I won't name a best policy." The open owner decisions: OD1 board parameters, OD2 scoring and data split, OD3 analysis rules, OD4 freezing settings, OD5 whether to keep trying remote during an outage.</p></div>
+</section>
+
+<!-- ============================================================ 9 -->
+<section id="s9">
+<h2><span class="num">9</span>Evidence and measurements</h2>
+<p>Every claim carries one tag: <span class="tag t-meas">MEASURED</span> (boards, with a run label), <span class="tag t-impl">IMPLEMENTED</span>, <span class="tag t-sim">SIMULATED</span>, <span class="tag t-proto">PROTOTYPE</span>, or not run/planned. The deck's badge set is MEASURED, SIMULATED, PLANNED; the final structure adds PROTOTYPE and IMPLEMENTED. Workstation curves from the fake device are never cited as results. Settings are "test-provisional" or "draft"; nothing is frozen.</p>
+<div class="note prof"><span class="lbl">Which code produced which number</span><p>The performance numbers (CPU/CUDA, load knee, constrained link, paired foreground) came from the Week 1 tools and the Week 1 helper at revision <code>c0c22b3</code>: a first-attempt endpoint, one worker, no dedup or retry. The runtime with admission, dedup, retry and fallback (revision <code>ef30efa</code>) was measured for <i>correctness</i> on the boards (31/31), plus preflight timings. Know this distinction; it is a likely deep question.</p></div>
+
+<h3 id="s9-cuda">9.1 CPU versus CUDA: only the accelerator makes borrowing pay</h3>
+<figure>
+<svg viewBox="0 0 900 340" role="img" aria-labelledby="f91t"><title id="f91t">Warm service p50 by board, model and threads</title>
+  <g class="grid"><line x1="230" y1="20" x2="230" y2="276"/><line x1="348.2" y1="20" x2="348.2" y2="276"/><line x1="466.4" y1="20" x2="466.4" y2="276"/><line x1="584.5" y1="20" x2="584.5" y2="276"/><line x1="702.7" y1="20" x2="702.7" y2="276"/></g>
+  <text class="xs mid" x="230" y="292">0</text><text class="xs mid" x="348.2" y="292">100</text><text class="xs mid" x="466.4" y="292">200</text><text class="xs mid" x="584.5" y="292">300</text><text class="xs mid" x="702.7" y="292">400 ms</text>
+  <text class="sm end" x="220" y="40">Pi · Tiny · 1 thread</text><rect class="s1" x="230" y="25" width="323.5" height="22" rx="3"><title>Pi Tiny 1 thread: 273.7 ms p50</title></rect><text class="sm" x="559" y="40">273.7</text>
+  <text class="sm end" x="220" y="72">Pi · Tiny · 4 threads</text><rect class="s1" x="230" y="57" width="122.6" height="22" rx="3"><title>Pi Tiny 4 threads: 103.7 ms p50</title></rect><text class="sm" x="358" y="72">103.7</text>
+  <text class="sm end" x="220" y="104">Pi · Nano · 1 thread</text><rect class="s1" x="230" y="89" width="106.8" height="22" rx="3"><title>Pi Nano 1 thread: 90.4 ms p50</title></rect><text class="sm" x="342" y="104">90.4</text>
+  <text class="sm end" x="220" y="136">Pi · Nano · 4 threads</text><rect class="s1" x="230" y="121" width="60.2" height="22" rx="3"><title>Pi Nano 4 threads: 50.9 ms p50</title></rect><text class="sm" x="296" y="136">50.9</text>
+  <text class="sm end" x="220" y="168">Jetson CPU · Tiny · 1 thread</text><rect class="s2" x="230" y="153" width="495.9" height="22" rx="3"><title>Jetson CPU Tiny 1 thread: 419.6 ms p50</title></rect><text class="sm" x="731" y="168">419.6</text>
+  <text class="sm end" x="220" y="200">Jetson CPU · Tiny · 6 threads</text><rect class="s2" x="230" y="185" width="119" height="22" rx="3"><title>Jetson CPU Tiny 6 threads: 100.7 ms p50</title></rect><text class="sm" x="355" y="200">100.7</text>
+  <text class="sm end" x="220" y="232">Jetson CUDA · Tiny · 1 thread</text><rect class="s3" x="230" y="217" width="29.3" height="22" rx="3"><title>Jetson CUDA Tiny 1 thread: 24.8 ms p50</title></rect><text class="sm" x="265" y="232">24.8</text>
+  <text class="sm end" x="220" y="264">Jetson CUDA · Tiny · 6 threads</text><rect class="s3" x="230" y="249" width="29.5" height="22" rx="3"><title>Jetson CUDA Tiny 6 threads: 25.0 ms p50</title></rect><text class="sm" x="265" y="264">25.0</text>
+  <text class="b" x="420" y="238">4.1× = 100.65 / 24.78 (6-thread CPU vs CUDA)</text>
+  <rect class="s1" x="230" y="306" width="12" height="12"/><text class="sm" x="248" y="317">Pi CPU (ORT 1.22.0)</text>
+  <rect class="s2" x="400" y="306" width="12" height="12"/><text class="sm" x="418" y="317">Jetson CPU (ORT 1.22.0)</text>
+  <rect class="s3" x="590" y="306" width="12" height="12"/><text class="sm" x="608" y="317">Jetson CUDA (ORT 1.32.0)</text>
+  <text class="xs" x="230" y="336">Service p50 = decode + preprocess + ONNX + postprocess. 640 samples per configuration (64 images × 10 repetitions, 10 warmups).</text>
+</svg>
+<figcaption><span class="tag t-meas">MEASURED</span> Runs <code>week1-cpu-warm-c0c22b3-20261126T205636Z</code> and <code>week1-jetson-accel-3fea0df-20261126T212015Z</code>. The Jetson CPU ties the Pi (100.7 vs 103.7 ms); CUDA is 4.1× faster than six CPU threads and 16.9× faster than one.</figcaption>
+</figure>
+<ul>
+<li><b>Proof it ran on the GPU:</b> the ORT profiler put all 2178 node events on <code>CUDAExecutionProvider</code>, none on CPU. A silent CPU fallback is a known trap; checking the provider list alone is not enough.</li>
+<li><b>Amdahl:</b> on CUDA, decode (5.5 ms), preprocess (1.9 to 2.5 ms) and postprocess (4.1 ms) are about half the 25 ms service time. The ONNX stage alone is about 7× faster than six-thread CPU. That limits what TensorRT could add.</li>
+<li><b>Version trap:</b> onnxruntime-gpu 1.31.1 loads but fails on Orin with <code>cudaErrorNoKernelImageForDevice</code> (no sm_87 kernel); 1.32.0 works. Wheel choice must be proven by running a model.</li>
+<li><b>Numerics:</b> CUDA (TF32 on) is not bit-identical to CPU: max differences 3.4e-4 in confidence and 1.2e-4 in coordinates, inside the approved 1e-3 cross-provider tolerance. Same-provider checks stay exact.</li>
+<li><b>Caveats:</b> CPU and CUDA used different ORT versions (1.22.0 vs 1.32.0); 25 W mode; first CUDA inference takes about 0.7 s, so the helper warms before reporting ready.</li>
+</ul>
+
+<h3 id="s9-load">9.2 Load knee and the constrained link</h3>
+<figure>
+<svg viewBox="0 0 900 370" role="img" aria-labelledby="f92t"><title id="f92t">Completed versus offered requests per second, normal and constrained link</title>
+  <rect x="326" y="50" width="64" height="260" fill="#f4f2ed"/>
+  <text class="xs mid" x="358" y="44">knee 16–20/s</text>
+  <g class="grid"><line x1="70" y1="258" x2="630" y2="258"/><line x1="70" y1="206" x2="630" y2="206"/><line x1="70" y1="154" x2="630" y2="154"/><line x1="70" y1="102" x2="630" y2="102"/><line x1="70" y1="50" x2="630" y2="50"/></g>
+  <line class="axis" x1="70" y1="310" x2="630" y2="310"/><line class="axis" x1="70" y1="50" x2="70" y2="310"/>
+  <text class="xs end" x="62" y="314">0</text><text class="xs end" x="62" y="262">5</text><text class="xs end" x="62" y="210">10</text><text class="xs end" x="62" y="158">15</text><text class="xs end" x="62" y="106">20</text><text class="xs end" x="62" y="54">25</text>
+  <text class="xs mid" x="70" y="326">0</text><text class="xs mid" x="150" y="326">5</text><text class="xs mid" x="230" y="326">10</text><text class="xs mid" x="310" y="326">15</text><text class="xs mid" x="390" y="326">20</text><text class="xs mid" x="470" y="326">25</text><text class="xs mid" x="550" y="326">30</text><text class="xs mid" x="630" y="326">35</text>
+  <text class="sm mid" x="350" y="346">offered requests per second</text>
+  <text class="sm" x="12" y="34">completed per second</text>
+  <path d="M70,310 L470,50" stroke="#b3afa5" stroke-width="1.2" stroke-dasharray="5 4" fill="none"/>
+  <text class="xs" x="478" y="60">completed = offered</text>
+  <polyline points="134,268.3 198,226.7 275.1,176.6 328.1,142.5 390,107.6 451,97.4 586.2,141.2" fill="none" stroke="#2a78d6" stroke-width="2"/>
+  <g fill="#2a78d6" stroke="#fff" stroke-width="2">
+    <circle cx="134" cy="268.3" r="5"><title>offered 4.00, completed 4.01, 100%, p50 52.2 ms</title></circle>
+    <circle cx="198" cy="226.7" r="5"><title>offered 8.00, completed 8.01, 100%, p50 52.0 ms</title></circle>
+    <circle cx="275.1" cy="176.6" r="5"><title>offered 12.82, completed 12.83, 100%, p50 47.6 ms</title></circle>
+    <circle cx="328.1" cy="142.5" r="5"><title>offered 16.13, completed 16.11, 99.9%, p50 43.8 ms</title></circle>
+    <circle cx="390" cy="107.6" r="5"><title>offered 20.00, completed 19.46, 97.3%, p50 38.9 ms</title></circle>
+    <circle cx="451" cy="97.4" r="5"><title>offered 23.81, completed 20.44, 85.8%, p50 35.3 ms</title></circle>
+    <circle cx="586.2" cy="141.2" r="5"><title>offered 32.26, completed 16.23, 50.3%, p50 43.7 ms</title></circle>
+  </g>
+  <polyline points="134,273.2 198,270.5 275.1,269.4 328.1,269.4" fill="none" stroke="#eb6834" stroke-width="2"/>
+  <g fill="#eb6834" stroke="#fff" stroke-width="2">
+    <circle cx="134" cy="273.2" r="5"><title>constrained: offered 4.00, completed 3.54, 88.3%, p50 197 ms</title></circle>
+    <circle cx="198" cy="270.5" r="5"><title>constrained: offered 8.00, completed 3.80, 47.7%, p50 408 ms</title></circle>
+    <circle cx="275.1" cy="269.4" r="5"><title>constrained: offered 12.82, completed 3.90, 30.6%, p50 503 ms</title></circle>
+    <circle cx="328.1" cy="269.4" r="5"><title>constrained: offered 16.13, completed 3.90, 24.3%, p50 510 ms</title></circle>
+  </g>
+  <text class="sm" x="460" y="88" style="fill:#1b1b1a">normal link</text>
+  <text class="sm" x="340" y="292" style="fill:#1b1b1a">10 Mbit/s, +20 ms (Pi egress)</text>
+  <rect class="s1" x="650" y="60" width="12" height="12"/><text class="sm" x="668" y="71">normal direct link</text>
+  <rect class="s2" x="650" y="82" width="12" height="12"/><text class="sm" x="668" y="93">constrained link</text>
+  <text class="xs" x="650" y="126">Normal: 99.9% success at 16.1/s,</text>
+  <text class="xs" x="650" y="140">97.3% at 20/s, 50.3% at 32.3/s.</text>
+  <text class="xs" x="650" y="154">All failures: helper refusals</text>
+  <text class="xs" x="650" y="168">(RESOURCE_EXHAUSTED); no timeouts.</text>
+  <text class="xs" x="650" y="196">Constrained: saturates ≈ 3.9/s;</text>
+  <text class="xs" x="650" y="210">success 88% → 24%; p50 52 → 510 ms;</text>
+  <text class="xs" x="650" y="224">helper saw only OK attempts.</text>
+  <text class="xs" x="650" y="252">Hover a point for its numbers.</text>
+</svg>
+<figcaption><span class="tag t-meas">MEASURED</span> Normal link: <code>week1-load-pilot-20261126T214615Z</code> (21-trial sweep, 3 balanced blocks, 1 helper worker, 4 client workers, cap 4, 5 s timeout). Constrained: <code>week1-constrained-c0c22b3-20261127T010554Z</code> (12 trials, same schedules). Median of per-trial values.</figcaption>
+</figure>
+<div class="tw"><table>
+<tr><th class="n">Offered/s</th><th class="n">Completed/s</th><th class="n">Success</th><th class="n">p50 / p95 / p99 ms</th><th class="n">Constrained completed/s</th><th class="n">Constrained success</th><th class="n">Constrained p50 ms</th></tr>
+<tr><td class="n">4.00</td><td class="n">4.01</td><td class="n">100%</td><td class="n">52.2 / 58.8 / 62.4</td><td class="n">3.54</td><td class="n">88.3%</td><td class="n">197</td></tr>
+<tr><td class="n">8.00</td><td class="n">8.01</td><td class="n">100%</td><td class="n">52.0 / 58.1 / 63.4</td><td class="n">3.80</td><td class="n">47.7%</td><td class="n">408</td></tr>
+<tr><td class="n">12.82</td><td class="n">12.83</td><td class="n">100%</td><td class="n">47.6 / 56.7 / 61.3</td><td class="n">3.90</td><td class="n">30.6%</td><td class="n">503</td></tr>
+<tr><td class="n">16.13</td><td class="n">16.11</td><td class="n">99.9%</td><td class="n">43.8 / 54.5 / 58.7</td><td class="n">3.90</td><td class="n">24.3%</td><td class="n">510</td></tr>
+<tr><td class="n">20.00</td><td class="n">19.46</td><td class="n">97.3%</td><td class="n">38.9 / 50.1 / 55.5</td><td class="n" colspan="3">not run</td></tr>
+<tr><td class="n">23.81</td><td class="n">20.44</td><td class="n">85.8%</td><td class="n">35.3 / 52.0 / 54.7</td><td class="n" colspan="3">not run</td></tr>
+<tr><td class="n">32.26</td><td class="n">16.23</td><td class="n">50.3%</td><td class="n">43.7 / 54.0 / 57.7</td><td class="n" colspan="3">not run</td></tr>
+</table></div>
+<ul>
+<li><b>Knee between 16 and 20 offered/s.</b> Overload shows as fast refusals, not queueing or timeouts: the one-worker helper has no waiting room and refuses whatever arrives while busy. Completed throughput even rises again under heavy overload (29.0/s at 62.5 offered in the ramp), which is why that number is an overload ceiling, not the knee.</li>
+<li><b>Latency falls as load rises.</b> Helper worker time p50 drops from 47 ms at 4/s to 31 ms at 24/s and 26.6 ms at 62.5/s, close to the 25 ms busy profile. The GPU clock was seen moving between 306 MHz idle and 918 MHz; the cause was not isolated. Lesson: estimators must not use the busy-state 25 ms for sparse requests.</li>
+<li><b>Eight client workers were not run:</b> peak in-flight never exceeded 2 of a cap of 4 and the refusals come from the helper, so more clients add no capacity.</li>
+<li><b>Constrained link:</b> 10 Mbit/s, +20 ms, no extra loss, on Pi egress only, NTP unshaped, shaper removal verified 3 of 3. The mean request is 154 KB, so arithmetic allows about 8/s; measured goodput saturates near 3.9/s (about 48% of nominal). The gap is <b>unexplained</b> (candidates: netem rate accounting with delay, TCP with +20 ms and a 1000-packet queue, partial transfers). The <code>RESOURCE_EXHAUSTED</code> failures there have no matching helper attempt, so they are client or transport side; the source was not isolated. Never say "10 Mbit/s supports 3.9/s".</li>
+</ul>
+<div class="note prof"><span class="lbl">Why a professor cares</span><p>This is the classic offload tradeoff with a measured knee: compute favours the helper, but capacity and the network decide whether it is <i>timely</i>. On a constrained link the bottleneck moves from the helper to the network, which is why placement needs a route-cost estimate and not just "who has the faster chip".</p></div>
+
+<h3 id="s9-fg">9.3 Does borrowing hurt the helper's own job?</h3>
+<figure>
+<svg viewBox="0 0 900 240" role="img" aria-labelledby="f93t"><title id="f93t">Foreground p95 response, helper-only versus shared</title>
+  <g class="grid"><line x1="230" y1="30" x2="230" y2="182"/><line x1="317.5" y1="30" x2="317.5" y2="182"/><line x1="405" y1="30" x2="405" y2="182"/><line x1="492.5" y1="30" x2="492.5" y2="182"/><line x1="580" y1="30" x2="580" y2="182"/></g>
+  <text class="xs mid" x="230" y="198">40</text><text class="xs mid" x="317.5" y="198">45</text><text class="xs mid" x="405" y="198">50</text><text class="xs mid" x="492.5" y="198">55</text><text class="xs mid" x="580" y="198">60 ms</text>
+  <text class="sm end" x="220" y="58">100 ms period · 8/s borrowed</text>
+  <line x1="422.5" y1="54" x2="527.5" y2="54" stroke="#b3afa5" stroke-width="2"/>
+  <circle cx="422.5" cy="54" r="6" fill="#2a78d6" stroke="#fff" stroke-width="2"><title>helper-only p95 51 ms</title></circle>
+  <rect x="524" y="47" width="59.5" height="14" rx="7" fill="#eb6834"><title>shared p95 57 to 60 ms</title></rect>
+  <text class="xs" x="592" y="58">51 → 57–60</text>
+  <text class="sm end" x="220" y="108">100 ms period · 16/s borrowed</text>
+  <line x1="422.5" y1="104" x2="440" y2="104" stroke="#b3afa5" stroke-width="2"/>
+  <circle cx="422.5" cy="104" r="6" fill="#2a78d6" stroke="#fff" stroke-width="2"><title>helper-only p95 51 ms</title></circle>
+  <rect x="436.5" y="97" width="24.5" height="14" rx="7" fill="#eb6834"><title>shared p95 52 to 53 ms</title></rect>
+  <text class="xs" x="470" y="108">51 → 52–53</text>
+  <text class="sm end" x="220" y="158">50 ms period (steady) · 8/s</text>
+  <line x1="304" y1="154" x2="354" y2="154" stroke="#b3afa5" stroke-width="2"/>
+  <rect x="294" y="147" width="19" height="14" rx="7" fill="#2a78d6"><title>helper-only p95 44.0 to 44.4 ms</title></rect>
+  <rect x="350.5" y="147" width="25" height="14" rx="7" fill="#eb6834"><title>shared p95 47.1 to 48.1 ms</title></rect>
+  <text class="xs" x="385" y="158">44 → 47–48 (p99 46 → 52)</text>
+  <circle cx="236" cy="222" r="6" fill="#2a78d6"/><text class="sm" x="248" y="226">helper-only arm</text>
+  <rect x="380" y="215" width="22" height="14" rx="7" fill="#eb6834"/><text class="sm" x="410" y="226">shared arm (range over repeats)</text>
+  <text class="xs" x="660" y="58">Deadline is 100 ms,</text><text class="xs" x="660" y="72">far right of this axis.</text>
+  <text class="xs" x="660" y="100">Misses: 0 of 300 in all 24</text><text class="xs" x="660" y="114">arms at 8/s and 16/s.</text>
+  <text class="xs" x="660" y="142">Heavy pair: steady 0/900 both;</text><text class="xs" x="660" y="156">variable 23 vs 24 of 900,</text><text class="xs" x="660" y="170">all cap-2 overflow.</text>
+</svg>
+<figcaption><span class="tag t-meas">MEASURED</span> Runs <code>week1-paired-c0c22b3-20261126T235708Z</code> (8/s), <code>...20261127T003015Z</code> (16/s), <code>...20261127T014355Z</code> (50 ms period). Borrowing shows up as foreground tail latency, not deadline misses.</figcaption>
+</figure>
+<div class="tw"><table>
+<tr><th>Pair</th><th>Foreground</th><th>Borrowed</th><th>Misses helper-only / shared</th><th class="n">Δ pp</th><th>Borrowed executions overlapping foreground ONNX</th></tr>
+<tr><td>Primary</td><td>100 ms period and deadline, cap 2, 300 offers, steady and variable (40 ms jitter), 3 repeats</td><td>8/s</td><td>0/300 and 0/300 in every arm</td><td class="n">0.0</td><td>36–44%</td></tr>
+<tr><td>Stress</td><td>same</td><td>16/s (the knee)</td><td>0/300 and 0/300</td><td class="n">0.0</td><td>36.3–40.9%</td></tr>
+<tr><td>Heavier</td><td>50 ms period (about half the GPU), 100 ms deadline</td><td>8/s</td><td>steady 0/900 vs 0/900; variable 23/900 vs 24/900 (2.56% vs 2.67%)</td><td class="n">0.00 / +0.11</td><td>60.8–65% steady, 66–68% variable</td></tr>
+</table></div>
+<ul>
+<li>The 8/s and 16/s runs together had 12 pairs and 24 arms (2 rates × 2 regimes × 3 balanced repeats); all 7200 foreground offers returned OK. Arm order alternated, one shared future start anchor, same schedule per regime.</li>
+<li>The heavier pair's variable misses are all <code>OVERFLOW</code> at the cap of 2: a jittered burst finds both slots busy at a 50 ms mean period. They happen at the same rate with and without borrowing (about 2.6% in both arms), so they come from the foreground schedule itself, not the helper. +0.11 pp is inside the repeat-to-repeat spread of one request in 300 (per repeat +0.33, +0.33, −0.33).</li>
+<li>Reading: at these loads the GPU had headroom; contention was real (up to two thirds overlap) but the deadline (4× the 25 ms service, 2× the period) absorbed it. "We have not yet found where borrowing starts to hurt." Next: a tighter deadline, a higher foreground rate, or borrowing at the knee with the heavier foreground.</li>
+</ul>
+<div class="note limit"><span class="lbl">Never say</span><p>"Borrowing does not hurt the helper." Say "at these loads it cost tail latency, not deadline misses." We claim no effect <i>detected</i>, not no effect.</p></div>
+
+<h3 id="s9-rt">9.4 Runtime acceptance: 31 of 31 on the boards</h3>
+<p>The runtime at <code>ef30efa</code> was deployed to both boards (archive digest checked) and driven over ssh with no root, with the approved test-only profile. A scenario catalog (<code>acceptance_scenarios.py</code>) specifies config overrides, fault plans, proxy and probe scripts, schedules and expectations; the trace checker judges each run.</p>
+<div class="tw"><table>
+<tr><th>Scenario</th><th>What it proves</th><th>Board result</th></tr>
+<tr><td>F0a, F0b, F0c</td><td>Matched smoke: local, remote, remote-fallback; Pi CPU vs Jetson CUDA detections</td><td>3/3 each; max difference 2.5e-4 (tolerance 1e-3)</td></tr>
+<tr><td>F10a</td><td>Retry after a refused connect</td><td>Attempt 1 <code>UNAVAILABLE</code> (library, 0.4 ms), attempt 2 OK</td></tr>
+<tr><td>F10b</td><td>Tight profile: no room to retry, feasible fallback</td><td>No retry, local fallback, SUCCESS 593 ms before C</td></tr>
+<tr><td>F11 (×3)</td><td>Reset after admission; the retry attaches</td><td>Attempt 1 <code>UNAVAILABLE</code> in ≈ 38 ms; attempt 2 <code>ATTACHED</code> in 369–377 ms; one dispatch</td></tr>
+<tr><td>F12a</td><td>Slow helper → timeout → fallback (validates H end to end)</td><td><code>DEADLINE_EXCEEDED</code>, fallback, SUCCESS 39.4–40.4 ms before C</td></tr>
+<tr><td>F13</td><td>Duplicate attach</td><td>Attempt 2 <code>ATTACHED</code></td></tr>
+<tr><td>F14 (×3)</td><td>Replay, then retry after E</td><td><code>REPLAYED</code> in 4.8–5.2 ms; after E <code>DEADLINE_EXCEEDED</code> (application) in 4.1–4.3 ms</td></tr>
+<tr><td>F21 (×3)</td><td>Cross-clock late result</td><td><code>REMOTE_FAILED</code> at 602–603 ms against a 600 ms deadline; one expected <code>unobserved_send</code> each</td></tr>
+<tr><td>F18</td><td>Run gate: same-run restart refused, old run <code>RUN_NOT_ACTIVE</code></td><td>Restart exits 1 ("already closed"); old client gets <code>FAILED_PRECONDITION</code></td></tr>
+<tr><td>F5, F7a</td><td>Expiry at entry (see note); queue-overflow refusal</td><td>pass; F7a <code>RESOURCE_EXHAUSTED</code> on two, two executed</td></tr>
+<tr><td>18 more</td><td>F1, F2, F3, F4, F6a, F6b, F7b, F7c, F8a, F8b, F9a, F9b, F10c, F12b, F15, F16, F19, F22: queue expiry, late completion/publish/send, cutoff and freshness, ingress and overflow bounds, non-retryable statuses, execution failure, conflict, bad input with zero dispatch</td><td>all pass, 0 violations</td></tr>
+</table></div>
+<ul>
+<li><b>Coverage:</b> CORE run (13 scenarios, 15 runs) + remaining 18 (24 runs) + repeats of F11 and F14 (4 runs) = the approved 43-run schedule. A rerun after the preflight fix added 12 executions (55 in total). 0 checker violations on every trace.</li>
+<li><b>Preflight (must pass before any scenario):</b> exact revision and proto digest on both boards; live helper with CUDA first; 25 W; firewall readback; reconnect probe p99 2.23 ms (n = 100, allowance 10 ms); handoff overshoot p99 3.19 ms (estimate 25 ms); helper service p50 47.6 ms (5 samples).</li>
+<li><b>Three nominal check breaches, by scenario design, sent to the owner without changing any check:</b> F12a commits 39.4–40.4 ms before C against a "≥ 100 ms before C" check (it waits out the full remote timeout by construction); F10a attempt 2 takes 293.7 ms against a 100 ms check (it includes the scenario's padded helper service); the F8 scenarios pad local service to about 400 ms to build a queue, breaching the 121/146 ms local service check. They mean the per-value timing checks assume ordinary traffic; the scenarios deliberately create extreme timing to exercise a path. Nothing about correctness failed.</li>
+<li><b>What may not be claimed:</b> F17 and F20 have workstation evidence only; the handoff estimate was measured on an idle Pi; the B01 comparison has 3 pairs and none with an empty detection list; most scenarios ran once, so tails (especially F12a's) are unmeasured; the F5 name ("expiry at entry") overstates what its trace shows; every value is test-provisional.</li>
+</ul>
+<div class="note prof"><span class="lbl">Why a professor cares</span><p>Failure semantics are where distributed systems break. A scenario catalog with fault injection, run on the real hardware and judged by an independent trace checker, turns "we handle failures" into checked evidence. Note "B01, B07, B10, B11, B16" in the acceptance docs are <i>matrix row IDs</i>, not policies B0 to B5.</p></div>
+
+<h4>Trace checker rules (<code>trace_check.py</code>)</h4>
+<div class="grid2">
+<div class="card"><h4>Per file and per node</h4><ul>
+<li>Schema v1, common fields, known event types</li>
+<li><code>event_seq</code> strictly increasing; <code>monotonic_ns</code> never backwards</li>
+<li>Past-timestamp fields not later than the event's own clock read</li>
+<li>Exactly one <code>run_start</code> first and <code>run_end</code> last; one run ID; equal <code>proto_sha256</code> on both nodes</li>
+</ul><h4>Requester</h4><ul>
+<li>Unique offers; exactly one <code>app_terminal</code> each</li>
+<li>Attempts only 1 and 2, no repeats; attempt 2 needs a prior attempt-1 <code>UNAVAILABLE</code>, one fitting retry placement (<code>caller_wait &gt; remote_estimate</code>) and no earlier commit</li>
+<li>Every <code>rpc_start</code> has an <code>rpc_end</code>; ≤ 1 fallback; ≤ 1 commit, strictly before cutoff</li>
+<li>A remote result needs an OK <code>rpc_end</code>; retry/fallback flags match the trace; SUCCESS needs a commit</li>
+<li>Local lane: one dispatch, after enqueue, never after expire or refuse; occupancy within caps</li>
+</ul></div>
+<div class="card"><h4>Helper</h4><ul>
+<li>Accept: <code>E − entry == min(validity, rpc_remaining)</code> and <code>w == E</code></li>
+<li>One <code>waiter_end</code> per handler invocation</li>
+<li>≤ 1 dispatch per request, after accept, strictly before E, never after expire or guard refusal; every dispatch has a physical completion</li>
+<li>Cache publication strictly before E; every <code>sent_ok</code> strictly before E and before its waiter deadline</li>
+<li>Occupancy, ingress, ledger keys, live waiters and cache size within the <code>run_start</code> limits</li>
+</ul><h4>Join across nodes (by IDs, never by time)</h4><ul>
+<li>Every Pi OK matches a helper <code>sent_ok</code> with the same disposition and origin</li>
+<li>A helper <code>sent_ok</code> with no Pi attempt is a violation</li>
+<li>A helper <code>sent_ok</code> whose Pi attempt was not OK is an <b><code>unobserved_send</code></b>: counted, not a violation, but a scenario fails unless it expects that exact count (default 0). It is the cross-clock late result of F21.</li>
+</ul></div>
+</div>
+
+<h4>Fault injection</h4>
+<ul>
+<li><b>Fault proxy</b> (<code>fault_proxy.py</code>): userspace TCP proxy on the Pi at 127.0.0.1, no root. Per-connection modes: <code>pass</code>, <code>refuse</code> (accept then reset: client sees a failed connect), <code>refuse_window</code>, <code>reset_after</code> (reset both sides n ms after the request was forwarded), <code>blackhole</code> (read and discard), <code>delay</code>. Each connection emits a <code>fault</code> event; a proxy scenario with no fault event fails (catches a client that bypassed the proxy, which Reviewer pass P3 found).</li>
+<li><b>Hooks</b> (<code>faults.py</code>): helper <code>after_inference_delay</code>, <code>before_publish_delay</code>, <code>before_send_delay</code>, <code>fail_execution</code>; Pi <code>before_commit_delay</code>, <code>extend_local_service</code>. Inert unless <code>--allow-fault-injection</code>; never used for the evaluation experiments E1 to E3. Helper hooks select by request ID or observation ID (the helper never sees the schedule index).</li>
+<li><b>Dedup probe</b> (<code>dedup_probe.py</code>): timed crafted attempts with identity and payload mutations and cancel-after.</li>
+</ul>
+
+<h3 id="s9-tests">9.5 Testing the tests</h3>
+<figure>
+<svg viewBox="0 0 900 300" role="img" aria-labelledby="f95t"><title id="f95t">Layers of verification</title>
+  <rect class="good" x="290" y="10" width="320" height="34" rx="6"/><text class="mid" x="450" y="32">reproduce.py: 299 checks recomputed from raw traces</text>
+  <rect class="w" x="250" y="50" width="400" height="34" rx="6"/><text class="mid" x="450" y="72">Independent review passes (P1, P2, P3, demo, evidence)</text>
+  <rect class="w" x="210" y="90" width="480" height="34" rx="6"/><text class="mid" x="450" y="112">trace_check on every board trace: 0 violations</text>
+  <rect class="jet" x="170" y="130" width="560" height="34" rx="6"/><text class="mid" x="450" y="152">Board acceptance: 31/31 scenarios, 43-run schedule, fault proxy and hooks</text>
+  <rect class="w" x="130" y="170" width="640" height="34" rx="6"/><text class="mid" x="450" y="192">Workstation loopback acceptance (real processes, fake or real detector)</text>
+  <rect class="w" x="90" y="210" width="720" height="34" rx="6"/><text class="mid" x="450" y="232">Mutation testing: deliberate bugs, 84 of 86 killed</text>
+  <rect class="pi" x="50" y="250" width="800" height="34" rx="6"/><text class="mid" x="450" y="272">Unit and integration tests with injected clocks: 396 at the policies merge</text>
+</svg>
+<figcaption><b>Verification stack.</b> Each layer checks the one below it. The talk's line: a passing test suite says little until you check that it fails when the logic is wrong.</figcaption>
+</figure>
+<ul>
+<li><b>Mutation testing:</b> reviewers inserted deliberate bugs on a copy. First helper tests killed 5 of 16 mutants and the requester core 17 of 20. After the first fix pass, 53 of 56; two survivors died once tests were added. After the board-driver fixes, the full set was 86 with 84 killed. The two survivors: one <i>equivalent</i> mutant (nothing can finish an observation before an <code>UNAVAILABLE</code> outcome, so the mutated check can never matter) and one untestable on Windows (the port-reuse option left on). The first harness reused stale bytecode until bytecode writing was disabled.</li>
+<li><b>Review found real defects before hardware:</b> P1 the helper recorded the wrong entry time and admitted already-expired work; P2 a call with no gRPC deadline was admitted, and refusals skipped the end-of-wait event; P3 the board driver would have bypassed the fault proxy and preflight could never pass; the demo slides quoted a 3 s recovery where the recording shows 5.3 s; the preflight service time was one sample (four of five probes refused because the probe timeout equalled the helper cap); a merge of two reviewed branches produced a failing test neither had (a semantic merge conflict); a 64-key fixture dedup cap silently limited sweep points; foreground script mode still sent heartbeats; the reproduction tool wrote into saved evidence once.</li>
+</ul>
+
+<h3 id="s9-repro">9.6 Reproducibility</h3>
+<p><code>python -m fleetmesh.reproduce</code> recomputes every headline number from the <i>raw</i> traces (not the docs) using the project's own validators (<code>trace_check.check</code>, <code>clock_qualification.bound</code>, <code>profile_summary.check_replay</code>, <code>acceptance.compare_b01</code>), compares with every quoted value at the quote's printed precision, and writes PASS, MISMATCH, MISSING or NOTE per row. Offline, read-only, about 10 seconds; exit code nonzero on any mismatch.</p>
+<ul>
+<li>First run: 295 PASS and 5 MISMATCH, all documentation errors (p50 spread "0.3 ms or less" was really up to 1.46 ms; CUDA 4.1× not 4×; overlap ranges). The docs were fixed, not the data.</li>
+<li>Now: 299 PASS (plus 19 NOTE rows) out of 318 rows. Run against the deck data, it flagged the deck's 4.0 speedup against 4.06 (being corrected to 4.1 in the presentation worktree).</li>
+<li>Read-only guarantee: a test hashes every file in every run directory before and after. An earlier version did rewrite one <code>b01-compare.json</code> (content unchanged, timestamp changed); that is recorded.</li>
+</ul>
+<div class="note prof"><span class="lbl">Why a professor cares</span><p>Reproducibility usually means "here is a script". Here it means an independent tool that re-derives each number from raw evidence and found real errors in the writing. Every claim points to a run ID that a script can recompute.</p></div>
+</section>
+
+<!-- ============================================================ 10 -->
+<section id="s10">
+<h2><span class="num">10</span>The simulation and its caveat</h2>
+<p>A discrete-event, seeded, stdlib-only fleet simulator (<code>presentation/sim/fleetmesh_sim</code>). Vehicles release periodic observations with deadlines; Jetson-like helpers have a bounded FIFO, one worker and a periodic foreground task; links have latency, jitter, loss and bandwidth; scenarios fail helpers and degrade links. <b>Measured inputs:</b> Pi Tiny and Nano 4-thread service distributions, Jetson CUDA Tiny service, direct-link RTT. <b>Everything else is assumed:</b> wireless link, payload, workload rates, deadline 140 ms, foreground (100 ms period, 60 ms deadline, cap 2), queue bounds, failure detection, B3/B4 settings, mobility, and the contention model.</p>
+
+<figure>
+<svg viewBox="0 0 900 200" role="img" aria-labelledby="f10at"><title id="f10at">Simulator contention assumption versus measured behaviour</title>
+  <rect class="simf" x="10" y="10" width="430" height="180" rx="10"/>
+  <text class="b" x="26" y="34">Simulator assumes: one shared FIFO worker</text>
+  <rect x="30" y="60" width="44" height="30" fill="#fdefe7" stroke="#c4521d"/><text class="xs mid" x="52" y="79">borrow</text>
+  <rect x="78" y="60" width="44" height="30" fill="#e9f2fc" stroke="#2a78d6"/><text class="xs mid" x="100" y="79">fg</text>
+  <rect x="126" y="60" width="44" height="30" fill="#fdefe7" stroke="#c4521d"/><text class="xs mid" x="148" y="79">borrow</text>
+  <rect x="174" y="60" width="44" height="30" fill="#fdefe7" stroke="#c4521d"/><text class="xs mid" x="196" y="79">borrow</text>
+  <rect x="222" y="60" width="44" height="30" fill="#e9f2fc" stroke="#2a78d6"/><text class="xs mid" x="244" y="79">fg</text>
+  <path class="arr" d="M270,75 L318,75"/>
+  <rect class="w" x="322" y="55" width="100" height="40" rx="6"/><text class="sm mid" x="372" y="80">1 worker</text>
+  <text class="sm" x="26" y="124">Foreground jobs wait behind borrowed ones,</text>
+  <text class="sm" x="26" y="142">so always-borrow policies show large</text>
+  <text class="sm" x="26" y="160">foreground damage (B5 +94 pp).</text>
+  <rect class="good" x="460" y="10" width="430" height="180" rx="10"/>
+  <text class="b" x="476" y="34">Measured Jetson: separate processes, one GPU</text>
+  <text class="xs" x="476" y="60">foreground</text>
+  <rect x="540" y="50" width="40" height="16" fill="#e9f2fc" stroke="#2a78d6"/><rect x="620" y="50" width="40" height="16" fill="#e9f2fc" stroke="#2a78d6"/><rect x="700" y="50" width="40" height="16" fill="#e9f2fc" stroke="#2a78d6"/><rect x="780" y="50" width="40" height="16" fill="#e9f2fc" stroke="#2a78d6"/>
+  <text class="xs" x="476" y="88">borrowed</text>
+  <rect x="552" y="78" width="46" height="16" fill="#fdefe7" stroke="#c4521d"/><rect x="650" y="78" width="46" height="16" fill="#fdefe7" stroke="#c4521d"/><rect x="760" y="78" width="46" height="16" fill="#fdefe7" stroke="#c4521d"/>
+  <text class="sm" x="476" y="124">Work overlaps on the GPU (36–68% of borrowed</text>
+  <text class="sm" x="476" y="142">executions overlapped foreground ONNX), yet</text>
+  <text class="sm" x="476" y="160">0.0 pp extra misses at 8 and 16 borrowed/s.</text>
+</svg>
+<figcaption><b>The caveat in one picture.</b> The simulated foreground damage of always-borrow policies rests on the shared-FIFO assumption. It is an assumption-driven upper bound at this load, not a measurement; the measured pairs contradict it at light load.</figcaption>
+</figure>
+
+<figure>
+<svg viewBox="0 0 900 270" role="img" aria-labelledby="f10bt"><title id="f10bt">City rush hour simulation, mean of seeds 1 to 3</title>
+  <text class="b" x="40" y="20">Timely useful rate (%)</text>
+  <text class="b" x="490" y="20">Foreground miss change (pp)</text>
+  <line class="axis" x1="40" y1="220" x2="420" y2="220"/><line class="axis" x1="490" y1="220" x2="870" y2="220"/>
+  <g class="grid"><line x1="40" y1="40" x2="420" y2="40"/><line x1="40" y1="130" x2="420" y2="130"/><line x1="490" y1="40" x2="870" y2="40"/><line x1="490" y1="130" x2="870" y2="130"/></g>
+  <text class="xs end" x="36" y="44">100</text><text class="xs end" x="36" y="134">50</text><text class="xs end" x="36" y="224">0</text>
+  <text class="xs end" x="486" y="44">100</text><text class="xs end" x="486" y="134">50</text><text class="xs end" x="486" y="224">0</text>
+  <g class="sv">
+    <rect x="60" y="68.3" width="40" height="151.7" rx="3"><title>B0 84.3%</title></rect>
+    <rect x="120" y="152.3" width="40" height="67.7" rx="3"><title>B1 37.6%</title></rect>
+    <rect x="180" y="45.8" width="40" height="174.2" rx="3"><title>B2 96.8%</title></rect>
+    <rect x="240" y="44.7" width="40" height="175.3" rx="3"><title>B3 97.4%</title></rect>
+    <rect x="300" y="45" width="40" height="175" rx="3"><title>B4 97.2%</title></rect>
+    <rect x="360" y="42.3" width="40" height="177.7" rx="3"><title>B5 98.7%</title></rect>
+    <rect x="510" y="219" width="40" height="1" rx="0"><title>B0 0.0 pp</title></rect>
+    <rect x="570" y="62.3" width="40" height="157.7" rx="3"><title>B1 +87.6 pp</title></rect>
+    <rect x="630" y="124.2" width="40" height="95.8" rx="3"><title>B2 +53.2 pp</title></rect>
+    <rect x="690" y="212.1" width="40" height="7.9" rx="3"><title>B3 +4.4 pp</title></rect>
+    <rect x="750" y="216.2" width="40" height="3.8" rx="2"><title>B4 +2.1 pp</title></rect>
+    <rect x="810" y="50.1" width="40" height="169.9" rx="3"><title>B5 +94.4 pp</title></rect>
+  </g>
+  <g class="xs">
+    <text class="xs mid" x="80" y="62">84.3</text><text class="xs mid" x="140" y="146">37.6</text><text class="xs mid" x="200" y="40">96.8</text><text class="xs mid" x="260" y="38">97.4</text><text class="xs mid" x="320" y="38">97.2</text><text class="xs mid" x="380" y="36">98.7</text>
+    <text class="xs mid" x="530" y="212">0.0</text><text class="xs mid" x="590" y="56">87.6</text><text class="xs mid" x="650" y="118">53.2</text><text class="xs mid" x="710" y="206">4.4</text><text class="xs mid" x="770" y="210">2.1</text><text class="xs mid" x="830" y="44">94.4</text>
+    <text class="xs mid" x="80" y="236">B0</text><text class="xs mid" x="140" y="236">B1</text><text class="xs mid" x="200" y="236">B2</text><text class="xs mid" x="260" y="236">B3</text><text class="xs mid" x="320" y="236">B4</text><text class="xs mid" x="380" y="236">B5</text>
+    <text class="xs mid" x="530" y="236">B0</text><text class="xs mid" x="590" y="236">B1</text><text class="xs mid" x="650" y="236">B2</text><text class="xs mid" x="710" y="236">B3</text><text class="xs mid" x="770" y="236">B4</text><text class="xs mid" x="830" y="236">B5</text>
+  </g>
+  <text class="sm" x="40" y="262">City rush hour: 40 vehicles, 5 helpers, load ramps to 1.5× between 60 and 100 s. Right-hand values are an upper bound (shared-FIFO assumption).</text>
+</svg>
+<figcaption><span class="tag t-sim">SIMULATED</span> Means over seeds 1 to 3 (<code>report/data.json</code>). The viewer's index shows seed 1 only, so its numbers differ slightly (for example B0 83.7%). Lab-pair scenario (testbed-like: 1 requester, 1 helper, 0.29 ms RTT, 10 Hz): B0 87.0%, every remote policy 100% (B4 99.9%) at 0 pp, which agrees with the measurements.</figcaption>
+</figure>
+
+<div class="tw"><table>
+<tr><th>Scenario (3-seed mean)</th><th class="n">B0</th><th class="n">B1</th><th class="n">B2</th><th class="n">B3</th><th class="n">B4</th><th class="n">B5</th></tr>
+<tr><td>City rush hour: timely %</td><td class="n">84.3</td><td class="n">37.6</td><td class="n">96.8</td><td class="n">97.4</td><td class="n">97.2</td><td class="n">98.7</td></tr>
+<tr><td>City rush hour: fg pp</td><td class="n">0.0</td><td class="n">+87.6</td><td class="n">+53.2</td><td class="n">+4.4</td><td class="n">+2.1</td><td class="n">+94.4</td></tr>
+<tr><td>Helper failure at t=60: timely %</td><td class="n">92.6</td><td class="n">35.5</td><td class="n">97.4</td><td class="n">99.3</td><td class="n">99.2</td><td class="n">98.6</td></tr>
+<tr><td>Link degradation: timely %</td><td class="n">92.6</td><td class="n">33.8</td><td class="n">89.4</td><td class="n">99.2</td><td class="n">99.2</td><td class="n">99.0</td></tr>
+<tr><td>Lab pair: timely %</td><td class="n">87.0</td><td class="n">100</td><td class="n">100</td><td class="n">100</td><td class="n">99.9</td><td class="n">100</td></tr>
+</table></div>
+<ul>
+<li><b>What it is good for:</b> the mechanism at a scale two boards cannot reach: remote-only saturates helpers, informed admission keeps timeliness high at a small simulated foreground cost, and it agrees with the boards where that can be checked (lab pair).</li>
+<li><b>What it is not:</b> a measurement or prediction. 3 seeds, no confidence intervals; B3 and B4 untuned; the Nano fallback counts as fully useful with no accuracy penalty; and the simulator's "B3" is a fixed reserve plus a depth allowance, not the runtime's rolling service-time allowance.</li>
+</ul>
+<div class="note prof"><span class="lbl">One-line answer</span><p>"Don't trust it for magnitudes. It matches the boards where I can check, and where it is contradicted, on foreground contention, I say so: the measured pairs are the evidence."</p></div>
+</section>
+
+<!-- ============================================================ 11 -->
+<section id="s11">
+<h2><span class="num">11</span>Design decisions and tradeoffs</h2>
+<figure>
+<svg viewBox="0 0 900 230" role="img" aria-labelledby="f11t"><title id="f11t">Clock error models compared</title>
+  <text class="b" x="20" y="20">Example decision: which clock error model? (bound in ms, run week1-clock windows)</text>
+  <g class="grid"><line x1="250" y1="30" x2="250" y2="196"/><line x1="400" y1="30" x2="400" y2="196"/><line x1="550" y1="30" x2="550" y2="196"/><line x1="700" y1="30" x2="700" y2="196"/></g>
+  <text class="xs mid" x="250" y="212">0</text><text class="xs mid" x="400" y="212">5</text><text class="xs mid" x="550" y="212">10</text><text class="xs mid" x="700" y="212">15 ms</text>
+  <text class="sm end" x="240" y="56">Half-span (picked after data)</text>
+  <rect x="250" y="42" width="120" height="22" rx="3" fill="#b3afa5"><title>half-span 4 ms</title></rect><text class="sm" x="410" y="58">4 · REJECTED</text>
+  <text class="sm end" x="240" y="98">Full-span (charges collector time)</text>
+  <rect x="250" y="84" width="480" height="22" rx="3" fill="#d6d2c8"><title>full-span 7 to 16 ms</title></rect>
+  <rect x="250" y="84" width="210" height="22" rx="3" fill="#b3afa5"/><text class="sm" x="738" y="100">7–16 · REJECTED</text>
+  <text class="sm end" x="240" y="140">Fixed 10 ppm (comparison only)</text>
+  <rect x="250" y="126" width="30" height="22" rx="3" fill="#b3afa5"><title>fixed 10 ppm 1 ms</title></rect><text class="sm" x="410" y="142">1 · reported beside</text>
+  <text class="sm end" x="240" y="182">Drift-based (frozen first)</text>
+  <rect x="250" y="168" width="60" height="22" rx="3" fill="#1d7a3a"><title>drift-based 2 ms</title></rect><text class="b" x="410" y="184">2 · ADOPTED</text>
+  <line x1="400" y1="30" x2="400" y2="196" stroke="#b3261e" stroke-width="2" stroke-dasharray="5 4"/>
+  <text class="sm" x="406" y="40" style="fill:#b3261e">5 ms acceptance limit</text>
+</svg>
+<figcaption><b>Method before data.</b> Each card below is decision / alternative / why. This chart shows one of them; the others follow the same pattern.</figcaption>
+</figure>
+
+<div class="dec">
+<div class="card"><div class="t">Monotonic clocks + relative budget</div><div class="r"><b>Alt</b>Synchronised timestamps across hosts</div><div class="r"><b>Why</b>No cross-host subtraction; deadlines immune to sync error; helper converts the budget on its own clock at entry.</div></div>
+<div class="card"><div class="t">Jetson as sole chrony reference</div><div class="r"><b>Alt</b>Cloudflare NTP; wait for another source</div><div class="r"><b>Why</b>Internet root delay ≈ 164 ms vs a 5 ms budget. Only relative alignment is needed.</div></div>
+<div class="card"><div class="t">Drift-based clock bound</div><div class="r"><b>Alt</b>Half-span (4 ms), full-span (7–16 ms)</div><div class="r"><b>Why</b>Those charge collector latency as clock error; drift × source age is what physically limits alignment; model frozen before the qualifying data; reviewer recomputed it.</div></div>
+<div class="card"><div class="t">CUDA as primary Jetson provider (ORT-gpu 1.32.0, 19 pinned packages)</div><div class="r"><b>Alt</b>CPU only; TensorRT too</div><div class="r"><b>Why</b>Jetson CPU only ties the Pi; CUDA gives 4.1×. TensorRT adds 2.4 GB and Amdahl caps its gain; deferred.</div></div>
+<div class="card"><div class="t">1e-3 cross-provider tolerance, TF32 on</div><div class="r"><b>Alt</b>Disable TF32 for a stricter match</div><div class="r"><b>Why</b>Observed 3.4e-4 and 1.2e-4; keeps the default fast path. Same-provider checks stay exact.</div></div>
+<div class="card"><div class="t">Keep 25 W power mode</div><div class="r"><b>Alt</b>Switch to MAXN</div><div class="r"><b>Why</b>Changing a board setting mid-evidence breaks comparability; a labelled MAXN repeat needs separate approval.</div></div>
+<div class="card"><div class="t">Unary gRPC</div><div class="r"><b>Alt</b>Streaming RPC</div><div class="r"><b>Why</b>One attempt = one identity + one deadline, so retry, dedup and timing are checkable per attempt.</div></div>
+<div class="card"><div class="t">One retry, only on UNAVAILABLE, budget-gated; library retries off</div><div class="r"><b>Alt</b>gRPC automatic retries or hedging; retry on timeout</div><div class="r"><b>Why</b>Library retries are invisible to the trace and ignore the budget. Other statuses are deterministic or mean "no"; a timeout already used the wait budget.</div></div>
+<div class="card"><div class="t">Attempt 2 on the run channel with wait_for_ready</div><div class="r"><b>Alt</b>Fresh channel; no waiting</div><div class="r"><b>Why</b>S0 spike: 20/20 reached the server versus 2/20 and 16/20. Settled by experiment, re-checked on Linux.</div></div>
+<div class="card"><div class="t">Handoff estimate H in the dispatch reserve</div><div class="r"><b>Alt</b>Let fallback fail after full-length waits; weaken the recheck</div><div class="r"><b>Why</b>Full-timeout waits end slightly after W; H keeps fallback feasible without skipping a rule. Guarded by a preflight probe that fails the run if exceeded.</div></div>
+<div class="card"><div class="t">Bounded FIFO + fast refusal at the helper</div><div class="r"><b>Alt</b>Unbounded queue</div><div class="r"><b>Why</b>A queue turns overload into lateness. A fast refusal is backpressure that leaves the Pi time to run locally.</div></div>
+<div class="card"><div class="t">Dedup ledger with attach, replay and tombstones</div><div class="r"><b>Alt</b>Re-execute on retry</div><div class="r"><b>Why</b>At most one borrowed dispatch per key; a retry after a reset gets the same work (F11 ATTACHED). Tombstones stop a closed key from ever running again in the run.</div></div>
+<div class="card"><div class="t">Expired work never publishes; charge physical service to completion</div><div class="r"><b>Alt</b>Preempt the GPU job; forget work when callers leave</div><div class="r"><b>Why</b>ONNX work may be nonpreemptible; honest resource accounting needs the full charge; correctness needs "no OK after E".</div></div>
+<div class="card"><div class="t">Probability clip with 2⁻²³ tolerance</div><div class="r"><b>Alt</b>Strict [0, 1] range check</div><div class="r"><b>Why</b>The pinned Tiny produced −2⁻²⁴ in hundreds of entries; strict checks rejected valid output. Non-finite output is still rejected.</div></div>
+<div class="card"><div class="t">Gated fault injection + userspace proxy</div><div class="r"><b>Alt</b>Root-level tc or iptables faults</div><div class="r"><b>Why</b>No root needed, deterministic, traced, inert unless <code>--allow-fault-injection</code>; never in evaluation runs.</div></div>
+<div class="card"><div class="t">B3 and B4 share one requester rule</div><div class="r"><b>Alt</b>Separate tuned requester rules</div><div class="r"><b>Why</b>Any difference between them is then attributable to the helper guard alone.</div></div>
+<div class="card"><div class="t">B4 serial timeline (conservative)</div><div class="r"><b>Alt</b>Model GPU concurrency</div><div class="r"><b>Why</b>Approved as safe; relaxing it is a contract change. Measured concurrency means B4 may refuse absorbable work.</div></div>
+<div class="card"><div class="t">Paired helper-only controls, balanced blocks, keep failed attempts</div><div class="r"><b>Alt</b>Single-arm runs; overwrite failures</div><div class="r"><b>Why</b>Isolates the borrowing effect from schedule noise; order effects balanced; full audit trail.</div></div>
+<div class="card"><div class="t">8 client workers not run</div><div class="r"><b>Alt</b>Run them as planned</div><div class="r"><b>Why</b>In-flight peaked at 2 of 4 and refusals came from the helper; more clients add no capacity.</div></div>
+<div class="card"><div class="t">Run the heavier-foreground pair</div><div class="r"><b>Alt</b>Report the null result only</div><div class="r"><b>Why</b>Tests the boundary instead of assuming it. It still showed no miss penalty.</div></div>
+<div class="card"><div class="t">Nothing frozen; delegated approvals with rules</div><div class="r"><b>Alt</b>Freeze settings to finish the comparison</div><div class="r"><b>Why</b>Project rule: owner approves settings. Plans were adopted on the owner's behalf only if the reviewer approved and no undocumented decision existed.</div></div>
+</div>
+</section>
+
+<!-- ============================================================ 12 -->
+<section id="s12">
+<h2><span class="num">12</span>Anticipated professor Q&amp;A</h2>
+<figure>
+<svg viewBox="0 0 900 120" role="img" aria-labelledby="f12t"><title id="f12t">Answer pattern for Q and A</title>
+  <rect class="pi" x="10" y="20" width="200" height="70" rx="10"/><text class="b mid" x="110" y="48">1 · Claim</text><text class="sm mid" x="110" y="70">one sentence</text>
+  <rect class="good" x="240" y="20" width="200" height="70" rx="10"/><text class="b mid" x="340" y="48">2 · Evidence</text><text class="sm mid" x="340" y="70">tag, run label, n</text>
+  <rect class="warn" x="470" y="20" width="200" height="70" rx="10"/><text class="b mid" x="570" y="48">3 · Limit</text><text class="sm mid" x="570" y="70">what it does not show</text>
+  <rect class="grey" x="700" y="20" width="190" height="70" rx="10"/><text class="b mid" x="795" y="48">4 · Next step</text><text class="sm mid" x="795" y="70">the experiment that would</text>
+  <path class="arr" d="M210,55 L238,55"/><path class="arr" d="M440,55 L468,55"/><path class="arr" d="M670,55 L698,55"/>
+  <text class="sm" x="10" y="112">Keep each answer under 30 seconds. If you don't know, say which run or file would settle it.</text>
+</svg>
+<figcaption><b>Answer pattern.</b> Claim, evidence, limit, next step. Professors reward the limit.</figcaption>
+</figure>
+<div class="btns"><button type="button" id="qa-open">Show all answers</button><button type="button" id="qa-close">Hide all answers</button></div>
+
+<h3>Motivation and scope</h3>
+<details class="qa"><summary>1. Why not always offload to the faster device?</summary><div class="ans"><p>A late answer is worth nothing, the helper can refuse or fail, and the helper's own deadline-bound job pays for what it lends. So we measure both sides: timely useful inference on the Pi over <i>all</i> offered requests, and the change in the Jetson's foreground miss rate. On a constrained link even a fast helper loses: at 10 Mbit/s success fell to 24% at 16/s.</p></div></details>
+<details class="qa"><summary>2. Why these two boards?</summary><div class="ans"><p>The Pi 5 is a capable CPU-only requester; the Orin Nano is the smallest board with a real GPU. That puts the CPU-versus-accelerator question inside the testbed: the Jetson CPU ties the Pi (100.7 vs 103.7 ms), and only CUDA (24.8 ms) makes borrowing pay.</p></div></details>
+<details class="qa"><summary>3. Why offload the whole model instead of splitting layers?</summary><div class="ans"><p>Scope and clean semantics: one request = one identity, one deadline, one result to validate. Splitting would add intermediate tensors on the wire and partial-failure states. With the GPU's ONNX stage at about 12.6 ms and host stages about half the service, whole-model offload already captures most of the gain here. Partitioning is related work, not this project.</p></div></details>
+<details class="qa"><summary>4. Why divide by all offered observations?</summary><div class="ans"><p>So a policy cannot look good by dropping work. Overflow, refusal, expiry, late and invalid outcomes stay in the denominator; one successful fallback counts once.</p></div></details>
+<details class="qa"><summary>5. What exactly is "useful" versus "valid"?</summary><div class="ans"><p>Valid: the result passed structural and identity validation and committed before C. Useful: it also passes the person-detection criterion against COCO annotations (a present image needs a matched person detection over score and IoU thresholds; an absent image needs zero person alarms, ignoring crowd regions). Scoring thresholds and the split are pending owner decision OD2, so board results are timely valid rates.</p></div></details>
+
+<h3>Architecture and protocol</h3>
+<details class="qa"><summary>6. What is the difference between placement and admission?</summary><div class="ans"><p>Placement is the Pi deciding where to try, using its own lane state and recent reply timings, with no queue polling. Admission is the Jetson deciding whether to accept, using its own capacity, dedup ledger and guard. The resource owner always has the final say; the Pi must be ready for a "no" in every mode, including remote-only.</p></div></details>
+<details class="qa"><summary>7. Why unary gRPC rather than streaming?</summary><div class="ans"><p>One attempt carries one identity and one deadline, so retries, deduplication and per-attempt timing can be checked one by one in the trace. Streaming would blur attempt boundaries.</p></div></details>
+<details class="qa"><summary>8. Why doesn't the helper use the Pi's timestamps?</summary><div class="ans"><p>They are different clocks. The Pi sends a remaining budget (duration); the helper reads its own monotonic clock at entry and computes <code>w = t_in + min(validity, gRPC time remaining)</code>. No deadline ever subtracts timestamps across hosts, so clock sync error cannot cause a wrong deadline decision.</p></div></details>
+<details class="qa"><summary>9. What does the helper check before it does any work?</summary><div class="ans"><p>Ten ordered steps: peer is the Pi, ingress count, identity structure plus positive validity plus a usable gRPC deadline, budget left, payload size, SHA-256 of the bytes, JPEG header size without decoding, model manifest digest, run gate, then the coordinator's admission table under one lock. The first failure answers; nothing refused reaches a worker (scenario F19 proved zero dispatch on bad input).</p></div></details>
+<details class="qa"><summary>10. Why is <code>PERMISSION_DENIED</code> sent without a detail?</summary><div class="ans"><p>The failure-reason enum has no peer reason, and adding one would change the v1 wire. So it is a bare status, and the trace records the string <code>PEER_NOT_ALLOWED</code>.</p></div></details>
+
+<h3>Clocks</h3>
+<details class="qa"><summary>11. Why is a 2 ms clock bound good enough? Why not PTP?</summary><div class="ans"><p>No deadline uses wall time. The bound only validates shared start anchors and "the helper covered the requester's run" checks. Requirement: ≤ 5 ms and ≤ 10% of the smallest cross-host margin (2.18 s, so 218 ms). 2 ms passes with a wide gap, so PTP's sub-microsecond precision buys nothing here.</p></div></details>
+<details class="qa"><summary>12. What is in the 2 ms?</summary><div class="ans"><p>Max Pi offset error E = 0.198 ms (|System time| + root dispersion + root delay/2), plus drift: 37.6 ppm (sum over both boards of |Frequency| + Skew) × (worst source age 47.7 s + max sample span 4.1 ms) = 1.79 ms, rounded up to 2 ms. Collector latency is reported, not charged.</p></div></details>
+<details class="qa"><summary>13. Why was the first clock model rejected?</summary><div class="ans"><p>Half-span was picked after seeing a result, which invalidates a pass. Both span models also measure how long the collector takes, not how wrong the clock is. The drift-based model was frozen before the qualifying data and independently recomputed. We disclosed and reversed the post-hoc choice.</p></div></details>
+
+<h3>Failure semantics</h3>
+<details class="qa"><summary>14. Why retry only on <code>UNAVAILABLE</code>?</summary><div class="ans"><p>It is the one connection-level status: refused connect, reset, FIN, killed server all surface as it (spike S0, re-checked on Linux). It arrives fast (0.4 ms refused connect, about 38 ms reset), so budget remains. If the request did reach the helper, dedup makes the retry attach or replay (F11 <code>ATTACHED</code>, one dispatch). Everything else is deterministic (bad input), a deliberate "no" (overload, guards), or a timeout that already consumed the wait budget.</p></div></details>
+<details class="qa"><summary>15. Why not retry on <code>DEADLINE_EXCEEDED</code>?</summary><div class="ans"><p>The attempt's timeout is set to W = C − reserve, so when it fires only the local fallback reserve is left; another remote wait would steal it. A timeout also does not prove the helper stopped working. The right move is the fallback.</p></div></details>
+<details class="qa"><summary>16. Why exactly one retry, never three?</summary><div class="ans"><p>Bounded worst case: the budget math, the trace checker and the identity (attempt ∈ {1, 2}) are all simpler and checkable. The retry must also fit: <code>t + REMOTE_ATTEMPT_ESTIMATE &lt; C − reserve_dispatch(t)</code>, so it never eats the fallback reserve.</p></div></details>
+<details class="qa"><summary>17. Why <code>wait_for_ready=True</code> only on attempt 2?</summary><div class="ans"><p>Attempt 1 should fail fast when the channel is down so the Pi learns quickly. For the retry, S0 showed the run channel without waiting reached the server only 2/20 times (it sat in TRANSIENT_FAILURE), versus 20/20 with waiting (p50 1.9 ms) and 16/20 on a fresh channel. The wait is bounded by the attempt's timeout.</p></div></details>
+<details class="qa"><summary>18. Is this exactly-once?</summary><div class="ans"><p>Exactly-once-style, not distributed exactly-once. Each observation gets exactly one committed outcome, and each (run, request) key gets at most one borrowed dispatch. Work can still be wasted (a timed-out caller's job finishes; a parallel loser runs), and that work is charged and traced.</p></div></details>
+<details class="qa"><summary>19. What happens if the Pi retries after the helper already ran the job?</summary><div class="ans"><p>The ledger has the key. Running or queued: the retry attaches and gets <code>ATTACHED</code> with origin 1. Finished and cached: <code>REPLAYED</code> (F14 in 4.8–5.2 ms). After E: <code>REQUEST_EXPIRED</code>, no replay, no redispatch. Different content under the same key: <code>IDENTITY_CONFLICT</code>.</p></div></details>
+<details class="qa"><summary>20. What if the helper finishes just after expiry?</summary><div class="ans"><p>No OK and no cache entry. The coordinator publishes only if physical completion and publication are both strictly before E, and each send also needs t &lt; E and t &lt; the waiter's own deadline. A still-live waiter gets <code>DEADLINE_EXCEEDED / REQUEST_EXPIRED</code>. The work keeps its slot and is charged in full. Scenarios F2, F3, F4 checked completion, publication and send at the boundary.</p></div></details>
+<details class="qa"><summary>21. What if the helper crashes and restarts?</summary><div class="ans"><p>It loses its ledger, so it must not accept the old run: the closed-runs file is append-only and fsynced before ready, so restarting with the same run ID fails, and the old run's requests get <code>RUN_NOT_ACTIVE</code> (F18). A new run gets a fresh run ID. The Pi sees <code>UNAVAILABLE</code> during the outage and falls back.</p></div></details>
+<details class="qa"><summary>22. What is an "unobserved_send"?</summary><div class="ans"><p>The helper sent OK, but the Pi had already given up. The gRPC timeout is relative and reaches the helper one one-way delay late, so the helper's w is slightly after the Pi's W. F21 builds exactly that case on purpose (send 150 ms after the Pi deadline and 150 ms before the helper's). The checker counts it and fails a scenario that does not expect it.</p></div></details>
+<details class="qa"><summary>23. How do you guarantee the fallback can still finish?</summary><div class="ans"><p>Before every remote send, the Pi reserves <code>local_reserve + H</code> and caps the wait at <code>W = C − reserve</code>. local_reserve counts queue waves times the local service estimate (121 ms = Pi p99) plus validation. On failure it rechecks <code>t + local_reserve &lt; C</code> and capacity before enqueuing exactly one local attempt. It is an estimate, not a guarantee: F12a committed 40 ms early, and the known 1% LATE_DEADLINE risk is unmeasured in the tail.</p></div></details>
+<details class="qa"><summary>24. Why fail fast at the helper instead of queuing?</summary><div class="ans"><p>A queue converts overload into lateness for everyone. A fast <code>RESOURCE_EXHAUSTED</code> is backpressure: it arrives in milliseconds and leaves the Pi its reserve to run locally. The runtime does have a bounded FIFO, but queued work that reaches E leaves without running the model.</p></div></details>
+<details class="qa"><summary>25. What happens when the link drops mid-call?</summary><div class="ans"><p>The Pi sees <code>UNAVAILABLE</code> (reset, FIN). If the retry fits, attempt 2 goes out with wait_for_ready; if the helper had admitted the work, the retry attaches. If not, fallback. The helper keeps running admitted work, then expires or publishes it by E; the caller's disappearance only removes that waiter.</p></div></details>
+
+<h3>Policies</h3>
+<details class="qa"><summary>26. What is the difference between B3 and B4?</summary><div class="ans"><p>Same requester rule (fastest among cutoff-screened routes); different helper guard. B3 caps borrowed GPU service in a rolling window (queued estimates + running max(estimate, elapsed) + completed actual service). B4 simulates one serial timeline of the committed borrowed work, the candidate, a margin, and the unfinished foreground jobs plus the next release, and refuses if any foreground job would finish at or after its deadline, or if the foreground snapshot is stale.</p></div></details>
+<details class="qa"><summary>27. Why is B4 conservative?</summary><div class="ans"><p>It assumes borrowed and foreground work run serially, but the Jetson GPU ran them concurrently (36–68% overlap) with no extra misses. So B4 may refuse work the device could absorb. It also does not age remaining service by the sample age. Relaxing it is a contract change for the owner.</p></div></details>
+<details class="qa"><summary>28. Which policy is best?</summary><div class="ans"><p>Not measured on the boards, so I won't name one. The policies are implemented and workstation-tested with a fake serial device, which is the opposite of the measured GPU, so those curves are "harness exercised, not a result". The simulation suggests informed admission keeps timeliness high at small foreground cost, but its foreground numbers are an upper bound.</p></div></details>
+<details class="qa"><summary>29. Why does the estimator ignore refusals and failures?</summary><div class="ans"><p>They return quickly and would drag the reply-time estimate down, making remote look faster exactly when the helper is overloaded. Only OK replies are recorded; with too few fresh samples it falls back to the conservative calibrated estimate.</p></div></details>
+<details class="qa"><summary>30. What is the probing problem?</summary><div class="ans"><p>A policy that never sends remote work never learns the helper's reply time, so a pessimistic estimate can keep it local forever. The harness hit this with a slow helper. A fix would be explicit exploration (occasional probes); it is a stated limit, not implemented.</p></div></details>
+<details class="qa"><summary>31. Why does the requester keep trying remote while the channel is in TRANSIENT_FAILURE?</summary><div class="ans"><p>Remote stays eligible until the channel is SHUTDOWN; attempt 1 fails fast in that state so the cost is small. Whether to stop trying during an outage is open owner decision OD5, deliberately not implemented.</p></div></details>
+
+<h3>Measurements</h3>
+<details class="qa"><summary>32. How do you know inference actually ran on the GPU?</summary><div class="ans"><p>ONNX Runtime's profiler recorded all 2178 node events on <code>CUDAExecutionProvider</code> and none on CPU. Session providers alone can hide a silent CPU fallback.</p></div></details>
+<details class="qa"><summary>33. Is part of the 4.1× an ONNX Runtime version effect?</summary><div class="ans"><p>Possibly in part: CPU used ORT 1.22.0 and CUDA 1.32.0. A CPU profile on 1.32 would settle it. But the ONNX stage alone is about 7× faster, which no version change on CPU is likely to close.</p></div></details>
+<details class="qa"><summary>34. Why not TensorRT?</summary><div class="ans"><p>Its runtime is 2.4 GB, over the approved download budget, and the PyPI wheel has no TensorRT provider. Also Amdahl: host stages (decode, preprocess, postprocess) are already about half the 25 ms, so a faster model stage has limited end-to-end gain. Future work.</p></div></details>
+<details class="qa"><summary>35. CPU and CUDA outputs differ. Does that matter?</summary><div class="ans"><p>They match one to one by class and box, within 3.4e-4 confidence and 1.2e-4 coordinates (TF32 is on). The approved cross-provider tolerance is 1e-3; same-provider checks remain exact. The runtime B01 comparison agreed within 2.5e-4. Limit: 3 pairs, none with an empty detection list.</p></div></details>
+<details class="qa"><summary>36. Why does latency fall as load rises?</summary><div class="ans"><p>The helper's worker p50 drops from 47 ms at 4/s to 31 ms at 24/s. The GPU clock was seen moving between 306 MHz idle and 918 MHz under load, which is consistent with frequency scaling (DVFS) running sparse requests on a slow-clocked GPU. The cause was not isolated. Implication: don't use the busy-state 25 ms estimate for sparse traffic.</p></div></details>
+<details class="qa"><summary>37. Isn't 0.0 pp just a loose deadline?</summary><div class="ans"><p>Partly. The foreground deadline is 100 ms, four times the 25 ms service. That is why we also report tails (p95 51 → 57–60 ms at 8/s) and ran a heavier pair at a 50 ms period, which still showed no miss penalty. We have not found where borrowing starts to hurt; the next test is a tighter deadline or a higher rate.</p></div></details>
+<details class="qa"><summary>38. Did borrowed and foreground work really overlap?</summary><div class="ans"><p>Yes. Both are on the Jetson's single clock, and the pair summary counted borrowed ONNX intervals overlapping foreground ONNX intervals: 36–44% at 8/s, 36.3–40.9% at 16/s, 60.8–68% at the 50 ms period.</p></div></details>
+<details class="qa"><summary>39. Is +0.11 pp significant?</summary><div class="ans"><p>No: 23 versus 24 of 900, all cap-2 overflows that also occur without borrowing, and per-repeat deltas of +0.33, +0.33, −0.33 pp. It is inside the repeat spread of one request in 300. We claim "no effect detected at these loads", not "no effect".</p></div></details>
+<details class="qa"><summary>40. Why 3.9/s on a 10 Mbit/s link when arithmetic says about 8?</summary><div class="ans"><p>Unexplained. Candidates: netem rate accounting of large segments with delay, TCP behaviour with +20 ms and a 1000-packet netem queue, partial transfers of failed requests. The refusals there have no helper attempt, so they are client or transport side. We quote 3.9/s only as this shaped configuration's ceiling.</p></div></details>
+<details class="qa"><summary>41. Which code produced the knee and the foreground numbers?</summary><div class="ans"><p>The Week 1 profiling tools and helper at revision <code>c0c22b3</code>: a first-attempt endpoint with one worker and no dedup or retry. The full runtime (<code>ef30efa</code>) was tested on the boards for correctness (31/31) and preflight timings (service p50 47.6 ms), not for load curves. A load sweep on the runtime is future work.</p></div></details>
+
+<h3>Methodology and verification</h3>
+<details class="qa"><summary>42. Does passing each scenario once bound the tails?</summary><div class="ans"><p>No. Repeated scenarios varied by a few ms (F11 attach 369–377 ms, F21 602–603 ms), which says the paths are stable, but a single pass does not measure tail risk. F12a, the one case with a known tail risk, ran twice.</p></div></details>
+<details class="qa"><summary>43. What are the three nominal breaches?</summary><div class="ans"><p>Per-value timing checks from the test-profile package that scenario design breaks on purpose: F12a commits 40 ms before C (check: ≥ 100 ms), because it waits out the full remote timeout; F10a attempt 2 takes 294 ms (check: ≤ 100 ms) because it includes padded helper service; the F8 scenarios pad local service to about 400 ms to build a queue. No check was changed; they went to the owner for review. Correctness checks all passed.</p></div></details>
+<details class="qa"><summary>44. How do you know your tests are any good?</summary><div class="ans"><p>Mutation testing: reviewers injected deliberate bugs. The first suites killed only 5 of 16 and 17 of 20, which drove new tests; after fixes 84 of 86 died. The two survivors are an equivalent mutant and one untestable on Windows. Independent reviews also caught real defects (expired work admitted, missing-deadline calls admitted, driver bypassing the fault proxy).</p></div></details>
+<details class="qa"><summary>45. Why should I trust your numbers?</summary><div class="ans"><p>An independent tool recomputes every quoted number from the raw traces with the project's own validators and flags any mismatch at the printed precision. It found 5 documentation errors, which we fixed in the docs, not the data; it now gives 299 PASS. It is read-only, verified by hashing the evidence before and after.</p></div></details>
+<details class="qa"><summary>46. Why trust the simulation?</summary><div class="ans"><p>Not for magnitudes. Only service times and RTT are measured; the rest is assumed, including a shared FIFO for foreground and borrowed work that the measured GPU contradicts. It agrees with the boards on the lab-pair scenario. It is there to show saturation and admission at a scale two boards cannot reach.</p></div></details>
+
+<h3>Limitations and next steps</h3>
+<details class="qa"><summary>47. What is the biggest limitation?</summary><div class="ans"><p>Scope of evidence: two boards, one helper, one direct link, one model family, 25 W, about two days of runs, and no board comparison of the policies. Settings are test-provisional, not frozen; the held-out split and scoring are pending. The foreground result holds only at a 100 ms deadline with 10/s and 20/s foregrounds. The demo is a prototype without dedup, bounded FIFO or retry.</p></div></details>
+<details class="qa"><summary>48. What would you do next?</summary><div class="ans"><p>First, a tighter foreground regime to find where borrowing hurts; that turns the null result into a tradeoff and gives B3 and B4 something to separate. Then the held-out board comparison of B0 to B5 (needs OD1 to OD5), policies on the constrained link, the Nano sequential and parallel fallback experiments, TensorRT, a Wi-Fi comparison, and multiple helpers.</p></div></details>
+<details class="qa"><summary>49. Is it secure?</summary><div class="ans"><p>For an isolated testbed only: plaintext gRPC, helper bound to its exact address, an application peer check, Pi-only firewall rules, digests on inputs and model, bounded sizes and counts against resource exhaustion. No TLS or authentication; a real deployment would need mTLS.</p></div></details>
+<details class="qa"><summary>50. Why one helper worker?</summary><div class="ans"><p>Every run used one helper worker (load pilot, paired trials, test profile); the docs do not argue for it as a final design. It keeps capacity and occupancy easy to verify, and CUDA service did not depend on ORT thread count (24.8 vs 25.0 ms). Whether more workers or batching would move the knee is untested.</p></div></details>
+</section>
+
+<!-- ============================================================ 13 -->
+<section id="s13">
+<h2><span class="num">13</span>Cheat sheet and glossary</h2>
+<figure>
+<svg viewBox="0 0 900 500" role="img" aria-labelledby="f13t"><title id="f13t">Latency ladder on a log scale</title>
+  <text class="b" x="20" y="18">The latency ladder (log scale, ms)</text>
+  <line class="axis" x1="120" y1="30" x2="120" y2="480"/>
+  <g class="grid"><line x1="120" y1="480" x2="880" y2="480"/><line x1="120" y1="390" x2="880" y2="390"/><line x1="120" y1="300" x2="880" y2="300"/><line x1="120" y1="210" x2="880" y2="210"/><line x1="120" y1="120" x2="880" y2="120"/><line x1="120" y1="30" x2="880" y2="30"/></g>
+  <text class="xs end" x="112" y="484">0.1</text><text class="xs end" x="112" y="394">1</text><text class="xs end" x="112" y="304">10</text><text class="xs end" x="112" y="214">100</text><text class="xs end" x="112" y="124">1000</text><text class="xs end" x="112" y="34">10 000</text>
+  <g>
+    <circle cx="120" cy="438.4" r="6" class="s1"/><text x="140" y="442.4"><tspan class="b">0.29</tspan> ICMP round trip on the direct CAT6A link</text>
+    <circle cx="120" cy="362.9" r="6" class="s1"/><text x="140" y="366.9"><tspan class="b">2</tspan> clock bound (drift-based, ≤ 5 ms required)</text>
+    <circle cx="120" cy="344.7" r="6" class="s1"/><text x="140" y="348.7"><tspan class="b">3.19</tspan> handoff overshoot p99 (H budget 25)</text>
+    <circle cx="120" cy="264.5" r="6" class="s3"/><text x="140" y="268.5"><tspan class="b">24.8</tspan> Jetson CUDA Tiny service p50</text>
+    <circle cx="120" cy="235.6" r="6" class="s3"/><text x="140" y="239.6"><tspan class="b">52</tspan> remote request p50 at 4/s (Pi submit to validated reply)</text>
+    <circle cx="120" cy="208.6" r="6" class="s2"/><text x="140" y="212.6"><tspan class="b">103.7</tspan> Pi Tiny service p50, 4 threads (p99 121 = local estimate)</text>
+    <circle cx="120" cy="146.3" r="6" class="s2"/><text x="140" y="150.3"><tspan class="b">510</tspan> constrained-link p50 at 16/s</text>
+    <circle cx="120" cy="104.2" r="6" class="s2"/><text x="140" y="108.2"><tspan class="b">1500</tspan> test-profile deadline and freshness</text>
+  </g>
+</svg>
+<figcaption><b>Orders of magnitude to remember.</b> Network on a quiet wire is sub-millisecond; GPU inference is tens of ms; CPU inference is about 100 ms; a constrained link adds hundreds.</figcaption>
+</figure>
+
+<h3>Key numbers (all <span class="tag t-meas">MEASURED</span> unless tagged)</h3>
+<div class="grid2">
+<div class="card"><h4>Compute</h4><ul>
+<li>Pi Tiny p50: 273.7 ms (1 thread), <b>103.7 ms</b> (4); Nano 90.4 / <b>50.9 ms</b></li>
+<li>Jetson CPU Tiny: 419.6 (1), <b>100.7 ms</b> (6) at 25 W, 1.344 GHz cap</li>
+<li>Jetson CUDA Tiny: <b>24.8 / 27.5 / 30.4 ms</b> p50/p95/p99; 2178/2178 nodes on CUDA</li>
+<li>Speedup <b>4.1×</b> (4.06) vs 6-thread CPU, 16.9× vs 1 thread</li>
+<li>Cross-provider max diff 3.4e-4 / 1.2e-4 (tolerance 1e-3)</li>
+<li>640 samples per profile (64 images × 10 reps, 10 warmups)</li>
+</ul></div>
+<div class="card"><h4>Load and link</h4><ul>
+<li>Clean to <b>16.1/s</b> (99.9%); <b>knee 16–20/s</b>; 97.3% at 20/s; 50.3% at 32.3/s</li>
+<li>Failures above the knee: helper <code>RESOURCE_EXHAUSTED</code>, no timeouts</li>
+<li>Remote p50 ≈ 52 ms at 4/s, 44 ms at 16/s</li>
+<li>Constrained 10 Mbit/s +20 ms: saturates <b>≈ 3.9/s</b>; success 88% → 24%</li>
+<li>Mean request 154 KB; link 1 GbE; RTT ≈ 0.29 ms</li>
+</ul></div>
+<div class="card"><h4>Foreground</h4><ul>
+<li><b>0 of 300</b> misses in every arm at 8/s and 16/s borrowed: <b>0.0 pp</b></li>
+<li>Foreground p95 51 → 57–60 ms (8/s); 51 → 52–53 (16/s)</li>
+<li>Heavy (50 ms period): steady 0/900; variable 23 vs 24 of 900 (≈ 2.6% both, cap-2 overflow), +0.11 pp</li>
+<li>Overlap 36–44% (8/s), 36.3–40.9% (16/s), 60.8–68% (heavy)</li>
+</ul></div>
+<div class="card"><h4>Runtime and verification</h4><ul>
+<li><b>31/31</b> scenarios, 43-run schedule (55 executions), 0 violations</li>
+<li>F11 attach 369–377 ms; F14 replay 4.8–5.2 ms; F21 602–603 ms</li>
+<li>Reconnect p99 2.23 ms (≤ 10); handoff p99 3.19 ms (≤ 25); service p50 47.6 ms</li>
+<li>3 nominal breaches by design (F12a, F10a, F8)</li>
+<li>Mutation <b>84/86</b>; 396 tests; <b>299</b> recomputed checks</li>
+<li>Clock bound <b>2 ms</b> (1–3 ms in every trial)</li>
+</ul></div>
+<div class="card"><h4>Test-provisional profile</h4><ul>
+<li>Deadline = freshness = 1500 ms; in-flight cap 4</li>
+<li>Local: 1 worker, 4 threads, max pending 11, estimate 121 ms, validation 1 ms</li>
+<li>H 25 ms; remote attempt estimate 100 ms; connect timeout 5000 ms; backoff 20 ms</li>
+<li>Helper: 1 worker, max pending 25, ingress 52 (+2), waiter limit 2, dedup 1024 keys, cache 27 / 81 432 B, ≤ 100 detections</li>
+<li>Reserve at idle: 122 + 25 = <b>147 ms</b></li>
+</ul></div>
+<div class="card"><h4>Simulation <span class="tag t-sim">SIMULATED</span></h4><ul>
+<li>City rush hour timely: B0 84.3, B1 37.6, B2 96.8, B3 97.4, B4 97.2, B5 98.7 %</li>
+<li>Foreground pp: B1 +87.6, B2 +53.2, B3 +4.4, B4 +2.1, B5 +94.4 (upper bound)</li>
+<li>Lab pair: all remote policies ≈ 100% at 0 pp</li>
+<li>Demo <span class="tag t-proto">PROTOTYPE</span>: 200 ms deadline, 6 req/s; recovery about 5 s after helper ready (5.3 s recorded)</li>
+</ul></div>
+</div>
+
+<h3>Formulas on one screen</h3>
+<pre><code>C = min(R + DEADLINE, R + FRESHNESS)                      commit iff t_c &lt; C (strict)
+local_reserve = ceil((pending+active+1)/workers) × S_local + V
+reserve_dispatch = local_reserve + H  (if fallback feasible, else 0)
+W = C − reserve_dispatch;  timeout = W − t_s;  validity = C − t_s
+retry iff attempt 1 UNAVAILABLE, nothing committed, t + REMOTE_EST &lt; W
+fallback iff capacity and t + local_reserve &lt; C
+helper: w = t_in + min(validity, rpc_remaining);  E = w of the first admitted waiter
+publish iff physical_done &lt; E and t_pub &lt; E;  send iff t &lt; E and t &lt; w and call live
+capacity: pending + active &lt; workers + max_pending
+B3: refuse if usage + E3 &gt; A3   B4: refuse if any cursor ≥ deadline, or snapshot age ≥ STALE4</code></pre>
+
+<h3>Never say</h3>
+<ul>
+<li>"Borrowing does not hurt the helper" → say "at these loads it cost tail latency, not misses."</li>
+<li>"10 Mbit/s supports 3.9/s" · "policy X is best" · "exactly-once execution" · "UTC-aligned" · "settings frozen".</li>
+<li>Any workstation curve or simulated foreground number as measured.</li>
+</ul>
+
+<h3>Glossary</h3>
+<dl class="gloss">
+<dt>Observation / offer</dt><dd>One scheduled input (a COCO JPEG) released at R. Every offer gets exactly one <code>app_terminal</code>.</dd>
+<dt>R, D, F, C</dt><dd>Release, application deadline, freshness cutoff, and the cutoff C = min(D, F), all on the Pi monotonic clock.</dd>
+<dt>t_s, W</dt><dd>Send time of an attempt; caller-wait limit W = C − reserve_dispatch.</dd>
+<dt>reserve_dispatch</dt><dd>Time held back for one local fallback: local_reserve + H while fallback is feasible, else 0.</dd>
+<dt>H / HANDOFF_ESTIMATE</dt><dd>Allowance for timeout overshoot plus wake-up after a full-length remote wait (25 ms, test profile).</dd>
+<dt>remaining_validity_ns</dt><dd>Duration C − t_s sent in the request; never a timestamp.</dd>
+<dt>t_in, w, E</dt><dd>Helper entry time; this waiter's deadline; the original work expiry set by the first admission.</dd>
+<dt>Waiter</dt><dd>One handler invocation waiting for a ledger entry's outcome. Several waiters (attempt 1 and 2) can share one entry.</dd>
+<dt>Ledger / tombstone</dt><dd>Per-run table keyed by (run_id, request_id). Closed entries stay as tombstones so a key never dispatches twice.</dd>
+<dt>EXECUTED / ATTACHED / REPLAYED</dt><dd>Disposition: this waiter created the work; joined running work; got a stored result.</dd>
+<dt>origin_attempt_number</dt><dd>The attempt that created the work (1 or 2).</dd>
+<dt>Run gate</dt><dd>One active run ID per helper; closed runs listed in an append-only, fsynced file.</dd>
+<dt>Placement vs admission</dt><dd>Pi's choice of route vs Jetson's choice to accept.</dd>
+<dt>Guard</dt><dd>Helper admission hook: reserve, recheck at dispatch, on_dispatch, charge, release. Common, B3 fixed allowance, B4 foreground.</dd>
+<dt>Foreground stream</dt><dd>The Jetson's own periodic inference job, in a separate process, protected by the guards.</dd>
+<dt>Snapshot</dt><dd>Foreground state (unfinished jobs, next release, sample time, seq, boot_id) sent over loopback UDP, ≤ 2 KB.</dd>
+<dt>Helper-only control / paired trial</dt><dd>Same foreground schedule run without and with borrowing, to measure the delta.</dd>
+<dt>pp</dt><dd>Percentage points: the difference of two percentages.</dd>
+<dt>Knee</dt><dd>Offered rate where completed throughput stops following offered load (16–20/s here).</dd>
+<dt>OVERFLOW</dt><dd>An in-flight cap full at release (requester or foreground); counts as a failure or miss.</dd>
+<dt>unobserved_send</dt><dd>Helper sent OK after the Pi stopped waiting; counted by the checker, expected only in F21.</dd>
+<dt>status_source</dt><dd>ok, library, application, application_invalid: where a gRPC outcome came from.</dd>
+<dt>Canonical code</dt><dd>The standard gRPC status (UNAVAILABLE etc.); the only input to the retry decision.</dd>
+<dt>Rich error model</dt><dd>google.rpc.Status with packed typed details in the <code>grpc-status-details-bin</code> trailer.</dd>
+<dt>wait_for_ready</dt><dd>gRPC call option: wait for the channel to connect (bounded by the timeout) instead of failing fast.</dd>
+<dt>TRANSIENT_FAILURE</dt><dd>gRPC channel state after a connection failure, during backoff.</dd>
+<dt>S0 spike</dt><dd>The experiment that mapped gRPC failure codes and retry reachability.</dd>
+<dt>Preflight</dt><dd>Checks before any scenario: revision, proto digest, CUDA, power mode, firewall, reconnect and handoff probes, service time.</dd>
+<dt>F-IDs vs B-IDs</dt><dd>F0a…F22 are acceptance scenarios; B01…B17 are acceptance matrix rows. Neither is a policy B0–B5.</dd>
+<dt>CORE set</dt><dd>The 13 most important acceptance scenarios run first.</dd>
+<dt>Fault proxy / hooks</dt><dd>Userspace TCP proxy and gated in-process delays or failures used only in tests.</dd>
+<dt>Mutation testing</dt><dd>Insert bugs deliberately; a good test suite fails ("kills" the mutant).</dd>
+<dt>Equivalent mutant</dt><dd>A code change that cannot alter behaviour, so no test can kill it.</dd>
+<dt>reproduce.py</dt><dd>Recomputes quoted numbers from raw traces; PASS, MISMATCH, MISSING, NOTE.</dd>
+<dt>chrony terms</dt><dd>Root delay and dispersion: path delay and error to the reference; Frequency: rate correction; Skew: its uncertainty; ppm: parts per million (1 ppm = 1 µs per second).</dd>
+<dt>Stratum 10 local reference</dt><dd>A chrony server that serves its own clock without an upstream source.</dd>
+<dt>Execution provider</dt><dd>ONNX Runtime backend (CPU, CUDA, TensorRT) that executes graph nodes.</dd>
+<dt>TF32</dt><dd>NVIDIA reduced-precision matmul mode; faster, slightly different numerics.</dd>
+<dt>YOLOX-Tiny / Nano</dt><dd>Small single-stage object detectors; Nano is smaller and faster, used for the Pi fallback variants.</dd>
+<dt>Letterbox, NMS</dt><dd>Resize keeping aspect ratio with padding; non-maximum suppression removes overlapping boxes (class-agnostic, IoU 0.45 here).</dd>
+<dt>test-provisional</dt><dd>Settings approved only for testing, not frozen for evaluation.</dd>
+<dt>OD1–OD5</dt><dd>Open owner decisions: board parameters, scoring and split, analysis rules, freezing, outage behaviour.</dd>
+<dt>Amdahl's law</dt><dd>Speeding up one stage is limited by the stages you didn't speed up.</dd>
+<dt>DVFS</dt><dd>Dynamic voltage and frequency scaling: the GPU clocks down when idle.</dd>
+</dl>
+</section>
+
+<!-- ============================================================ A -->
+<section id="appx">
+<h2><span class="num">A</span>Code versus docs: what I checked and what differs</h2>
+<p>Verified against the code: the proto (identical to the contract), the reason-to-status table (<code>wire_status._CODES</code>), the ten-step entry pipeline order, the capacity rule, the worker step and publish checks, the waiter send check, the reserve, retry gate and fallback recheck formulas, the policy rules (B0 to B5 and both variants), both guard formulas, the foreground snapshot and receiver rules, the loader relations, the trace checker rules and the fault proxy modes. Differences and caveats:</p>
+<div class="tw"><table>
+<tr><th>#</th><th>Finding</th><th>Impact</th></tr>
+<tr><td>1</td><td><code>Coordinator.submit</code> also refuses an attach (QUEUED or RUNNING) when <code>t ≥ w</code>, and checks the run gate before the identity-conflict row. The doc's admission table lists only <code>t ≥ E</code> for attach and starts with the conflict row.</td><td>Stricter than the doc; harmless.</td></tr>
+<tr><td>2</td><td><code>trace_check._retry_fits</code> compares the retry placement's <code>caller_wait_ns</code> with its <code>remote_estimate_ns</code>. In fixed Week 2 modes that is <code>REMOTE_ATTEMPT_ESTIMATE</code>, matching the gate. For Week 3 policies, <code>_placement</code> writes the estimator's view value from the initial decision, while the runtime gate still uses <code>REMOTE_ATTEMPT_ESTIMATE</code>.</td><td>Possible false pass or false failure on policy runs only; board acceptance used the fixed modes, so no board result is affected.</td></tr>
+<tr><td>3</td><td><code>docs/repository-map.md</code> says the acceptance <code>boards</code> driver is "not yet run on hardware"; <code>runtime-acceptance.md</code> records its board runs.</td><td>Stale doc line.</td></tr>
+<tr><td>4</td><td><code>final-structure.md</code> quotes mutation testing as 53 of 56; the latest decisions record (commit <code>c44f4ca</code>) says 84 of 86 with one equivalent and one untestable survivor.</td><td>Use 84/86 (and "from 5/16 and 17/20").</td></tr>
+<tr><td>5</td><td>The committed deck data had a CUDA speedup of 4.0; the data give 4.06 (4.1×). The working copy in the presentation worktree now shows 4.1, uncommitted at the time of writing.</td><td>Say 4.1×.</td></tr>
+<tr><td>6</td><td>Acceptance scenario F5 is named "expiry at entry", but its trace shows two accepts and two OKs, no expiry at entry (the docs say so).</td><td>Don't cite F5 as an expiry demonstration.</td></tr>
+<tr><td>7</td><td>The measured load, constrained and paired results used the Week 1 helper (<code>c0c22b3</code>) and <code>profiling foreground</code>, not the runtime at <code>ef30efa</code> or <code>foreground.py</code>. The paired-trial notes also record no helper-port firewall rule in those runs (INPUT policy ACCEPT), though the specification asks for one; the application peer check still applied.</td><td>Not a contradiction in code, but state it if asked.</td></tr>
+<tr><td>8</td><td>The simulator's "B3" is a fixed reserve plus a depth allowance, not the runtime's rolling service-time allowance; simulator B5 uses a Nano fallback where allowed.</td><td>Simulated B3/B5 are not the runtime's B3/B5.</td></tr>
+<tr><td>9</td><td>Not independently verified here: the raw-trace numbers themselves (I relied on the docs plus the recorded <code>reproduce.py</code> runs, which report 299 PASS), the mutation run logs, and the demo recordings.</td><td>Cite the reproduction record when asked.</td></tr>
+</table></div>
+<p class="meta">Sources: <code>fleetmesh/docs/checkpoint-1/*.md</code>, <code>docs/decisions-and-talking-points.md</code>, <code>performance-profiling.md</code>, <code>runtime-acceptance.md</code>, <code>policy-evaluation.md</code>, <code>reproducibility.md</code>, <code>testbed-setup.md</code>, <code>repository-map.md</code>; <code>src/inference.proto</code>, <code>rpc.py</code>, <code>helper_admission.py</code>, <code>requester_core.py</code>, <code>requester.py</code>, <code>policy.py</code>, <code>guards.py</code>, <code>foreground.py</code>, <code>wire_status.py</code>, <code>faults.py</code>, <code>fault_proxy.py</code>, <code>trace_check.py</code>, <code>clock_qualification.py</code>, <code>detector.py</code>, <code>policy_config.py</code>, <code>runtime_config.py</code>; <code>runs/week2-t0b-package/week2-test-profile.json</code>; <code>runs/reproduce-*/reproduction.json</code>; <code>presentation/final-structure.md</code>, <code>presentation/sim/*.md</code>, <code>report/data.json</code>, <code>presentation/demo/README.md</code>.</p>
+</section>
+</main>
+</div>
+
+<script>
+(function () {
+  var all = function () { return document.querySelectorAll('details.qa'); };
+  var open = document.getElementById('qa-open'), close = document.getElementById('qa-close');
+  if (open) open.addEventListener('click', function () { all().forEach(function (d) { d.open = true; }); });
+  if (close) close.addEventListener('click', function () { all().forEach(function (d) { d.open = false; }); });
+  var links = Array.prototype.slice.call(document.querySelectorAll('nav.toc a'));
+  var map = {};
+  links.forEach(function (a) { map[a.getAttribute('href').slice(1)] = a; });
+  var targets = links.map(function (a) { return document.getElementById(a.getAttribute('href').slice(1)); }).filter(Boolean);
+  if (!('IntersectionObserver' in window)) return;
+  var current = null;
+  var obs = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      if (e.isIntersecting) {
+        if (current) current.classList.remove('active');
+        current = map[e.target.id];
+        if (current) current.classList.add('active');
+      }
+    });
+  }, { rootMargin: '0px 0px -75% 0px' });
+  targets.forEach(function (t) { obs.observe(t); });
+})();
+</script>
+</body>
+</html>
