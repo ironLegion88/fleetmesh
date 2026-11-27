@@ -5,7 +5,19 @@
   "clock": "week1-clock-20261126T205355Z",
   "xprov": "week1-smoke-xprov-c0c22b3-20261126T214407Z",
   "load": "week1-load-pilot-20261126T214615Z",
-  "direct": "week1-direct-c0c22b3"
+  "direct": "week1-direct-c0c22b3",
+  "constrained": "week1-constrained-c0c22b3-20261127T010554Z",
+  "paired8": "week1-paired-c0c22b3-20261126T235708Z",
+  "paired16": "week1-paired-c0c22b3-20261127T003015Z",
+  "pairedh": "week1-paired-c0c22b3-20261127T014355Z",
+  "rt": [
+   "week2-direct-ef30efa-20261127T025722Z",
+   "week2-direct-ef30efa-20261127T030448Z",
+   "week2-direct-ef30efa-20261127T031212Z",
+   "week2-direct-ef30efa-20261127T032107Z"
+  ],
+  "pol": "week3-workstation-e0be2ca-20261127T042129Z",
+  "repro": "reproduce-20261127T044414Z"
  },
  "profiles": [
   {
@@ -826,5 +838,184 @@
    }
   }
  },
- "static": {}
+ "static": {},
+ "repro": {
+  "summary": {
+   "PASS": 299,
+   "NOTE": 19
+  },
+  "constrained": [
+   {
+    "offered": 4.0,
+    "ok_per_s": 3.5385722104664565,
+    "success_pct": 88.33333333333333,
+    "p50": 197.295615,
+    "p95": 317.661729,
+    "p99": 321.518402,
+    "n_p50": 52.212645,
+    "n_p95": 58.816353,
+    "failures": {
+     "RESOURCE_EXHAUSTED": 84
+    }
+   },
+   {
+    "offered": 8.0,
+    "ok_per_s": 3.802393526361989,
+    "success_pct": 47.708333333333336,
+    "p50": 408.138451,
+    "p95": 616.346509,
+    "p99": 742.345041,
+    "n_p50": 52.017407,
+    "n_p95": 58.061853,
+    "failures": {
+     "RESOURCE_EXHAUSTED": 693,
+     "OVERFLOW": 60
+    }
+   },
+   {
+    "offered": 12.82,
+    "ok_per_s": 3.9007949566566698,
+    "success_pct": 30.562770562770563,
+    "p50": 502.591457,
+    "p95": 710.53239,
+    "p99": 790.046693,
+    "n_p50": 47.574161,
+    "n_p95": 56.707994,
+    "failures": {
+     "RESOURCE_EXHAUSTED": 731,
+     "OVERFLOW": 873
+    }
+   },
+   {
+    "offered": 16.13,
+    "ok_per_s": 3.9045149780112864,
+    "success_pct": 24.34573002754821,
+    "p50": 510.473052,
+    "p95": 712.54894,
+    "p99": 808.554836,
+    "n_p50": 43.821152,
+    "n_p95": 54.502324,
+    "failures": {
+     "RESOURCE_EXHAUSTED": 714,
+     "OVERFLOW": 1483
+    }
+   }
+  ],
+  "paired": {
+   "paired8": {
+    "misses_worst_arm": 0,
+    "pp_worst": 0.0,
+    "arms_ok": 7200,
+    "overlap_pct": [
+     40.416666666666664,
+     36.25,
+     37.5,
+     44.30379746835443,
+     40.92827004219409,
+     40.92827004219409
+    ],
+    "fg_p95_base": 51.209611833333334,
+    "steady": {
+     "fg_p95_base": 51.062700666666665,
+     "fg_p95_shared": 58.862762333333336
+    },
+    "variable": {
+     "fg_p95_base": 51.356523,
+     "fg_p95_shared": 57.81752533333333
+    }
+   },
+   "paired16": {
+    "misses_worst_arm": 0,
+    "pp_worst": 0.0,
+    "arms_ok": 7200,
+    "overlap_pct": [
+     36.30705394190871,
+     37.47412008281574,
+     37.47412008281574,
+     40.54621848739496,
+     40.92827004219409,
+     40.421052631578945
+    ],
+    "fg_p95_base": 51.01293283333334,
+    "steady": {
+     "fg_p95_base": 50.70049266666666,
+     "fg_p95_shared": 52.329779333333335
+    },
+    "variable": {
+     "fg_p95_base": 51.325373000000006,
+     "fg_p95_shared": 52.870625999999994
+    }
+   },
+   "pairedh": {
+    "steady": {
+     "misses_base": [
+      0,
+      0,
+      0
+     ],
+     "misses_shared": [
+      0,
+      0,
+      0
+     ],
+     "pp": 0.0,
+     "p95_base": 44.147939,
+     "p95_shared": 47.48237133333333,
+     "p99_base": 46.411080999999996,
+     "p99_shared": 51.925322666666666,
+     "overlap_pct": [
+      64.16666666666667,
+      60.833333333333336,
+      65.0
+     ]
+    },
+    "variable": {
+     "misses_base": [
+      7,
+      8,
+      8
+     ],
+     "misses_shared": [
+      8,
+      9,
+      7
+     ],
+     "pp": 0.1111111111111111,
+     "p95_base": 57.258984,
+     "p95_shared": 59.37198633333333,
+     "p99_base": 73.36612933333333,
+     "p99_shared": 70.69474,
+     "overlap_pct": [
+      65.8119658119658,
+      68.37606837606837,
+      67.52136752136752
+     ]
+    }
+   }
+  },
+  "rt": {
+   "scenarios": 31,
+   "runs": 43,
+   "executions": 55,
+   "pass_runs": [
+    15,
+    24,
+    4,
+    12
+   ],
+   "disagreements": [
+    0,
+    0,
+    0,
+    0
+   ],
+   "service_p50_final": 47.57,
+   "reconnect_p99_final": 2.22684298933018,
+   "overshoot_p99_final": 3.187374
+  },
+  "constrained_helper_statuses": {
+   "OK": 2736
+  },
+  "constrained_helper_worker_p50": 47.276296
+ }
 }

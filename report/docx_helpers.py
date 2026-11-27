@@ -12,7 +12,9 @@ BODY, HEAD = "Cambria", "Calibri"
 BLUE = RGBColor(0x2F, 0x5D, 0x8A)
 GREY = RGBColor(0x59, 0x59, 0x59)
 TAGCOL = {"MEASURED": RGBColor(0x1F, 0x4E, 0x79), "SIMULATED": RGBColor(0xB4, 0x4A, 0x00),
-          "PLANNED": RGBColor(0x59, 0x59, 0x59), "PILOT": RGBColor(0x1F, 0x4E, 0x79), "PENDING": RGBColor(0x9C, 0x00, 0x06)}
+          "IMPLEMENTED": RGBColor(0x38, 0x56, 0x23), "PROTOTYPE": RGBColor(0x54, 0x82, 0x35),
+          "FUTURE": RGBColor(0x59, 0x59, 0x59)}
+ALERT = RGBColor(0x9C, 0x00, 0x06)
 
 
 def set_font(style_or_run, name, size=None, bold=None, italic=None, color=None):
@@ -192,6 +194,11 @@ def table(d, header, rows, widths_cm, text, align=None, font_size=8.5, bold_firs
     for row in t.rows:
         for i, w in enumerate(widths_cm):
             row.cells[i].width = Cm(w)
+    if len(rows) <= 6:  # keep short tables on one page
+        for row in t.rows[:-1]:
+            for c in row.cells:
+                for p in c.paragraphs:
+                    p.paragraph_format.keep_with_next = True
     sp = d.add_paragraph(); sp.paragraph_format.space_after = Pt(4)
     return t
 
@@ -202,7 +209,7 @@ def callout(d, title, lines, fill="FFF2CC", edge="BF9000"):
     cell_borders(c, top=(12, edge), bottom=(12, edge), left=(12, edge), right=(12, edge))
     t.rows[0]._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
     p = c.paragraphs[0]; p.paragraph_format.space_after = Pt(2); p.paragraph_format.keep_with_next = True
-    _run(p, title, bold=True, size=10, font=HEAD, color=TAGCOL["PENDING"] if fill == "FFF2CC" else GREY)
+    _run(p, title, bold=True, size=10, font=HEAD, color=ALERT if fill == "FFF2CC" else GREY)
     for ln in lines:
         q = c.add_paragraph(); q.paragraph_format.space_after = Pt(2); markup(q, ln, size=9.5)
     d.add_paragraph().paragraph_format.space_after = Pt(2)
