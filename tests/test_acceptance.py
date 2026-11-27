@@ -63,7 +63,7 @@ def good_facts():
     return {"pi_revision": "r1", "jetson_revision": "r1", "pi_proto_sha256": "aa", "jetson_proto_sha256": "aa",
             "session_providers": ["CUDAExecutionProvider", "CPUExecutionProvider"], "power_mode": "NV Power Mode: 25W",
             "firewall_readback": "ACCEPT tcp dpt:50051", "reconnect_p99_ms": 12.0, "model_manifest_sha256": "mm",
-            "handoff_overshoot_p99_ms": 2.0, "service_ms_p50": 47.0}
+            "handoff_overshoot_p99_ms": 2.0, "service_ms_p50": 47.0, "service_samples": 5, "probe_refusals": 0}
 
 
 DEPLOYMENT = {"revision": "r1", "port": 50051, "power_mode": "25W", "connect_allowance_ms": 30,
@@ -89,6 +89,11 @@ class PreflightTests(unittest.TestCase):
                             acceptance.evaluate_preflight(good_facts(), missing, PROFILE)))
         self.assertEqual(acceptance.evaluate_preflight(good_facts() | {"handoff_overshoot_p99_ms": 25.0},
                                                        DEPLOYMENT, PROFILE), [])
+
+    def test_a_partial_or_refused_service_sample_fails_preflight(self):
+        for bad in ({"service_samples": 1}, {"service_samples": None}, {"probe_refusals": 4}):
+            problems = acceptance.evaluate_preflight(good_facts() | bad, DEPLOYMENT, PROFILE)
+            self.assertTrue(problems, bad)
 
     def test_each_failure_is_reported(self):
         bad = good_facts() | {"pi_revision": "other", "jetson_proto_sha256": "bb", "power_mode": "MAXN",
@@ -173,7 +178,7 @@ class RealDetectorTimingTests(unittest.TestCase):
         env.measured_service_ms = 40
         plan = acceptance.Scenario(CATALOG["F21"], env).helper_plan()              # requester, offer 0
         self.assertEqual(sorted((f["hook"], f["delay_ms"]) for f in plan["faults"]),
-                         [("after_inference_delay", 60), ("before_send_delay", 280)])
+                         [("after_inference_delay", 60), ("before_send_delay", 350)])
         merged = acceptance.Scenario(CATALOG["F4"], env).helper_plan()             # existing before_send stretch kept
         self.assertEqual(sorted(f["hook"] for f in merged["faults"]), ["after_inference_delay", "before_send_delay"])
         env.measured_service_ms = 10
@@ -291,7 +296,7 @@ class CoreSetTests(unittest.TestCase):
         self.assertEqual(len(acceptance.select_scenarios("full", None)), len(SCENARIOS))
         self.assertEqual([sc["id"] for sc in acceptance.select_scenarios("core", "B01")], ["F0a", "F0b", "F0c"])
         self.assertEqual([sc["id"] for sc in acceptance.select_scenarios("core", "F21")], ["F21"])
-        for needed in ("F0a", "F0b", "F10a", "F11", "F13", "F14", "F5", "F7a", "F18", "F21"):
+        for needed in ("F0a", "F0b", "F10a", "F11", "F13", "F14", "F5", "F7a", "F12a", "F18", "F21"):
             self.assertIn(needed, CORE_IDS)
 
     def test_unrun_scenarios_are_listed_as_not_run(self):
@@ -331,10 +336,13 @@ class OvershootProbeTests(unittest.TestCase):
     def test_probe_reports_percentiles(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            code = acceptance.main(["overshoot-probe", "--n", "10", "--interval-ms", "2"])
+            code = acceptance.main(["overshoot-probe", "--n", "5", "--timeout-ms", "30"])
         data = json.loads(out.getvalue())
-        self.assertEqual((code, data["n"]), (0, 10))
+        self.assertEqual((code, data["n"], data["other_outcomes"]), (0, 5, 0))
         self.assertGreaterEqual(data["p99_ms"], data["p50_ms"])
+        # the sample is the lateness against the Pi deadline of a real library timeout plus the wakeup
+        self.assertGreaterEqual(data["p99_ms"], data["rpc_overshoot_p99_ms"] - 0.001)
+        self.assertEqual(data["timeout_ms"], 30)
         self.assertEqual(acceptance.percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 0.99), 10)
 
 
@@ -356,6 +364,397 @@ class StandInTests(unittest.TestCase):
             self.assertTrue(summary["pass"], summary)
             self.assertEqual(summary["layer"], "loopback stand-in (orchestration only)")
             self.assertTrue((rundir / "commands.txt").read_text().strip())
+
+
+class ConnectTimeoutTrapTests(unittest.TestCase):
+    PROFILE_CONNECT_MS = 5000      # the approved test profile's value
+
+    def test_refusal_scenarios_do_not_wait_for_the_channel_to_become_ready(self):
+        """A refusal window shorter than the connect timeout lets attempt 1 succeed when the window ends (F10a)."""
+        checked = []
+        for sc in SCENARIOS:
+            proxy = sc.get("proxy") or {}
+            specs = [proxy.get("default", {})] + proxy.get("connections", [])
+            if not {"refuse", "refuse_window"} & {spec.get("mode") for spec in specs}:
+                continue
+            checked.append(sc["id"])
+            connect = sc.get("requester", {}).get("connect_timeout_ms", self.PROFILE_CONNECT_MS)
+            self.assertLessEqual(connect, 100, sc["id"])
+        self.assertIn("F10a", checked)
+
+    def test_the_connect_override_reaches_the_requester_config(self):
+        profile = copy.deepcopy(BASE_CONFIG)
+        profile["requester"]["connect_timeout_ms"] = self.PROFILE_CONNECT_MS
+        scn = acceptance.Scenario(CATALOG["F10a"], make_env(base_config=profile))
+        self.assertEqual(json.loads(scn.config_bytes)["requester"]["connect_timeout_ms"], 100)
+
+
+class LateSendTests(unittest.TestCase):
+    def derive(self, measured):
+        env = make_env(detector="tiny", measured_service_ms=measured)
+        return acceptance.Scenario(CATALOG["F21"], env).sc["late_send"]
+
+    def test_margins_hold_for_the_measured_service(self):
+        for measured in (None, 20, 47, 100, 130, 200):
+            late = self.derive(measured)
+            self.assertGreaterEqual(late["send_after_deadline_ms"], 100, measured)
+            self.assertGreaterEqual(late["send_before_w_ms"], 100, measured)
+            self.assertEqual(late["service_ms_used"], max(100, measured or 0))
+        # the approved package: d = 300, deadline 600; with a 47 ms service padded to 100 the send is d/2 late
+        late = self.derive(47)
+        self.assertEqual((late["before_send_delay_ms"], late["send_after_deadline_ms"], late["send_before_w_ms"]),
+                         (350, 150, 150))
+
+    def test_the_before_send_stretch_is_the_derived_value_not_the_catalog_literal(self):
+        env = make_env(detector="tiny", measured_service_ms=130)
+        plan = acceptance.Scenario(CATALOG["F21"], env).helper_plan()
+        self.assertEqual({f["hook"]: f["delay_ms"] for f in plan["faults"]}["before_send_delay"], 320)
+
+    def test_setup_fails_loudly_when_the_margin_cannot_hold(self):
+        for measured in (500, 600):                      # above D - d/2 = 450 the send cannot be that late
+            with self.assertRaises(ValueError) as caught:
+                self.derive(measured)
+            self.assertIn("F21 timing premise", str(caught.exception))
+        sc = copy.deepcopy(CATALOG["F21"])
+        sc["proxy"] = {"default": {"mode": "delay", "ms": 150}}      # a proxy delay below twice the margin
+        with self.assertRaises(ValueError):
+            acceptance.Scenario(sc, make_env())
+        result = acceptance.run_scenario(sc, make_env())
+        self.assertFalse(result["pass"])
+        self.assertIn("margin", result["error"])
+
+    def test_the_margin_scales_with_the_scale_factor(self):
+        late = acceptance.Scenario(CATALOG["F21"], make_env(scale=2)).sc["late_send"]
+        self.assertEqual(late["margin_ms"], 200)
+        self.assertGreaterEqual(late["send_after_deadline_ms"], 200)
+        self.assertGreaterEqual(late["send_before_w_ms"], 200)
+
+
+class ProbeSiteTests(unittest.TestCase):
+    def test_the_driver_passes_the_site_to_the_probe(self):
+        pi_env = make_env(python_pi="/usr/bin/python3")
+        self.assertEqual(argv_value(acceptance.Scenario(CATALOG["F19"], pi_env).client_argv(), "--site"), "pi")
+        local = make_env()                      # same interpreter as the driver: a workstation run
+        self.assertEqual(argv_value(acceptance.Scenario(CATALOG["F19"], local).client_argv(), "--site"), "workstation")
+
+    def test_the_probe_records_the_site_it_was_given(self):
+        from fleetmesh import dedup_probe
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = acceptance.build_workspace(Path(tmp) / "ws")
+            script = Path(tmp) / "steps.json"
+            script.write_text(json.dumps({"steps": [{"label": "a", "request": "r", "attempt": 1, "at_ms": 0,
+                                                     "timeout_ms": 100, "observation": 1}]}))
+            for site in ("pi", "workstation"):
+                out = io.StringIO()
+                argv = ["--root", workspace["root"], "--dataset", workspace["manifest"], "--script", str(script),
+                        "--run-id", RUN, "--revision", "r", "--site", site, "--target-ip", "127.0.0.1", "--port", "1",
+                        "--max-jpeg-bytes", "100000", "--allow-fault-injection"]
+                with contextlib.redirect_stdout(out), mock.patch.object(dedup_probe, "run_probe"):
+                    self.assertEqual(dedup_probe.main(argv), 0)
+                start = next(json.loads(line) for line in out.getvalue().splitlines()
+                             if json.loads(line)["event_type"] == "run_start")
+                self.assertEqual(start["site"], site)
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                dedup_probe.main(argv[:argv.index("--site")] + argv[argv.index("--site") + 2:])
+
+
+class B01OrderTests(B01CompareTests):
+    A = {"class_id": 1, "confidence": 0.9, "xmin": 0.1, "ymin": 0.1, "xmax": 0.4, "ymax": 0.4}
+    B = {"class_id": 1, "confidence": 0.8, "xmin": 0.5, "ymin": 0.5, "xmax": 0.9, "ymax": 0.9}
+    C = {"class_id": 2, "confidence": 0.7, "xmin": 0.1, "ymin": 0.5, "xmax": 0.3, "ymax": 0.9}
+
+    def test_a_swapped_order_between_cpu_and_cuda_passes(self):
+        self.assertEqual(self.compare([self.A, self.B, self.C], [self.C, self.B, self.A])["status"], "pass")
+        near = [dict(d, xmin=d["xmin"] + 0.0005) for d in (self.B, self.A)]
+        self.assertEqual(self.compare([self.A, self.B], near)["status"], "pass")
+
+    def test_equal_scores_in_either_order_pass(self):
+        twin = dict(self.B, confidence=self.A["confidence"])
+        self.assertEqual(self.compare([self.A, twin], [twin, self.A])["status"], "pass")
+
+    def test_matching_is_one_to_one(self):
+        # two local detections near the same remote one: the second remote detection cannot be reused
+        a2 = dict(self.A, xmin=0.1005)
+        self.assertEqual(self.compare([self.A, a2], [self.A, self.B])["status"], "fail")
+        self.assertEqual(self.compare([self.A, self.A], [self.A, self.B])["status"], "fail")
+
+    def test_an_out_of_tolerance_or_wrong_class_pair_still_fails_after_reordering(self):
+        self.assertEqual(self.compare([self.A, self.B], [dict(self.B, xmax=0.9012), self.A])["status"], "fail")
+        self.assertEqual(self.compare([self.A, self.C], [dict(self.C, class_id=1), self.A])["status"], "fail")
+        result = self.compare([self.A, self.B], [self.B, dict(self.A, confidence=0.9021)])
+        self.assertEqual(result["status"], "fail")
+        self.assertGreater(result["max_abs_diff"], 1e-3)
+
+    def test_match_detections_reports_the_worst_nearest_difference(self):
+        matched, worst = acceptance.match_detections([self.A, self.C], [self.C, dict(self.A, confidence=0.9004)], 1e-3)
+        self.assertTrue(matched)
+        self.assertAlmostEqual(worst, 0.0004, places=6)
+        self.assertFalse(acceptance.match_detections([self.A], [self.C], 1e-3)[0])
+        self.assertEqual(acceptance.match_detections([self.A], [self.C], 1e-3)[1], float("inf"))
+
+
+class PreflightFactsTests(unittest.TestCase):
+    """`run_helper_probe` reads what only the live helper can tell: providers, manifest, service."""
+
+    class FakeScenario:
+        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        refusals = 0
+        captured = {}
+
+        def __init__(self, sc, env, suffix=""):
+            type(self).captured["steps"] = sc["steps"]
+            self.sdir = env.rundir / "scenarios" / ("PF" + suffix)
+            self.sdir.mkdir(parents=True)
+            self.jet, self.pi, self.helper_port, self.procs = self, self, 5001, {}
+
+        def stage(self):
+            pass
+
+        def start_helper(self):
+            pass
+
+        def fetch(self, host, rel):
+            rows = [{"event_type": "run_start", "session_providers": type(self).providers,
+                     "model_manifest_sha256": "mm"}]
+            rows += [{"event_type": "work_end", "service_ns": ns} for ns in (40_000_000, 50_000_000, 90_000_000,
+                                                                              50_000_000, 45_000_000)]
+            rows += [{"event_type": "admission", "action": "refuse"}] * type(self).refusals
+            (self.sdir / rel).write_text(chr(10).join(json.dumps(r) for r in rows))
+
+        def run(self, argv, timeout=60):
+            if "reconnect-probe" in argv:
+                type(self).captured["reconnect"] = argv
+                return 0, '{"n": 20, "p99_ms": 3.5}', ""
+            return 0, '{"n": 50, "p99_ms": 21.0}', ""
+
+        def run_client(self):
+            pass
+
+        def terminate_all(self):
+            pass
+
+        def fetch_traces(self):
+            self.fetch(self.jet, "jetson.jsonl")
+
+    def facts(self, providers):
+        self.FakeScenario.providers = providers
+        env = make_env(manifest_sha="mm")
+        with mock.patch.object(acceptance, "Scenario", self.FakeScenario):
+            return acceptance.run_helper_probe(env, env.rundir)
+
+    def test_probe_timeout_stays_below_the_cap_and_the_reconnect_probe_uses_the_approved_n(self):
+        self.facts(["CUDAExecutionProvider"])
+        cap = BASE_CONFIG["helper"]["max_rpc_remaining_ms"]
+        steps = self.FakeScenario.captured["steps"]
+        self.assertEqual(len(steps), 5)
+        self.assertTrue(all(step["timeout_ms"] < cap for step in steps))
+        argv = self.FakeScenario.captured["reconnect"]
+        self.assertEqual(argv[argv.index("--n") + 1], "100")
+
+    def test_refused_probe_requests_are_counted(self):
+        self.FakeScenario.refusals = 4
+        try:
+            facts = self.facts(["CUDAExecutionProvider"])
+        finally:
+            self.FakeScenario.refusals = 0
+        self.assertEqual(facts["probe_refusals"], 4)
+        self.assertTrue(acceptance.evaluate_preflight(good_facts() | facts, DEPLOYMENT, PROFILE))
+
+    def test_session_providers_come_from_the_live_helper_run_start(self):
+        for providers in (["CUDAExecutionProvider", "CPUExecutionProvider"], ["CPUExecutionProvider"], ["X"]):
+            self.assertEqual(self.facts(providers)["session_providers"], providers)
+        self.assertEqual(self.facts(["CPUExecutionProvider"])["model_manifest_sha256"], "mm")
+
+    def test_facts_carry_the_probe_timings_and_the_median_service(self):
+        facts = self.facts(["CUDAExecutionProvider"])
+        self.assertEqual((facts["reconnect_p99_ms"], facts["handoff_overshoot_p99_ms"]), (3.5, 21.0))
+        self.assertEqual((facts["service_ms_p50"], facts["service_ms_max"], facts["service_samples"]), (50.0, 90.0, 5))
+        self.assertNotIn("probe_error", facts)
+        self.assertEqual(acceptance.evaluate_preflight(
+            good_facts() | {"session_providers": facts["session_providers"]}, DEPLOYMENT), [])
+        cpu_first = self.facts(["CPUExecutionProvider", "CUDAExecutionProvider"])
+        self.assertTrue(acceptance.evaluate_preflight(good_facts() | cpu_first, DEPLOYMENT))
+
+
+class RequesterWarmupTests(unittest.TestCase):
+    """The Pi requester warms its local model before the schedule (F12a's fallback must not be cold)."""
+
+    def run_command(self, warmup, detector="tiny"):
+        import argparse
+        from fleetmesh import __main__ as entry
+        infers = []
+
+        class Detector:
+            labels = ["a"]
+
+            def __init__(self, *a, **k):
+                pass
+
+            def infer(self, jpeg, max_pixels):
+                infers.append(jpeg)
+                return [], None
+
+            def environment(self):
+                return {"manifest_sha256": "00" * 32, "weights_sha256": "0" * 64, "onnxruntime_version": "x",
+                        "session_providers": ["CPUExecutionProvider"]}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "c.json"
+            config.write_text(json.dumps(BASE_CONFIG))
+            args = argparse.Namespace(
+                site="pi", revision="r", config=config, mode="local", dataset=Path("d.json"), schedule=Path("s.json"),
+                run_id=RUN, target_ip="127.0.0.1", port=1, detector=detector, fake_service_ms=0, warmup=warmup,
+                fault_plan=None, allow_fault_injection=detector == "fake", transport_path="direct",
+                start_delay_ms=1, drain_timeout_ms=1, root=Path(tmp))
+            patches = [mock.patch.object(entry, "observations", lambda *a: (None, [({"id": 1}, "p")])),
+                       mock.patch.object(entry, "load_jpeg", lambda *a: b"jpeg"),
+                       mock.patch("fleetmesh.detector.Detector", Detector),
+                       mock.patch("fleetmesh.requester.run_requester", lambda **k: ("completed", {}))]
+            with contextlib.ExitStack() as stack, contextlib.redirect_stdout(io.StringIO()):
+                for patch in patches:
+                    stack.enter_context(patch)
+                entry.requester_command(args, None)
+        return infers
+
+    def test_the_requester_warms_the_local_model_the_requested_number_of_times(self):
+        self.assertEqual(len(self.run_command(3)), 3)
+        self.assertEqual(self.run_command(None), [])
+
+    def test_the_fake_detector_is_never_warmed(self):
+        self.assertEqual(self.run_command(3, detector="fake"), [])
+
+
+class KillStandInTests(unittest.TestCase):
+    """Loopback stand-ins of the POSIX-only remote-kill test (the shell and pid-file layer needs `sh`)."""
+
+    def test_a_failed_scenario_ends_a_real_local_process(self):
+        import sys
+        with tempfile.TemporaryDirectory() as work:
+            host = acceptance.LocalHost(work)
+            scn = acceptance.Scenario(CATALOG["F0b"], make_env(make_pi=lambda sdir: host, make_jet=lambda sdir: host))
+            scn.spawn("helper", host, [sys.executable, "-c", "import time; time.sleep(60)"], "out.txt", "err.txt")
+            proc = scn.procs["helper"]
+            self.assertIsNone(proc.poll())
+            scn.terminate_all()
+            self.assertIsNotNone(proc.wait(timeout=10))
+
+    def test_ssh_kill_reads_the_pid_file_then_ends_the_local_client_even_if_ssh_fails(self):
+        import subprocess
+
+        class Proc:
+            def __init__(self, code=None):
+                self.killed, self.code = False, code
+
+            def poll(self):
+                return self.code
+
+            def kill(self):
+                self.killed = True
+
+        for failure in (None, subprocess.TimeoutExpired("ssh", 30), OSError("no ssh")):
+            host = acceptance.SshHost("u@h", "/w/r/s")
+            scripts = []
+
+            def sh(script, data=None, timeout=60, failure=failure):
+                scripts.append(script)
+                if failure:
+                    raise failure
+
+            host._sh = sh
+            proc, done = Proc(), Proc(0)
+            host.kill(proc, "jetson.jsonl")
+            self.assertEqual(len(scripts), 1)
+            self.assertIn("cat /w/r/s/jetson.jsonl.pid", scripts[0])
+            self.assertTrue(proc.killed)
+            host.kill(done, "x")
+            self.assertFalse(done.killed)
+
+    def test_ssh_popen_records_the_pid_of_the_real_process_before_exec(self):
+        host = acceptance.SshHost("u@h", "/w/r/s")
+        seen = []
+        with mock.patch.object(acceptance.subprocess, "Popen", lambda argv: seen.append(argv)):
+            host.popen(["python", "-m", "x"], "jetson.jsonl", "jetson.err")
+        script = seen[0][-1]
+        self.assertLess(script.index("echo $$ > jetson.jsonl.pid"), script.index("exec python -m x"))
+
+
+class RevisionStampTests(unittest.TestCase):
+    """A board without git proves its revision with the REVISION stamp written at deploy."""
+
+    STAMP = "commit r1" + chr(10) + "archive_sha256 aa11" + chr(10) + "proto_sha256 aa" + chr(10)
+
+    class Host:
+        def __init__(self, files, git=None):
+            self.files, self.git, self.calls = files, git, []
+
+        def run(self, argv, timeout=60):
+            self.calls.append(argv[0])
+            if argv[0] == "cat":
+                return (0, self.files[argv[1]], "") if argv[1] in self.files else (1, "", "no such file")
+            if argv[0] == "git":
+                return (0, self.git + chr(10), "") if self.git else (127, "", "git: not found")
+            raise AssertionError(argv)
+
+    CFG = {"repo": "/b/ef/repo"}
+
+    def test_a_board_without_git_is_read_from_its_stamp(self):
+        host = self.Host({"/b/ef/source/REVISION": self.STAMP})
+        revision, stamp = acceptance.read_revision(host, self.CFG)
+        self.assertEqual((revision, stamp["archive_sha256"], stamp["proto_sha256"]), ("r1", "aa11", "aa"))
+        self.assertNotIn("git", host.calls)
+
+    def test_the_stamp_is_read_before_git_and_git_is_the_fallback(self):
+        host = self.Host({"/b/ef/repo/REVISION": self.STAMP}, git="other")
+        self.assertEqual(acceptance.read_revision(host, self.CFG)[0], "r1")
+        self.assertEqual(acceptance.read_revision(self.Host({}, git="g1"), self.CFG), ("g1", {}))
+        self.assertEqual(acceptance.read_revision(self.Host({"/x/REVISION": self.STAMP}), {**self.CFG, "stamp": "/x/REVISION"})[0], "r1")
+
+    def test_neither_stamp_nor_git_fails_clearly(self):
+        self.assertEqual(acceptance.read_revision(self.Host({}), self.CFG), (None, {}))
+        problems = acceptance.evaluate_preflight(good_facts() | {"pi_revision": None, "pi_stamp": {}}, DEPLOYMENT)
+        self.assertTrue(any("no REVISION stamp and no git" in p for p in problems))
+
+    def test_the_stamp_hashes_and_commit_are_compared(self):
+        stamp = acceptance.parse_stamp(self.STAMP)
+        ok = good_facts() | {"pi_stamp": stamp}
+        self.assertEqual(acceptance.evaluate_preflight(ok, DEPLOYMENT | {"archive_sha256": "aa11"}), [])
+        self.assertTrue(acceptance.evaluate_preflight(ok, DEPLOYMENT | {"archive_sha256": "bb"}))
+        self.assertTrue(acceptance.evaluate_preflight(ok | {"pi_stamp": dict(stamp, proto_sha256="zz")}, DEPLOYMENT))
+        self.assertTrue(acceptance.evaluate_preflight(ok | {"pi_revision": "r2"}, DEPLOYMENT))
+
+
+class RemoteHostDriverTests(unittest.TestCase):
+    """The ssh path keeps its trace files on the board: the local scenario directory must still exist."""
+
+    class RemoteLike(acceptance.LocalHost):
+        kind = "ssh"
+
+        def __init__(self, workdir):
+            self.workdir = Path(tempfile.mkdtemp())      # the board's directory, elsewhere
+
+    def test_stage_creates_the_local_scenario_directory(self):
+        env = make_env(make_pi=self.RemoteLike, make_jet=self.RemoteLike,
+                       dataset={"manifest": "m", "sha256": "d", "observations": [{"id": n, "sha256": "s"} for n in (1, 2, 3)]})
+        scn = acceptance.Scenario(CATALOG["F0b"], env)
+        self.assertFalse(scn.sdir.exists())
+        scn.stage()
+        self.assertTrue((scn.sdir / "config.json").exists())
+
+    def test_fetch_traces_survives_a_hung_or_failing_remote(self):
+        class Hung(self.RemoteLike):
+            def get(self, rel):
+                raise acceptance.subprocess.TimeoutExpired("ssh", 60)
+        scn = acceptance.Scenario(CATALOG["F0b"], make_env(make_pi=Hung, make_jet=self.RemoteLike))
+        scn.sdir.mkdir(parents=True)
+        scn.fetch_traces()           # must not raise
+
+    def test_ssh_calls_never_read_the_drivers_stdin(self):
+        host = acceptance.SshHost("u@h", "/w")
+        with mock.patch.object(acceptance.subprocess, "run") as run:
+            host._sh("true")
+            self.assertEqual(run.call_args.kwargs.get("stdin"), acceptance.subprocess.DEVNULL)
+            host._sh("cat > f", b"data")
+            self.assertNotIn("stdin", run.call_args.kwargs)
 
 
 if __name__ == "__main__":

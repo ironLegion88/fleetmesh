@@ -323,6 +323,21 @@ class TraceEventTests(unittest.TestCase):
 
 
 class CommitTests(unittest.TestCase):
+    def test_the_winner_detections_are_traced_for_local_and_remote_wins(self):
+        box = {"class_id": 1, "confidence": 0.5, "xmin": 0.1, "ymin": 0.1, "xmax": 0.2, "ymax": 0.2}
+        env = Env("local")
+        env.req.executor = lambda obs: [box]
+        obs = env.run(env.obs())
+        self.assertEqual(env.event("app_terminal", request_id=obs.request_hex)[0]["winner_detections"], [box])
+        env = Env("remote")
+        env.script = [(("OK", "ok", None), 20, [box])]
+        obs = env.run(env.obs())
+        self.assertEqual(env.event("app_terminal", request_id=obs.request_hex)[0]["winner_detections"], [box])
+        failed = Env("remote")
+        failed.script = [(("INTERNAL", "application", "WORK_EXECUTION_FAILED"), 20)]
+        obs = failed.run(failed.obs())
+        self.assertIsNone(failed.event("app_terminal", request_id=obs.request_hex)[0].get("winner_detections"))
+
     def test_commit_at_c_minus_one_and_c(self):
         for duration, reason in ((999, "SUCCESS"), (1000, "LATE_DEADLINE")):
             env = Env("local")

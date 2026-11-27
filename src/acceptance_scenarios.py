@@ -8,7 +8,7 @@ Scenario fields: `id`, `covers` (failure-injection matrix rows), `spec` (specifi
 scenario ID, with its approved repeat count in `BOARD_REPEATS`), `kind` (`requester`, `probe` or `restart`),
 `mode`, `offsets_ms`, `requester` and `helper` config overrides, `service_ms` (target helper service time: the fake detector's sleep, or on boards the measured service topped
 up with `after_inference_delay`),
-`helper_faults` (with `at`: {"offer": i} or {"probe": name}), `pi_faults`, `proxy` script, `steps` (probe),
+`late_send` (F21: margin, from which the driver derives `before_send_delay`), `helper_faults` (with `at`: {"offer": i} or {"probe": name}), `pi_faults`, `proxy` script, `steps` (probe),
 `expect` (see `trace_check`).
 """
 
@@ -30,9 +30,11 @@ BOARD_REPEATS = {f"B{n:02d}": (3 if n in (7, 10, 11) else 1) for n in range(1, 1
 # The CORE board set (the default board run, about 90 minutes): the most evidence per helper start. B01 matched smoke
 # (F0a/F0b feed the 1e-3 comparison, F0c the fallback mode), retry after UNAVAILABLE (refused connect F10a, tight
 # profile F10b, reset after admission F11), duplicate attach (F13) and replay (F14), expiry at entry (F5) and the
-# queue overflow refusal (F7a), the late-result F21 case, and the run gate with a closed-run restart (F18).
+# queue overflow refusal (F7a), the late-result F21 case, and the run gate with a closed-run restart (F18). F12a
+# (timeout on a slow helper, then the local fallback) is core because `handoff_estimate_ms` is provisional and only
+# F12a validates it end to end.
 # The reconnect and handoff probes run in preflight. Everything else is the optional full set (`--full`).
-CORE_IDS = ("F0a", "F0b", "F0c", "F5", "F7a", "F10a", "F10b", "F11", "F13", "F14", "F18", "F21")
+CORE_IDS = ("F0a", "F0b", "F0c", "F5", "F7a", "F10a", "F10b", "F11", "F12a", "F13", "F14", "F18", "F21")
 # Layer W rows with no workstation loopback run: their evidence is the named unit tests.
 W_ONLY = {
     "F17": "tests/test_requester_core.py::test_candidate_after_a_commit_is_trace_only",
@@ -73,9 +75,13 @@ def stretch(hook, delay_ms, **at):
 
 
 ALWAYS_REFUSE = {"default": {"mode": "refuse_window", "ms": 100000}}
-TIGHT = {"deadline_ms": 700, "freshness_ms": 700, "remote_attempt_estimate_ms": 650}
+# Refusal scenarios must see a refused connect while the requester is running, not a channel that waits to become
+# ready: the requester's startup connect waits `connect_timeout_ms`, so a board profile value (5000) longer than the
+# refusal window hides the refusal and attempt 1 succeeds. These scenarios override it to a short value.
+FAST_CONNECT = {"connect_timeout_ms": 100}
+TIGHT = {"deadline_ms": 700, "freshness_ms": 700, "remote_attempt_estimate_ms": 650, **FAST_CONNECT}
 INFEASIBLE = {"deadline_ms": 300, "freshness_ms": 300, "local_service_estimate_ms": 400,
-              "remote_attempt_estimate_ms": 400}
+              "remote_attempt_estimate_ms": 400, **FAST_CONNECT}
 
 SCENARIOS = [
     requester("F0a", ["success local"], ["S6"], "B01", "local", [0, 60, 120], {"terminal_reasons": {"SUCCESS": 3}}),
@@ -152,7 +158,7 @@ SCENARIOS = [
                "require": [rpc_end(1, attempt_number=1, status="UNAVAILABLE", status_source="library"),
                            rpc_end(1, attempt_number=2, status="OK", disposition="EXECUTED", origin_attempt_number=2),
                            {"node": "pi", "match": {"event_type": "rpc_start", "attempt_number": 3}, "count": 0}]},
-              proxy={"default": {"mode": "refuse_window", "ms": 700}}),
+              requester=FAST_CONNECT, proxy={"default": {"mode": "refuse_window", "ms": 700}}),
     requester("F10b", ["F10 tight profile, feasible fallback"], ["S7"], "B06", "remote-fallback", [0],
               {"terminal_reasons": {"SUCCESS": 1},
                "require": [{"node": "pi", "match": {"event_type": "placement", "phase": "retry", "decision": "skip",
@@ -225,7 +231,10 @@ SCENARIOS = [
                            count_of("waiter_end", 1, outcome="sent_ok")]},
               requester={"deadline_ms": 600, "freshness_ms": 600}, service_ms=100,
               proxy={"default": {"mode": "delay", "ms": 300}},
-              helper_faults=[stretch("before_send_delay", 280, offer=0)]),
+              # `before_send_delay` is derived by the driver (`derive_late_send`): the send lands d/2 after the Pi
+              # deadline, at least `margin_ms` from both the deadline and the helper waiter deadline w = d + D.
+              late_send={"margin_ms": 100},
+              helper_faults=[stretch("before_send_delay", 350, offer=0)]),
     probe("F22", ["F22"], ["S8"], "B17",
           [step("r1", "r1", 1, 0, 2500, 1), step("a1", "r2", 1, 100, 2500, 2, validity_ms=500, cancel_after_ms=80),
            step("a2", "r2", 2, 250, 2500, 2)],
