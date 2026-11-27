@@ -243,42 +243,71 @@ def requester_command(args, emit):
     from .runtime_config import load_config
     from .telemetry import TraceWriter
 
+    from .policy import make_policy
+    from .policy_config import load_policy_config
+
     config = load_config(args.config)
     fake = args.detector == "fake"
     if (fake or args.fault_plan is not None) and not args.allow_fault_injection:
         raise ValueError("--detector fake and --fault-plan require --allow-fault-injection")
+    policy = policy_config = None
+    if args.policy is not None:
+        if args.policy_config is None:
+            raise ValueError("--policy requires --policy-config")
+        policy, policy_config = make_policy(args.policy), load_policy_config(args.policy_config)
+    elif args.policy_config is not None:
+        raise ValueError("--policy-config is only used with --policy")
     shared, settings = config.shared, config.requester
+    nano = policy is not None and policy.local_model == "nano"
+    local_detector = None
     if fake:
-        from .fake_detector import FakeDetector
+        from .fake_detector import NANO_MANIFEST_DIGEST, FakeDetector
         detector = FakeDetector(service_ms=args.fake_service_ms)
+        if nano:
+            local_detector = FakeDetector(service_ms=args.fake_service_ms, manifest_digest=NANO_MANIFEST_DIGEST)
     else:
         from .detector import Detector, ModelOptions
-        detector = Detector("tiny", args.root, ModelOptions(("CPUExecutionProvider",),
-                                                            settings.local_intra_op_threads))
+        options = ModelOptions(("CPUExecutionProvider",), settings.local_intra_op_threads)
+        detector = Detector("nano" if nano else "tiny", args.root, options)
+        if nano:
+            local_detector = detector
+    lane_detector = local_detector or detector
     if args.warmup is not None and not fake:
         _, items = observations(args.dataset, args.root)
         entry, path = items[0]
         jpeg = load_jpeg(entry, path, shared.max_jpeg_bytes)
         for _ in range(args.warmup):
-            detector.infer(jpeg, shared.max_pixels)
-    environment = detector.environment()
-    manifest_digest = bytes.fromhex(environment["manifest_sha256"])
+            lane_detector.infer(jpeg, shared.max_pixels)
+    environment = lane_detector.environment()
+    if nano and not fake:       # remote requests carry the Tiny identity the helper serves
+        tiny_manifest, tiny_digest, _, _ = model_paths("tiny", args.root)
+        remote_manifest_hex, remote_weights = tiny_digest.hex(), tiny_manifest["weights"]["sha256"]
+    else:                       # the remote identity is the Tiny detector's (the fake Tiny when --detector fake)
+        remote_environment = detector.environment()
+        remote_manifest_hex, remote_weights = remote_environment["manifest_sha256"], remote_environment["weights_sha256"]
+    manifest_digest = bytes.fromhex(remote_manifest_hex)
+    local_manifest_hex = environment["manifest_sha256"]
     plan = parse_plan(args.fault_plan.read_bytes(), allow=True) if args.fault_plan is not None else None
     trace = TraceWriter("pi", args.run_id, sys.stdout, monotonic_ns)
     faults = FaultInjector(plan, "pi", trace.emit) if plan is not None else None
-    args.start_at_unix_ns = None
     args.model_name = args.detector
     limits = {name: getattr(settings, name) for name in (
         "inflight_cap", "local_workers", "local_intra_op_threads", "local_max_pending")}
     limits.update({name: getattr(settings, name) for name in settings.__dataclass_fields__ if name.endswith("_ns")})
     limits.update(max_jpeg_bytes=shared.max_jpeg_bytes, max_pixels=shared.max_pixels)
+    week3 = {}
+    if policy is not None:
+        limits["policy"] = {**vars(policy_config.estimator), **vars(policy_config.variants)}
+        week3 = dict(policy=policy.name, rule=policy.rule, guard=policy.guard, local_model=policy.local_model,
+                     policy_config_sha256=policy_config.config_sha256, policy_settings_status=policy_config.status)
 
     def start(fields):
         trace.emit("run_start", revision=args.revision, site=args.site, hostname=platform.node(),
-                   boot_id=clock_domain()["boot_id"], process_id=os.getpid(), role="requester", mode=args.mode,
+                   boot_id=clock_domain()["boot_id"], process_id=os.getpid(), role="requester",
+                   mode=args.mode or "policy",
                    config_sha256=config.config_sha256, settings_status=config.status, limits=limits,
-                   model_manifest_sha256=environment["manifest_sha256"],
-                   weights_sha256=environment["weights_sha256"], ort_version=environment["onnxruntime_version"],
+                   model_manifest_sha256=remote_manifest_hex, **week3,
+                   weights_sha256=remote_weights, ort_version=environment["onnxruntime_version"],
                    session_providers=environment["session_providers"], detector_kind=args.detector,
                    transport_path=args.transport_path,
                    fault_plan_sha256=None if plan is None else plan.sha256, wall_unix_ns=time_ns(),
@@ -286,7 +315,9 @@ def requester_command(args, emit):
 
     outcome, counters = run_requester(config=config, mode=args.mode, args=args, detector=detector,
                                       manifest_digest=manifest_digest, run_hex=args.run_id, trace=trace,
-                                      faults=faults, target=args.target_ip, port=args.port, start=start)
+                                      faults=faults, target=args.target_ip, port=args.port, start=start,
+                                      policy=policy, policy_config=policy_config, local_detector=local_detector,
+                                      local_manifest_sha256=local_manifest_hex)
     trace.emit("run_end", outcome=outcome, reason=None if outcome == "completed" else "DRAIN_TIMEOUT",
                counters=counters)
     return int(outcome != "completed")
@@ -410,7 +441,12 @@ def main():
     pi.add_argument("--site", choices=("pi", "jetson", "workstation"), required=True)
     pi.add_argument("--revision", required=True)
     pi.add_argument("--config", type=Path, required=True)
-    pi.add_argument("--mode", choices=("local", "remote", "remote-fallback"), required=True)
+    route = pi.add_mutually_exclusive_group(required=True)
+    route.add_argument("--mode", choices=("local", "remote", "remote-fallback"))
+    route.add_argument("--policy", choices=("B0", "B1", "B2", "B3", "B4", "B5", "seq-nano", "par-nano"),
+                       help="Week 3 placement policy (needs --policy-config)")
+    pi.add_argument("--policy-config", type=Path, help="Week 3 policy settings JSON")
+    pi.add_argument("--start-at-unix-ns", type=positive_int, help="shared wall-clock start anchor")
     pi.add_argument("--dataset", type=Path, required=True)
     pi.add_argument("--schedule", type=Path, required=True)
     pi.add_argument("--run-id", type=hex_run_id, required=True)

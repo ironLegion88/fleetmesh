@@ -11,6 +11,7 @@ from time import monotonic_ns, sleep
 from .detector import Detection
 
 MANIFEST_DIGEST = hashlib.sha256(b"fleetmesh-fake-detector-manifest").digest()
+NANO_MANIFEST_DIGEST = hashlib.sha256(b"fleetmesh-fake-detector-nano-manifest").digest()
 LABELS = tuple(f"class{index}" for index in range(80))
 
 

@@ -404,6 +404,15 @@ def request_proto_size(jpeg, identity, remaining_validity_ns):
     return wire.InferRequest(identity=identity, jpeg=jpeg, remaining_validity_ns=remaining_validity_ns).ByteSize()
 
 
+def _ok_attempt(response, start, end, size):
+    disposition = origin = None
+    if response.HasField("disposition") and response.disposition in DISPOSITIONS:
+        disposition = wire.WorkDisposition.Name(response.disposition)
+    if response.HasField("origin_attempt_number"):
+        origin = response.origin_attempt_number
+    return Attempt(AttemptOutcome.ok(), response, start, end, size, response.ByteSize(), disposition, origin)
+
+
 def call_attempt(channel_or_stub, jpeg, identity, *, timeout_ns, remaining_validity_ns, wait_for_ready=False,
                  clock=monotonic_ns):
     """Send one attempt and classify the result. The caller validates an OK response and applies retry policy."""
@@ -416,13 +425,41 @@ def call_attempt(channel_or_stub, jpeg, identity, *, timeout_ns, remaining_valid
         response = stub.Infer(request, timeout=timeout_ns / 1e9, wait_for_ready=wait_for_ready)
     except grpc.RpcError as exc:
         return Attempt(classify_rpc_error(exc, identity), None, start, clock(), size)
-    end = clock()
-    disposition = origin = None
-    if response.HasField("disposition") and response.disposition in DISPOSITIONS:
-        disposition = wire.WorkDisposition.Name(response.disposition)
-    if response.HasField("origin_attempt_number"):
-        origin = response.origin_attempt_number
-    return Attempt(AttemptOutcome.ok(), response, start, end, size, response.ByteSize(), disposition, origin)
+    return _ok_attempt(response, start, clock(), size)
+
+
+class AttemptHandle:
+    """A started attempt that the requester may cancel (Week 3 parallel variant). `result()` blocks until the
+    call ends and returns the same classified `Attempt` as `call_attempt`. A client cancel classifies as
+    CANCELLED from source `library`; `cancel_requested` tells the requester the cancel was its own."""
+
+    def __init__(self, future, identity, size, start, clock):
+        self._future, self._identity, self._size, self._start, self._clock = future, identity, size, start, clock
+        self.cancel_requested = False
+
+    def cancel(self):
+        self.cancel_requested = True
+        self._future.cancel()
+
+    def result(self):
+        try:
+            response = self._future.result()
+        except (grpc.RpcError, grpc.FutureCancelledError) as exc:
+            error = exc if isinstance(exc, grpc.RpcError) else self._future   # a cancelled future is an RpcError
+            return Attempt(classify_rpc_error(error, self._identity), None, self._start, self._clock(), self._size)
+        return _ok_attempt(response, self._start, self._clock(), self._size)
+
+
+def start_attempt(channel_or_stub, jpeg, identity, *, timeout_ns, remaining_validity_ns, wait_for_ready=False,
+                  clock=monotonic_ns):
+    """Start one attempt and return a cancellable handle. `call_attempt` remains for non-cancelling callers."""
+    stub = (binding.InferenceServiceStub(channel_or_stub) if hasattr(channel_or_stub, "unary_unary")
+            else channel_or_stub)
+    request = wire.InferRequest(identity=identity, jpeg=jpeg, remaining_validity_ns=remaining_validity_ns)
+    size = request.ByteSize()
+    start = clock()
+    future = stub.Infer.future(request, timeout=timeout_ns / 1e9, wait_for_ready=wait_for_ready)
+    return AttemptHandle(future, identity, size, start, clock)
 
 
 def unary_inference(stub, jpeg, identity, timeout_ns, class_count):
