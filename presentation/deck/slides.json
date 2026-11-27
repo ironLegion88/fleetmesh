@@ -1,103 +1,621 @@
 {
-  "meta": {"title": "FleetMesh", "talk_seconds": 900, "total_seconds": 1200},
-  "slides": [
-    {"id":"title","budget":45,"layout":"cover","title":"Fleet|Mesh",
-     "sub":"Borrow a nearby helper's compute, or fail safely.",
-     "band":"ML Systems / Sarthak Rathi",
-     "bullets":["Pi 5 requester","Jetson Orin Nano helper","A deadline on every request","Local fallback"],
-     "tags":[{"type":"measured","text":"Week 1 numbers"},{"type":"planned","text":"Weeks 2-4 design"}],
-     "notes":"[0:45] Open with the one-line idea. A Raspberry Pi 5 stands in for a vehicle or robot with limited compute. A Jetson Orin Nano is the nearby helper. Every request has a deadline, and if the helper cannot make it, the Pi runs the model itself. Say up front: Week 1 results are measured; Weeks 2 to 4 are design only."},
-
-    {"id":"problem","budget":50,"layout":"split","title":"The|Problem","art":"fleet",
-     "paras":["Vehicles and robots carry small computers, yet must spot a person in a camera frame before a deadline.","A nearby helper with a GPU can take the job, if the link is up and the helper is not busy."],
-     "bullets":["Remote can be much faster","Remote can fail or arrive late","The helper has its own work"],
-     "tags":[{"type":"framing","text":"Framing"}],
-     "notes":"[0:50] Frame the problem in plain terms. Limited onboard compute, hard deadlines, a helper nearby. Three tensions: remote can be much faster, it can fail or be late, and the helper has its own foreground job that must not suffer. The rest of the talk answers: how fast, how much load, and at what cost to the helper."},
-
-    {"id":"architecture","budget":75,"layout":"art","title":"System|Architecture","art":"architecture",
-     "caption":"The Pi decides per request: borrow, or run Tiny locally. The Jetson owns admission and expiry.",
-     "tags":[{"type":"planned","text":"Runtime: design"},{"type":"measured","text":"Hardware: Week 1"}],
-     "notes":"[1:15] Walk the diagram left to right. The Pi requester sends original JPEG bytes over unary gRPC on a direct link. Each request carries a deadline measured on the Pi's monotonic clock. The Jetson admits work against the remaining budget and expires what it cannot finish. If the remote answer does not land in time, one local attempt is reserved, so the Pi falls back to its own Tiny model. Separately a periodic foreground detector runs on the Jetson, and borrowing must not hurt it. The runtime contract is the Week 2 design, not yet a result."},
-
-    {"id":"testbed","budget":45,"layout":"split","title":"The|Testbed","art":"testbed",
-     "bullets":["Raspberry Pi 5 8 GB: requester","Jetson Orin Nano 8 GB dev kit: helper, 25 W mode","Isolated direct Ethernet, static peers, helper reachable only from the Pi","Link {{link_rate}}, about {{link_rtt}} round trip (CAT6A)","Wi-Fi is management only, never on a measured path"],
-     "tags":[{"type":"measured","text":"Week 1"}],
-     "notes":"[0:45] No photos yet, so these are drawn. Two boards and one cable. The owner swapped the cable to CAT6A: the link went from 100 Mb/s to 1000 Mb/s with about 0.29 ms ICMP round trip. We claim no cause, and earlier runs are labelled old-cable. Wi-Fi is only for management; the hotspot dropping once did not touch the test link."},
-
-    {"id":"method","budget":60,"layout":"steps","title":"Method",
-     "steps":[
-      {"h":"Matched JPEGs","t":"64 seeded COCO val2017 images, original JPEG bytes, identical on both boards."},
-      {"h":"Pinned models","t":"YOLOX-Tiny ONNX with fixed preprocessing, labels and thresholds. Manifest digests verified."},
-      {"h":"Clock aligned","t":"The Jetson is the Pi's time reference over the direct link. No outside source could qualify."},
-      {"h":"Warm profiling","t":"10 warmups, 10 repetitions, 640 samples per configuration. p50, p95, p99."}],
-     "story":{"big":"{{clock_bound}}","head":"Fix the method before the data","t":"The first error model (half-span, 4 ms) was picked after seeing a result and was rejected. The drift-based model was frozen first, an independent reviewer recomputed it, and it passes the {{clock_limit|v}} limit."},
-     "tags":[{"type":"measured","text":"Week 1"}],
-     "notes":"[1:00] Matched inputs and pinned models make the comparison fair. For clocks: Cloudflare's best root delay was about 164 ms against a 5 ms budget, so no external source qualified; the Jetson restricted to the Pi is the reference. The 2 ms bound story is the talking point: the first model was chosen after seeing a result, so it was disclosed and rejected. The drift-based model was fixed before the final data and independently recomputed. A pass only means something if the method came first. It supports relative alignment, not absolute UTC."},
-
-    {"id":"results","budget":65,"layout":"bars","title":"CPU vs|CUDA",
-     "y":"Service time, p50 (ms, lower is better)","ymax":120,
-     "lead":"Per image: decode, preprocess, ONNX, postprocess. Same 64 JPEGs and pinned Tiny model, warm, p50.",
-     "series":[{"key":"pi_nano_p50","label":"Pi Nano","color":"maroon"},{"key":"pi_tiny_p50","label":"Pi Tiny","color":"maroon"},{"key":"jetson_cpu_tiny_p50","label":"Jetson CPU Tiny","color":"brick"},{"key":"jetson_cuda_tiny_p50","label":"Jetson CUDA Tiny","color":"ochre"}],
-     "aside":[{"big":"{{cuda_speedup|v}}","t":"CUDA vs six-thread CPU on the same Jetson"},{"big":"","t":"CPU-only borrowing gives no gain: Jetson CPU ties the Pi."},{"big":"","t":"All {{cuda_nodes|v}} profiled nodes ran on CUDA, no CPU fallback."}],
-     "tags":[{"type":"measured","text":"Week 1 profiling"}],
-     "notes":"[1:05] Pi Tiny at four threads is 103.7 ms; Nano is 50.9. The Jetson CPU at 25 W ties the Pi at 100.7 ms, so borrowing without the accelerator does not pay. With CUDA it is 24.8 ms, 4.0 times faster than six CPU threads. Decode, preprocess and postprocess are now about half the service time. ONNX Runtime 1.31.1 failed with no kernels for this GPU; 1.32.0 works. Remote borrowing is viable in principle; this is service time on the board, not the end-to-end remote latency."},
-
-    {"id":"knee","budget":60,"layout":"knee","title":"Remote Load|and the Knee",
-     "x":"Offered rate (req/s)","y":"Timely results (%)",
-     "lead":"How many requests per second can the helper absorb before timely results fall off?",
-     "aside":[{"big":"{{load_capacity|v}}","t":"Helper capacity"},{"big":"{{load_knee|v}}","t":"Knee"}],
-     "plan":"Plan: offered rates 0.25 to 2 times capacity, 60 s intervals, at least 3 balanced blocks, plus a +20 ms constrained arm.",
-     "tags":[{"type":"pending","text":"Pending: load pilot"}],
-     "notes":"[1:00] This is the honest empty chart. The load pilot has not run, so there is no capacity and no knee yet. The approved plan: offered rates from about a quarter to twice capacity, one helper worker, four then eight client workers if there is headroom, 60 second intervals, at least three balanced blocks, and a constrained arm adding 20 ms on the Pi's egress with NTP unshaped. When the values land in results.json this slide fills itself."},
-
-    {"id":"foreground","budget":60,"layout":"bars","title":"Does Borrowing|Hurt the Jetson?","tsize":125,
-     "y":"Foreground deadline misses (%)",
-     "lead":"A separate periodic YOLOX-Tiny stream runs on the Jetson. We pair runs with and without borrowed work and report the percentage-point change.",
-     "series":[{"key":"fg_miss_alone","label":"Foreground alone","color":"maroon"},{"key":"fg_miss_borrowed","label":"While serving the Pi","color":"brick"}],
-     "aside":[{"big":"{{fg_delta|v}}","t":"Change in misses, percentage points"}],
-     "tags":[{"type":"pending","text":"Pending: paired run"}],
-     "notes":"[1:00] The question that decides whether borrowing is a fair deal: does serving the Pi make the helper miss its own deadlines? We run the foreground stream alone, then with borrowed work, paired with matching helper-only controls, and report the percentage-point change. Not measured yet, so nothing is claimed. B4 in the roadmap is the policy that reacts to this."},
-
-    {"id":"live","budget":210,"layout":"scene","title":"Live Demo","scene":"dashboard",
-     "url":"http://localhost:8000/?embed=1","replay_param":"mode=replay&rec=board-helper-kill-20261127.jsonl",
-     "start_hint":"Live: see presentation/demo/RUNBOOK.md (python server.py, then scripts/demo_ctl.sh up). Replay needs only: cd presentation/demo, python server.py --mock",
-     "tags":[{"type":"planned","text":"Demo prototype, not the Week 2 runtime"}],
-     "notes":"[3:30] Switch to the dashboard. LIVE means the real boards, REPLAY a recorded run, MOCK simulated data. This is a prototype of the fallback idea: no dedup, no bounded queue contract. Run at 6 req/s with a 200 ms deadline: FALLBACK about 52 ms remote, LOCAL about 103 ms, then kill the helper: latency steps to about 104 ms with every deadline met (worst request 172 ms). Restart: remote returns about 5 s after the helper reports ready. Show the 12 req/s collapse from the recording, never live: LOCAL median 1.44 s with 1 of 60 on time, REMOTE about 48 ms. If the dashboard is offline, use the Replay switch and say so."},
-
-    {"id":"sim","budget":105,"layout":"scene","title":"Fleet Simulation","scene":"sim",
-     "url":"../sim-view/?embed=1","replay_param":"replay=1",
-     "start_hint":"The simulation view is built separately and served from presentation/sim-view",
-     "tags":[{"type":"simulated","text":"Simulation, not measured"}],
-     "notes":"[1:45] Everything here is simulated. It shows what many vehicles borrowing from a few helpers could look like if the policies behave as designed. It uses Week 1 service times as inputs but produces no measured result. Press Replay to restart the scenario."},
-
-    {"id":"roadmap","budget":45,"layout":"roadmap","title":"Roadmap",
-     "policies":[{"id":"B0","t":"Local only"},{"id":"B1","t":"Remote only"},{"id":"B2","t":"Estimated fastest"},{"id":"B3","t":"Fixed reserve"},{"id":"B4","t":"Foreground-informed admission"},{"id":"B5","t":"Remote first, local fallback"}],
-     "contract":["Pi commits one valid result before the earlier of deadline and freshness cutoff","Jetson owns admission and expiry; bounded FIFO","One budget-gated retry, only on UNAVAILABLE","Duplicate tracking replays results without redispatch"],
-     "weeks":[{"w":"Week 2","t":"Runtime correctness"},{"w":"Week 3","t":"Policies, calibration"},{"w":"Week 4","t":"Evaluation, delivery"}],
-     "tags":[{"type":"planned","text":"Design, not results"}],
-     "notes":"[0:45] This slide is a plan. Six policies: B0 local only, B1 remote only, B2 estimated fastest, B3 fixed reserve, B4 foreground-informed admission, B5 remote first with local fallback. B0 and B1 stay on their named route; B2 to B5 allow a budget-gated Tiny fallback. The runtime contract on the right is the reviewed Week 2 design. Weeks 2 to 4 are design only today; no results exist for any policy."},
-
-    {"id":"decisions","budget":50,"layout":"cards","title":"Decisions and|Lessons",
-     "cards":[
-      {"h":"Disclose the post-hoc pick","t":"The clock error model chosen after seeing data was rejected. Freeze the method first."},
-      {"h":"CUDA, not TensorRT","t":"ORT 1.32.0 on CUDA now; TensorRT adds 2.4 GB, deferred. Version 1.31.1 fails with no kernels."},
-      {"h":"Keep 25 W","t":"Changing a board setting mid-evidence breaks comparability. A labelled max-power repeat comes later."},
-      {"h":"Borrowing needs the GPU","t":"Jetson CPU ties the Pi, so CPU-only borrowing gives no advantage."},
-      {"h":"No cause claimed","t":"The cable swap took the link from 100 to 1000 Mb/s. Old-cable runs stay labelled."},
-      {"h":"Review caught real issues","t":"Independent review found problems in the clock model, Week 2 retry and channel behavior, and the pre-admission pixel check. All fixed before use."}],
-     "tags":[{"type":"measured","text":"Week 1 evidence"},{"type":"framing","text":"Process"}],
-     "notes":"[0:50] Three or four of these are enough on stage. Lead with the review point: independent review caught real issues in the clock model, the Week 2 retry and channel behavior, and the pre-admission pixel check, each fixed before use. Then the disclosed post-hoc choice, then the CUDA finding that borrowing only pays off with the accelerator."},
-
-    {"id":"limits","budget":30,"layout":"limits","title":"Limits and|Next Steps",
-     "limits":["Two boards, one link, one model family","Relative clock alignment only, no absolute UTC claim","Ambient temperature not measured; Jetson CPU capped at 1.344 GHz in 25 W mode","Demo prototype is not the reviewed runtime","Load capacity, knee and foreground effect are pending"],
-     "next":["Load pilot: capacity and knee","Paired foreground run","Week 2: runtime correctness","Week 3: B0 to B5, calibration","Week 4: controlled and failure runs, report"],
-     "tags":[{"type":"measured","text":"Week 1"},{"type":"pending","text":"Pending items listed"},{"type":"planned","text":"Weeks 2-4"}],
-     "notes":"[0:30] Be direct about the limits. Small testbed, relative clock alignment only, a prototype demo, and three headline numbers still pending: capacity, the knee, and the foreground effect. The next steps are the load pilot, the paired foreground run, then the runtime, policies and evaluation weeks."},
-
-    {"id":"questions","budget":300,"layout":"closing","title":"Questions?",
-     "script":"thank you for listening",
-     "recap":[{"k":"jetson_cuda_tiny_p50","t":"Jetson CUDA Tiny"},{"k":"cuda_speedup","t":"faster than CPU"},{"k":"clock_bound","t":"clock bound"}],
-     "tags":[{"type":"measured","text":"Week 1 numbers"},{"type":"planned","text":"Weeks 2-4 design"}],
-     "notes":"[5:00 + Q&A] Recap three measured numbers, repeat that the rest is design, and open for questions. Backup: the results slide, the 2 ms clock story, and the roadmap."}
-  ]
+ "meta": {
+  "title": "FleetMesh",
+  "talk_seconds": 900,
+  "qa_seconds": 300,
+  "total_seconds": 1200
+ },
+ "slides": [
+  {
+   "id": "title",
+   "budget": 25,
+   "layout": "cover",
+   "title": "Fleet|Mesh",
+   "sub": "A small or weaker node can borrow GPU inference from a stronger nearby node, with a hard deadline and a safe local fallback.",
+   "band": "ML Systems / Sarthak Rathi",
+   "bullets": [
+    "Our testbed: a Raspberry Pi 5 requester",
+    "A Jetson Orin Nano as the GPU helper",
+    "A deadline on every request",
+    "A safe local fallback"
+   ],
+   "tags": [
+    {
+     "type": "measured",
+     "text": "Measured"
+    },
+    {
+     "type": "simulated",
+     "text": "Simulated"
+    },
+    {
+     "type": "prototype",
+     "text": "Prototype"
+    },
+    {
+     "type": "implemented",
+     "text": "Implemented"
+    },
+    {
+     "type": "planned",
+     "text": "Planned"
+    }
+   ],
+   "notes": "[0:25, 0:00-0:25, max 58 words] Here is the idea in one line. [click] A small or weaker node can borrow GPU inference from a stronger nearby node, with a hard deadline and a safe local fallback. Our testbed is a Raspberry Pi 5 borrowing from a Jetson Orin Nano. Every claim wears one stamp: measured, simulated, prototype, implemented or planned."
+  },
+  {
+   "id": "problem",
+   "budget": 40,
+   "layout": "split",
+   "title": "The|Problem",
+   "art": "fleet",
+   "paras": [
+    "A vehicle, robot or edge node must act on a camera frame before a deadline, but its computer is small.",
+    "A stronger node nearby has a GPU and can run the model, if the link is up and it has spare capacity."
+   ],
+   "bullets": [
+    "FASTER: remote can beat local",
+    "LATE OR LOST: transfer and queueing",
+    "HELPER HURT: its own deadline work pays"
+   ],
+   "tags": [
+    {
+     "type": "framing",
+     "text": "Framing"
+    }
+   ],
+   "notes": "[0:40, 0:25-1:05, max 93 words] Why not always offload? Remote can be faster, but the frame has to cross a link and wait in a queue, so it can arrive late or never. And the helper has its own deadline-bound job, so what it lends comes out of its own work. [click] So we judge two things: timely useful results out of all requests offered, and the change in the helper's own miss rate, in percentage points. Refusals and timeouts stay in the denominator, so a policy cannot look good by dropping work."
+  },
+  {
+   "id": "architecture",
+   "budget": 55,
+   "layout": "art",
+   "title": "System|Architecture",
+   "art": "architecture",
+   "caption": "The Pi chooses where to run (placement). The Jetson decides what to accept (admission). One outcome per request, committed before C = min(deadline, freshness).",
+   "tags": [
+    {
+     "type": "implemented",
+     "text": "Implemented"
+    },
+    {
+     "type": "measured",
+     "text": "Verified on boards"
+    }
+   ],
+   "limit": "two devices, one model family, stationary.",
+   "ev": [
+    {
+     "k": "R-RT",
+     "id": "week2-direct-ef30efa-20261127T025722Z; ...T030448Z; ...T031212Z; ...T032107Z"
+    }
+   ],
+   "notes": "[0:55, 1:05-2:00, max 128 words] This is the design. The Pi decides where each request runs. That is placement. The helper decides what to accept. That is admission. [click] Each observation gets exactly one outcome, committed strictly before a cutoff C, which is the earlier of the deadline and the freshness limit, on the Pi's own clock. The helper never reads the Pi's timestamps. It is sent the remaining budget and expires work on its own clock. The end of the budget holds a reserved local attempt plus a small handoff allowance, so the fallback always has time to run. All of this is implemented and was run on the boards."
+  },
+  {
+   "id": "testbed",
+   "budget": 50,
+   "layout": "steps",
+   "title": "Testbed and|Clock Bound",
+   "tsize": 105,
+   "steps": [
+    {
+     "h": "Two boards",
+     "t": "Pi 5 requester and Orin Nano helper (25 W) on an isolated direct cable, {{link_rate|v}}, about {{link_rtt|v}} round trip."
+    },
+    {
+     "h": "Matched inputs",
+     "t": "64 seeded COCO val2017 JPEGs, original bytes, identical on both boards."
+    },
+    {
+     "h": "Pinned models",
+     "t": "YOLOX-Tiny ONNX, fixed preprocessing and thresholds, digests verified."
+    },
+    {
+     "h": "Warm profiling",
+     "t": "10 warmups, 10 repetitions, 640 samples per configuration."
+    }
+   ],
+   "story": {
+    "big": "{{clock_bound}}",
+    "head": "Fix the method before the data",
+    "t": "Our first error model was chosen after seeing a result, so we disclosed and rejected it. The drift-based model was frozen first and passes the {{clock_limit|v}} limit. Every later trial bounded at 1 to 3 ms."
+   },
+   "tags": [
+    {
+     "type": "measured",
+     "text": "Measured"
+    }
+   ],
+   "limit": "relative alignment only, not UTC.",
+   "ev": [
+    {
+     "k": "R-CLK",
+     "id": "week1-clock-20261126T205355Z"
+    }
+   ],
+   "notes": "[0:50, 2:00-2:50, max 117 words] Now the testbed. The Pi 5 and the Orin Nano sit on an isolated direct cable, with the same JPEG bytes and the same pinned model on both. [click] To compare their clocks we fixed the method before the data. Our first error model was picked after we saw a result, so we disclosed it and dropped it. The drift-based model gives a two millisecond bound, and every later trial stayed between one and three milliseconds. It supports relative alignment only, not UTC, and no deadline uses wall time."
+  },
+  {
+   "id": "results",
+   "budget": 45,
+   "layout": "bars",
+   "title": "CPU vs|CUDA",
+   "y": "Service time, p50 (ms, lower is better)",
+   "ymax": 120,
+   "lead": "Per image: decode, preprocess, ONNX, postprocess. Same 64 JPEGs, pinned Tiny model, warm p50. Confirmed: all {{cuda_nodes|v}} profiled ran on CUDA, no CPU fallback.",
+   "series": [
+    {
+     "key": "pi_nano_p50",
+     "label": "Pi Nano",
+     "color": "maroon"
+    },
+    {
+     "key": "pi_tiny_p50",
+     "label": "Pi Tiny",
+     "color": "maroon"
+    },
+    {
+     "key": "jetson_cpu_tiny_p50",
+     "label": "Jetson CPU Tiny",
+     "color": "brick"
+    },
+    {
+     "key": "jetson_cuda_tiny_p50",
+     "label": "Jetson CUDA Tiny",
+     "color": "ochre"
+    }
+   ],
+   "aside": [
+    {
+     "big": "{{cuda_speedup|v}}",
+     "t": "CUDA vs six-thread CPU on the same Jetson"
+    },
+    {
+     "big": "",
+     "t": "CPU-only borrowing gives no gain: the Jetson CPU ties the Pi."
+    },
+    {
+     "big": "",
+     "t": "Decode and pre/post-processing are now about half the service time."
+    }
+   ],
+   "tags": [
+    {
+     "type": "measured",
+     "text": "Measured"
+    }
+   ],
+   "limit": "25 W, one model; CPU and CUDA ran different ORT versions.",
+   "ev": [
+    {
+     "k": "R-CPU",
+     "id": "week1-cpu-warm-c0c22b3-20261126T205636Z"
+    },
+    {
+     "k": "R-CUDA",
+     "id": "week1-jetson-accel-3fea0df-20261126T212015Z"
+    },
+    {
+     "k": "R-XP",
+     "id": "week1-smoke-xprov-c0c22b3-20261126T214407Z"
+    }
+   ],
+   "notes": "[0:45, 2:50-3:35, max 105 words] Does the Jetson help? Only with its GPU. The Jetson CPU is a tie with the Pi: about 101 milliseconds against 104 for the same model. [click] On CUDA it takes 24.8 milliseconds, 4.1 times faster than six CPU threads, and all 2178 profiled nodes really ran on CUDA. Now decode and pre and post processing are about half the service time, so Amdahl's law limits what a faster model can add. One caveat: the CPU and CUDA profiles used different ONNX Runtime versions."
+  },
+  {
+   "id": "knee",
+   "budget": 50,
+   "layout": "knee",
+   "title": "Load and|the Knee",
+   "x": "Offered rate (req/s)",
+   "y": "Timely results (%)",
+   "lead": "How many requests per second can one helper absorb before timely results fall off?",
+   "plan": "Overload shows as fast refusals, not queues or timeouts. Success: 99.9 % at 16.1/s, 97.3 % at 20/s, 50.3 % at 32.3/s.",
+   "aside": [
+    {
+     "big": "{{load_capacity|v}}",
+     "t": "Served in full"
+    },
+    {
+     "big": "{{load_knee|v}}",
+     "t": "First refusals (97.3 %). The knee lies between 16 and 20."
+    }
+   ],
+   "tags": [
+    {
+     "type": "measured",
+     "text": "Measured"
+    }
+   ],
+   "limit": "helper alone, one worker, one session.",
+   "ev": [
+    {
+     "k": "R-LOAD",
+     "id": "week1-load-pilot-20261126T214615Z"
+    }
+   ],
+   "notes": "[0:50, 3:35-4:25, max 117 words] Next, how much can one helper take? Up to about 16 requests a second it answered everything. The knee is between 16 and 20. [click] At 20 a second it served 97 percent, and at 32 a second only half. But notice what overload looks like: fast refusals from the helper, not queues and not timeouts. A fast refusal leaves the Pi time to run locally. Latency even falls as load rises, from 52 to 39 milliseconds, probably because the GPU clock idles when requests are sparse. We did not isolate that."
+  },
+  {
+   "id": "constrained",
+   "budget": 35,
+   "layout": "bars",
+   "title": "Constrained|Link",
+   "droppable": true,
+   "y": "Success (%) over 10 Mbit/s, +20 ms",
+   "ymax": 100,
+   "lead": "Same schedules as the normal sweep, with the Pi's uplink limited to 10 Mbit/s and 20 ms added. Three balanced blocks.",
+   "series": [
+    {
+     "key": "cons_s4",
+     "label": "4/s offered",
+     "color": "maroon"
+    },
+    {
+     "key": "cons_s8",
+     "label": "8/s offered",
+     "color": "maroon"
+    },
+    {
+     "key": "cons_s12",
+     "label": "12.8/s offered",
+     "color": "brick"
+    },
+    {
+     "key": "cons_s16",
+     "label": "16/s offered",
+     "color": "brick"
+    }
+   ],
+   "aside": [
+    {
+     "big": "{{cons_ceiling|v}}",
+     "t": "Completions saturate here, against about 8/s arithmetic (gap unexplained)"
+    },
+    {
+     "big": "",
+     "t": "p50 rises from 52 ms unshaped to 200 to 510 ms."
+    },
+    {
+     "big": "",
+     "t": "The helper sees only OK attempts: the network is the bottleneck."
+    }
+   ],
+   "tags": [
+    {
+     "type": "measured",
+     "text": "Measured"
+    }
+   ],
+   "limit": "one shaping configuration; 3.9/s is not a general 10 Mbit/s figure.",
+   "ev": [
+    {
+     "k": "R-CONS",
+     "id": "week1-constrained-c0c22b3-20261127T010554Z"
+    }
+   ],
+   "notes": "[0:35, 4:25-5:00, max 82 words] Change the link and the bottleneck moves. With 10 megabits and 20 milliseconds added, completions flatten near 3.9 a second and success falls from 88 to 24 percent. [click] The helper only sees OK attempts, so this is the network, not helper admission. We quote 3.9 for this setup only. The arithmetic says about 8, and we cannot yet explain the gap."
+  },
+  {
+   "id": "foreground",
+   "budget": 55,
+   "layout": "bars",
+   "title": "Does Borrowing|Hurt the Jetson?",
+   "tsize": 112,
+   "y": "Foreground deadline misses (%)",
+   "ymax": 10,
+   "lead": "A separate 10/s foreground detector runs on the Jetson with a 100 ms deadline. Same schedule with and without 8/s and 16/s of borrowed work, 24 arms.",
+   "series": [
+    {
+     "key": "fg_miss_alone",
+     "label": "Foreground alone",
+     "color": "maroon"
+    },
+    {
+     "key": "fg_miss_borrowed",
+     "label": "With borrowing",
+     "color": "brick"
+    }
+   ],
+   "aside": [
+    {
+     "big": "{{fg_delta|v}}",
+     "t": "Change in misses: 0 of 300 in every arm"
+    },
+    {
+     "big": "",
+     "t": "Cost: foreground p95 up from 51 to 57-60 ms at 8/s. 36-44 % of borrowed runs overlapped."
+    },
+    {
+     "big": "",
+     "t": "Heavier 50 ms foreground: +0.00 pp steady, +0.11 pp variable (23 vs 24 of 900)."
+    }
+   ],
+   "tags": [
+    {
+     "type": "measured",
+     "text": "Measured"
+    }
+   ],
+   "limit": "100 ms deadline, 25 W; we have not found where borrowing hurts.",
+   "ev": [
+    {
+     "k": "R-PAIR",
+     "id": "week1-paired-c0c22b3-20261126T235708Z (8/s); week1-paired-c0c22b3-20261127T003015Z (16/s)"
+    },
+    {
+     "k": "R-PAIRH",
+     "id": "week1-paired-c0c22b3-20261127T014355Z (50 ms foreground)"
+    }
+   ],
+   "notes": "[0:55, 5:00-5:55, max 128 words] Does borrowing hurt the helper? We ran the Jetson's own foreground detector every 100 milliseconds, with a 100 millisecond deadline, with and without borrowed work. [click] Zero misses out of 300 in all 24 arms, so zero point zero percentage points, even though about 36 to 44 percent of borrowed GPU executions overlapped foreground ones. What it cost was tail latency: foreground p95 rose from 51 to 57 to 60 milliseconds. [click] A heavier foreground, every 50 milliseconds, still gave no steady-state misses, and the variable one moved by 0.11 points, inside the repeat spread. So at these loads, no effect detected. We have not found where it hurts."
+  },
+  {
+   "id": "live",
+   "budget": 210,
+   "layout": "scene",
+   "title": "Live Demo",
+   "scene": "dashboard",
+   "url": "http://localhost:8000/?embed=1",
+   "replay_param": "mode=replay&rec=board-helper-kill-20261127.jsonl",
+   "start_hint": "Live: see presentation/demo/RUNBOOK.md (python server.py, then scripts/demo_ctl.sh up). Replay needs only: cd presentation/demo, python server.py --mock",
+   "tags": [
+    {
+     "type": "prototype",
+     "text": "Demo prototype, not the reviewed runtime"
+    }
+   ],
+   "notes": "[3:30, 5:55-9:25, max 490 words] 0:00 [switch to dashboard] Note the LIVE band and the PROTOTYPE stamp: this is a prototype of the fallback idea on the real boards, not the reviewed runtime. We offer six requests a second with a 200 millisecond deadline. In fallback mode the remote path takes about 52 milliseconds. 0:30 [click LOCAL] Forcing local, the Pi alone takes about 103 milliseconds. [click REMOTE] Back to remote. 1:00 [kill the helper] The latency steps to about 104 milliseconds, because the Pi is now running locally, and every deadline is still met. The worst request was 172 milliseconds. 2:00 [restart the helper] Remote returns about 5 seconds after the helper reports ready; the recording shows 5.3. 2:30 [switch to Replay, contrast recording] I never run this part live. At 12 requests a second the Pi alone is past full utilisation: a median of 1.44 seconds, and one request in 60 on time, while remote stays near 48 milliseconds. 3:15 What this is not: it has no dedup, no bounded queue and no retry. The next slide is the runtime that does. [click] If the boards fail, press Replay; the time does not change."
+  },
+  {
+   "id": "runtime",
+   "budget": 55,
+   "layout": "cards",
+   "title": "The Runtime:|Failure Semantics",
+   "cards": [
+    {
+     "h": "Bounded admission",
+     "t": "A small FIFO at the helper. If it is full, or the request cannot finish, it refuses fast with a reason."
+    },
+    {
+     "h": "Expiry on its own clock",
+     "t": "The Pi sends the remaining budget. The helper expires work on its own monotonic clock."
+    },
+    {
+     "h": "One retry, UNAVAILABLE only",
+     "t": "Gated by the budget. A timeout never retries: it does not prove the helper stopped."
+    },
+    {
+     "h": "Attach or replay",
+     "t": "A duplicate key attaches to running work or replays a stored result. No second dispatch."
+    },
+    {
+     "h": "Reserve for the fallback",
+     "t": "Local reserve plus a handoff estimate, rechecked at the last moment."
+    },
+    {
+     "h": "Measured on the boards",
+     "t": "Reset after admission: attached in 369-377 ms. Replay: 4.8-5.2 ms. Late result: failed at 602 ms vs a 600 ms deadline."
+    }
+   ],
+   "tags": [
+    {
+     "type": "implemented",
+     "text": "Implemented"
+    },
+    {
+     "type": "measured",
+     "text": "Measured"
+    }
+   ],
+   "limit": "test-provisional profile, not frozen; handoff measured on an idle Pi.",
+   "ev": [
+    {
+     "k": "R-RT",
+     "id": "week2-direct-ef30efa-20261127T025722Z; ...T030448Z; ...T031212Z; ...T032107Z"
+    }
+   ],
+   "notes": "[0:55, 9:25-10:20, max 128 words] This is the runtime the demo skipped. Every failure path is explicit. [click] Admission is bounded, and the helper expires work on its own clock. There is one retry, only on UNAVAILABLE, and only if the budget allows. A timeout never retries, because it does not prove inference stopped. A duplicate request attaches to running work or replays a stored result, so one key causes at most one borrowed dispatch. On the boards, a reset after admission attached on attempt two in about 370 milliseconds, a replay took about 5, and a late result failed at 602 against a 600 millisecond deadline."
+  },
+  {
+   "id": "testing",
+   "budget": 50,
+   "layout": "steps",
+   "title": "Testing|the Tests",
+   "tsize": 105,
+   "steps": [
+    {
+     "h": "31 of 31",
+     "t": "Every catalog scenario passed on the boards under fault injection. The 43-run schedule is complete."
+    },
+    {
+     "h": "Mutation testing",
+     "t": "84 of 86 seeded bugs killed. One survivor is equivalent, one is untestable on Windows."
+    },
+    {
+     "h": "Independent review",
+     "t": "Found real defects before the boards: work admitted after expiry, calls with no deadline admitted."
+    },
+    {
+     "h": "Honest breaches",
+     "t": "Three per-value checks breach by scenario design (F12a, F10a attempt 2, F8 service padding). Accepted, disclosed."
+    }
+   ],
+   "story": {
+    "big": "{{checks_recomputed|v}}",
+    "head": "Recomputed from raw traces",
+    "t": "A read-only reproduction tool rebuilt the quoted numbers and found five documentation errors. We fixed the docs, not the data."
+   },
+   "tags": [
+    {
+     "type": "measured",
+     "text": "Measured"
+    }
+   ],
+   "limit": "one pass per scenario except repeats; F17 and F20 workstation only.",
+   "ev": [
+    {
+     "k": "R-RT",
+     "id": "week2-direct-ef30efa-20261127T025722Z; ...T030448Z; ...T031212Z; ...T032107Z"
+    },
+    {
+     "k": "R-REPRO",
+     "id": "reproduce-20261127T044414Z (299 PASS)"
+    }
+   ],
+   "notes": "[0:50, 10:20-11:10, max 117 words] How do we know this holds? All 31 catalog scenarios passed on the boards under fault injection, and the 43-run schedule is complete. [click] We also tested the tests. Mutation testing killed 84 of 86 seeded bugs; one survivor is equivalent and one cannot be tested on Windows. Independent review found real defects first, such as work admitted after it had expired. A reproduction tool recomputed 299 numbers from raw traces and found five documentation errors, which we fixed. Three per-value checks are breached by scenario design. We accepted that, and we disclose it."
+  },
+  {
+   "id": "policies",
+   "budget": 35,
+   "layout": "roadmap",
+   "title": "Six Policies,|One Harness",
+   "tsize": 105,
+   "droppable": true,
+   "policies": [
+    {
+     "id": "B0",
+     "t": "Local only"
+    },
+    {
+     "id": "B1",
+     "t": "Remote only"
+    },
+    {
+     "id": "B2",
+     "t": "Estimated fastest"
+    },
+    {
+     "id": "B3",
+     "t": "Fixed reserve"
+    },
+    {
+     "id": "B4",
+     "t": "Foreground-informed admission"
+    },
+    {
+     "id": "B5",
+     "t": "Remote first, local fallback"
+    }
+   ],
+   "contract_h": "Built, not compared",
+   "contract": [
+    "Built on the verified runtime",
+    "Route-cost estimator and helper guards",
+    "Resumable board harness",
+    "396 tests, workstation only, fake-service model"
+   ],
+   "weeks": [
+    {
+     "w": "Workstation",
+     "t": "Harness exercised"
+    },
+    {
+     "w": "Boards",
+     "t": "Comparison not run"
+    }
+   ],
+   "sticker": "Not a result",
+   "tags": [
+    {
+     "type": "implemented",
+     "text": "Implemented"
+    }
+   ],
+   "limit": "workstation curves are not results; no policy claimed best.",
+   "ev": [
+    {
+     "k": "R-POL",
+     "id": "week3-workstation-e0be2ca-20261127T042129Z (harness exercised, not a result)"
+    }
+   ],
+   "notes": "[0:35, 11:10-11:45, max 82 words] We also built six scheduling policies, B0 to B5, on top of this runtime, with a route-cost estimator, helper guards and a resumable board harness. [click] They are implemented and tested on a workstation with a fake service model. The board comparison has not run, so I will not name a best policy. The workstation curves only show that the harness works."
+  },
+  {
+   "id": "sim",
+   "budget": 105,
+   "layout": "scene",
+   "title": "Fleet Simulation",
+   "scene": "sim",
+   "url": "../sim-view/?embed=1",
+   "replay_param": "replay=1",
+   "start_hint": "The simulation view is built separately and served from presentation/sim-view",
+   "caveat": "The simulated foreground damage of always-borrow policies assumes one shared queue. Measured pairs: 0.0 pp at 8/s and 16/s.",
+   "tags": [
+    {
+     "type": "simulated",
+     "text": "Simulation, not measured"
+    }
+   ],
+   "notes": "[1:45, 11:45-13:30, max 245 words] 0:00 [switch to simulation] Everything here is simulated: 40 vehicles and 5 helpers, calibrated from our measured service times. [open the measured-versus-assumed panel, 10 seconds] Service times and the 0.29 millisecond link are measured. Everything else is assumed. 0:20 [replay city rush hour, B5 then B4] At rush hour, local-only is timely 84 percent of the time and remote-only collapses to 38, because it saturates the helpers. B5, remote first, reaches 98.7 percent, but its simulated foreground damage is 94 points. B4, informed admission, gets 97.2 percent at about 2 points. 1:00 [helper failure at t equals 60] When two helpers fail, remote-only stays near 35 percent, while the admission-aware policies stay above 99. 1:25 [caveat card] One caveat. That foreground damage is an upper bound that rests on an assumption: the model puts borrowed and foreground work in one shared queue. Our measured pairs ran them concurrently, with 0.0 points at 8 and 16 a second, so the simulation is contradicted at light load. Where we can check it, the lab-pair scenario agrees with the boards: every remote policy reaches 100 percent at 0 points."
+  },
+  {
+   "id": "future",
+   "budget": 40,
+   "layout": "cards",
+   "title": "Future Work",
+   "cards": [
+    {
+     "h": "Board comparison",
+     "t": "Run B0 to B5 on the boards with a held-out split, once the open decisions are approved."
+    },
+    {
+     "h": "Where it hurts",
+     "t": "A tighter foreground deadline or a higher foreground rate, to find the breaking point."
+    },
+    {
+     "h": "TensorRT",
+     "t": "A faster engine. Host stages cap the gain, so measure it."
+    },
+    {
+     "h": "Constrained link",
+     "t": "Policy experiments over the shaped link."
+    },
+    {
+     "h": "Smaller fallback",
+     "t": "A parallel race, and a smaller model on the Pi."
+    },
+    {
+     "h": "Wi-Fi",
+     "t": "Compare against a wireless link."
+    }
+   ],
+   "tags": [
+    {
+     "type": "planned",
+     "text": "Planned"
+    }
+   ],
+   "notes": "[0:40, 13:30-14:10, max 93 words] What is left, once. First, the held-out board comparison of the six policies. Second, tighter foreground regimes, to find where borrowing finally hurts. Third, TensorRT. Fourth, policy experiments on the constrained link. Fifth, a parallel race and a smaller-model fallback on the Pi. And sixth, a Wi-Fi comparison. If I could do one first, it would be the tighter foreground, because it turns today's null result into a measured trade-off."
+  },
+  {
+   "id": "questions",
+   "budget": 50,
+   "layout": "closing",
+   "title": "Questions?",
+   "script": "three numbers to remember",
+   "recap": [
+    {
+     "k": "cuda_speedup",
+     "t": "only the GPU pays"
+    },
+    {
+     "k": "fg_delta",
+     "t": "tail latency, not misses"
+    },
+    {
+     "k": "scenarios_pass",
+     "t": "on boards; 299 recomputed"
+    }
+   ],
+   "tags": [
+    {
+     "type": "measured",
+     "text": "Measured"
+    }
+   ],
+   "notes": "[0:50, 14:10-15:00, max 117 words] Three numbers to take away. [click] 4.1 times: only the accelerator makes borrowing pay. 0.0 points: at the tested loads, borrowing costs tail latency, not deadline misses, and overload fails fast. And 31 of 31 scenarios on the boards, with 299 checks recomputed from raw traces: the failure behaviour holds on hardware, and every number can be rebuilt. [click] Thank you. Questions. (25 s of script plus 25 s reserve.)"
+  }
+ ]
 }

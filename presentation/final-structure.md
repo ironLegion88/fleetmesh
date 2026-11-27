@@ -1,5 +1,7 @@
 # FleetMesh: final deck and report structure
 
+**Approved by the owner (27 Nov 2026):** the structure and Q1 to Q4 as recommended (demo after slide 8; the three breaches ruled acceptable scenario-design breaches; structure frozen assuming the board policy comparison does not run before the talk).
+
 This is for the owner to approve before the final fold. Nothing in the deck, dashboard, simulation viewer or report has changed yet. Section 0 is the part to approve, and it takes about 10 minutes to read. Sections 1 to 5 are the detail the fold works from.
 
 Sources: `fleetmesh/docs/decisions-and-talking-points.md`, `performance-profiling.md`, `runtime-acceptance.md`, `policy-evaluation.md`, `reproducibility.md`, `checkpoint-1/specification.md`, `checkpoint-1/architecture-and-contracts.md`, the current `presentation/deck/slides.json` and `report/build.py`.
