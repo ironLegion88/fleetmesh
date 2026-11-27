@@ -15,6 +15,7 @@
  .notes{flex:1;min-height:0;overflow:auto;background:var(--sticker);padding:16px 20px;font-size:25px;line-height:1.4;border:3px solid var(--maroon)}
  .bgt{display:inline-block;margin-right:10px;background:var(--maroon);color:var(--paper-hi);font-family:var(--font-label);font-size:24px;padding:3px 12px 1px;letter-spacing:.06em}
  /* pace bar: full-width band + progress track. Light text only on these dark fills. */
+ #testbanner{position:fixed;left:0;right:0;top:0;z-index:50;background:var(--brick);color:var(--paper-hi);font-family:var(--font-display);font-weight:900;font-size:34px;text-align:center;letter-spacing:.08em;padding:4px 0 0;border-bottom:4px solid var(--ink)}
  #pace{grid-column:1/3;margin:0 -18px;color:var(--paper-hi);background:var(--maroon);transition:background .35s}
  #pace.ahead{background:var(--olive)} #pace.ok{background:var(--maroon)} #pace.warn{background:var(--ochre)} #pace.bad{background:var(--brick)}
  #pace .row1{display:flex;align-items:center;gap:22px;padding:8px 24px 4px;white-space:nowrap}
@@ -50,7 +51,8 @@
  <div class="track" id="track"><div class="cur" id="tcur"></div><div class="fill" id="tfill"></div><div class="talkend" id="ttalk"></div><div class="mark" id="tmark"></div></div>
 </div>
 <script>
-const P=new URLSearchParams(location.search),SPEED=+(P.get('pacetest')||1)||1;
+const P=new URLSearchParams(location.search),SPEED=P.has('pacetest')&&+P.get('pacetest')>1&&+P.get('pacetest')<=100?+P.get('pacetest'):1; /* real time unless this URL explicitly asks for a test clock */
+if(SPEED!==1){const t=document.createElement('div');t.id='testbanner';t.textContent='TEST CLOCK '+SPEED+'x, NOT REAL TIME';document.body.prepend(t)}
 const ch=new BroadcastChannel('fleetmesh-deck');let slides=[],total=0,n=0,meta={talk_seconds:900,total_seconds:1200};
 let budget=[],start=[],arrival=0;
 fetch('slides.json').then(r=>r.json()).then(j=>{slides=j.slides;meta=j.meta||meta;let c=0;budget=slides.map(s=>s.budget||60);start=budget.map(b=>{const x=c;c+=b;return x});
@@ -65,7 +67,7 @@ const send=c=>ch.postMessage({type:'cmd',cmd:c});
 prev.onclick=()=>send('prev');nextb.onclick=()=>send('next');rp.onclick=()=>send('replay');
 addEventListener('keydown',e=>{const k=e.key;if(['ArrowRight','ArrowDown','PageDown',' '].includes(k)){send('next');e.preventDefault()}else if(['ArrowLeft','ArrowUp','PageUp'].includes(k)){send('prev');e.preventDefault()}else if(k==='t')toggle()});
 let t0=0,acc=0,run=false;const fmt=s=>{const neg=s<0;s=Math.abs(Math.round(s));return (neg?'-':'')+String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
-const elapsed=()=>acc+(run?(Date.now()-t0)/1000*SPEED:0);
+const elapsed=()=>acc+(run?(performance.now()-t0)/1000*SPEED:0); /* monotonic: immune to system clock changes; computed from timestamps so throttled background tabs catch up */
 /* pace = seconds behind plan: time already lost when this slide began + overrun on the current slide.
    >60 brick, >15 amber, <-10 olive (ahead), else maroon. Not started: always ON PACE. */
 function paceNow(){const el=elapsed();if(!budget.length)return{el,behind:0,se:0};const se=Math.max(0,el-arrival);return{el,se,behind:arrival-start[n]+Math.max(0,se-budget[n])}}
@@ -79,7 +81,7 @@ function tick(){const {el,se,behind}=paceNow(),tot=meta.total_seconds,talk=meta.
  tfill.style.width=Math.min(100,el/tot*100)+'%';
  if(budget.length){tcur.style.left=(start[n]/tot*100)+'%';tcur.style.width=(budget[n]/tot*100)+'%';tmark.style.left=(start[n]/tot*100)+'%'}
  window.__pace={cls,txt,behind,el,se,slide:slt.textContent,over:sl.classList.contains('over'),n}}
-function toggle(){if(run){acc=elapsed();run=false;pp.textContent='Resume'}else{t0=Date.now();run=true;pp.textContent='Pause'}}
+function toggle(){if(run){acc=elapsed();run=false;pp.textContent='Resume'}else{t0=performance.now();run=true;pp.textContent='Pause'}}
 pp.onclick=toggle;rs.onclick=()=>{acc=0;run=false;arrival=0;pp.textContent='Start';tick()};setInterval(tick,200);tick();
 </script>
 </body></html>

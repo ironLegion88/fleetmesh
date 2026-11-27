@@ -4,6 +4,7 @@
   const FOLLOWER = P.has('follower'), STATIC = P.has('static'), PRINT = P.has('print');
   const NOFRAMES = FOLLOWER || STATIC || PRINT;
   const OFFSET = +(P.get('offset') || 0);
+  if (P.has('pacetest')) { const tb = document.createElement('div'); tb.textContent = 'TEST CLOCK ' + P.get('pacetest') + 'x, NOT REAL TIME'; tb.style.cssText = 'position:fixed;left:50%;top:0;transform:translateX(-50%);z-index:200;background:#8E2D1F;color:#F6E0B4;font:900 28px "Londrina Solid",Impact,sans-serif;letter-spacing:.08em;padding:4px 28px 0;border:3px solid #13110E;border-top:0'; document.body.appendChild(tb); }
   const T_SLIDE = matchMedia('(prefers-reduced-motion:reduce)').matches ? 1 : 850;
   const EASE = 'cubic-bezier(.65,0,.35,1)';
   const $ = (s, r = document) => r.querySelector(s);
