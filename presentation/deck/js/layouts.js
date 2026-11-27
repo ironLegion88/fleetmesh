@@ -182,6 +182,16 @@
     ${stk('cat-1', 300, 1590, 850, 4, 1600)}${stk('heart', 90, 1680, 80, 10, 1700)}${stk('sparkle', 90, 120, 100, -8, 1900)}${stars(1740, 150, 1800)}
     </div>${tags(s)}`;
 
+  L.thanks = (s, ctx) => `
+    <div class="thanks">
+    <div class="tile-paper paper-light a-pop" style="--d:150ms;--rot:-1.2deg"></div>
+    ${title(s, 'a-left')}
+    <div class="script a-up" style="--d:700ms">${esc(s.script)}</div>
+    ${stk('cat-7', 600, { r: 110 }, 190, 5, 900, 'wig cat', '--s:600px')}
+    <div class="bang abs a-pop wig" style="--d:1500ms;--rot:-8deg"><span class="display" style="filter:none">!!</span></div>
+    ${stk('sparkle', 90, 1230, 90, -8, 1800)}
+    </div>`;
+
   /* evidence chips + one-line limit, bottom right of claim slides. Full run IDs live only in the chip tooltips. */
   L.limitLine = (s) => `<div class="limit-line a-fade" style="--d:1400ms">${(s.ev || []).map(e => `<b class="evc" title="${esc(e.id)}">${esc(e.k)}</b>`).join('')}${s.limit ? `<span class="lim"><b>Limit:</b> ${esc(s.limit)}</span>` : ''}</div>`;
   g.DeckLayouts = L;

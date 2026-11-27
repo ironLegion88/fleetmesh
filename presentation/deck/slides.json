@@ -591,7 +591,7 @@
   },
   {
    "id": "questions",
-   "budget": 50,
+   "budget": 40,
    "layout": "closing",
    "title": "Questions?",
    "recap": [
@@ -614,7 +614,16 @@
      "text": "Measured"
     }
    ],
-   "notes": "[0:50, 14:10-15:00, max 116 words] The takeaways. [click] 4.1 times in service time, about 2 end to end: only the accelerator makes borrowing pay. 0.0 points at the tested loads: borrowing costs tail latency, not misses, and with no waiting room configured overload fails fast. 31 of 31 scenarios on the boards, 299 checks recomputed from raw traces. [click] Thank you. Questions."
+   "notes": "[0:40, 14:10-14:50, max 93 words] The takeaways. [click] 4.1 times in service time, about 2 end to end: only the accelerator makes borrowing pay. 0.0 points at the tested loads: borrowing costs tail latency, not misses, and with no waiting room configured overload fails fast. 31 of 31 scenarios on the boards, 299 checks recomputed from raw traces."
+  },
+  {
+   "id": "thanks",
+   "budget": 10,
+   "layout": "thanks",
+   "title": "THANK|YOU",
+   "script": "for your attention",
+   "tags": [],
+   "notes": "[0:10, 14:50-15:00, max 25 words] Thank you. I am happy to take questions."
   }
  ]
 }

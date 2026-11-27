@@ -266,3 +266,10 @@ svg .a-slam{transform-box:fill-box;transform-origin:center}
 
 .stamp.approved{--ink-c:var(--slate);color:var(--maroon)}
 .bars.dense .aside .tile .t{font-size:25px;line-height:1.25}
+
+/* ---------- thank-you slide ---------- */
+.thanks .tile-paper{position:absolute;left:50px;top:60px;width:1130px;height:960px;border:5px solid var(--maroon);box-shadow:14px 14px 0 var(--ink);transform:rotate(var(--rot,0deg))}
+.thanks .title{left:110px;top:90px;font-size:400px;line-height:.82;--rot:-3deg}
+.thanks .script{position:absolute;left:150px;top:820px;font-size:110px;--rot:-2deg;color:var(--maroon)}
+.thanks .stk.cat{--s:600px}
+.thanks .bang{right:150px;top:800px;transform:rotate(var(--rot,-8deg))}.thanks .bang .display{font-size:190px;color:var(--brick);-webkit-text-stroke:6px var(--brick);text-shadow:none;line-height:1}
