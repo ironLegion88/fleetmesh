@@ -6,7 +6,8 @@ Boundary margins here are 100 ms or more (test-only `BOUNDARY_MARGIN_MS`); exact
 
 Scenario fields: `id`, `covers` (failure-injection matrix rows), `spec` (specification rows), `board` (board
 scenario ID, with its approved repeat count in `BOARD_REPEATS`), `kind` (`requester`, `probe` or `restart`),
-`mode`, `offsets_ms`, `requester` and `helper` config overrides, `service_ms` (fake helper service time),
+`mode`, `offsets_ms`, `requester` and `helper` config overrides, `service_ms` (target helper service time: the fake detector's sleep, or on boards the measured service topped
+up with `after_inference_delay`),
 `helper_faults` (with `at`: {"offer": i} or {"probe": name}), `pi_faults`, `proxy` script, `steps` (probe),
 `expect` (see `trace_check`).
 """
@@ -26,6 +27,12 @@ BASE_CONFIG = {
 
 # Approved repeats are proposals pending Q3: x3 only for B07, B10 and B11.
 BOARD_REPEATS = {f"B{n:02d}": (3 if n in (7, 10, 11) else 1) for n in range(1, 18)}
+# The CORE board set (the default board run, about 90 minutes): the most evidence per helper start. B01 matched smoke
+# (F0a/F0b feed the 1e-3 comparison, F0c the fallback mode), retry after UNAVAILABLE (refused connect F10a, tight
+# profile F10b, reset after admission F11), duplicate attach (F13) and replay (F14), expiry at entry (F5) and the
+# queue overflow refusal (F7a), the late-result F21 case, and the run gate with a closed-run restart (F18).
+# The reconnect and handoff probes run in preflight. Everything else is the optional full set (`--full`).
+CORE_IDS = ("F0a", "F0b", "F0c", "F5", "F7a", "F10a", "F10b", "F11", "F13", "F14", "F18", "F21")
 # Layer W rows with no workstation loopback run: their evidence is the named unit tests.
 W_ONLY = {
     "F17": "tests/test_requester_core.py::test_candidate_after_a_commit_is_trace_only",
@@ -206,9 +213,10 @@ SCENARIOS = [
            step("digest", "d", 1, 140, 1000, mutate="bad_digest"),
            step("manifest", "m", 1, 160, 1000, mutate="manifest"),
            step("run", "w", 1, 180, 1000, mutate="wrong_run"),
-           step("big", "o", 1, 200, 1000, mutate="oversized")],
+           step("big", "o", 1, 200, 1000, mutate="oversized"),
+           step("biglib", "l", 1, 220, 1000, mutate="oversized_library")],
           {"require": [count_of("dispatch", 0), helper(5, failure_reason="MALFORMED_REQUEST"),
-                       helper(2, failure_reason="INVALID_IMAGE"), helper(1, failure_reason="DIGEST_MISMATCH"),
+                       helper(3, failure_reason="INVALID_IMAGE"), helper(1, failure_reason="DIGEST_MISMATCH"),
                        helper(1, failure_reason="MODEL_NOT_ALLOWED"), helper(1, failure_reason="RUN_NOT_ACTIVE"),
                        rpc_end(1, status="RESOURCE_EXHAUSTED", status_source="library")]}),
     requester("F21", ["F21"], ["S8"], "B16", "remote", [0],
