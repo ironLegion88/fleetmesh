@@ -1,6 +1,7 @@
-"""DEMO PROTOTYPE OF THE FALLBACK IDEA. Not the verified runtime.
+"""SIMPLIFIED DEMO REQUESTER. Real boards, not the tested runtime.
 
-This requester has no deduplication, no bounded FIFO and no retry contract. It
+The tested runtime is src/ (31 of 31 board scenarios, trace checker). This requester is a
+separate, deliberately simplified one written for the stage. It has no deduplication, no bounded FIFO and no retry contract. It
 exists only so the final presentation can show LOCAL, REMOTE and FALLBACK
 (remote-first, local Tiny model when the remote attempt fails, times out or the
 remaining budget is too small) side by side on the two boards.
@@ -168,7 +169,7 @@ class Requester:
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="DEMO PROTOTYPE OF THE FALLBACK IDEA (not the verified runtime)")
+    p = argparse.ArgumentParser(description="SIMPLIFIED DEMO REQUESTER (real boards, not the tested runtime)")
     p.add_argument("--root", default="artifacts")
     p.add_argument("--jetson-ip", default="127.0.0.1")
     p.add_argument("--port", type=int, default=50051)

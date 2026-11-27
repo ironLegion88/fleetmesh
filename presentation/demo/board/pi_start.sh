@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pi: stats agent plus the demo requester. DEMO PROTOTYPE OF THE FALLBACK IDEA, not the verified runtime.
+# Pi: stats agent plus the demo requester. SIMPLIFIED DEMO REQUESTER (real boards, not the tested runtime).
 # The requester idles until the dashboard sends "start". Telemetry goes through the laptop's ssh reverse tunnel.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"

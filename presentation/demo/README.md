@@ -1,6 +1,6 @@
 # FleetMesh live demo backend
 
-DEMO PROTOTYPE OF THE FALLBACK IDEA. Not the verified runtime. Committed on branch feat/presentation (demo code 8e274bd); not part of the fleetmesh runtime. Schema: [SCHEMA.md](SCHEMA.md).
+SIMPLIFIED DEMO REQUESTER: runs on the real boards, but is not the tested runtime. Committed on branch feat/presentation (demo code 8e274bd); not part of the fleetmesh runtime. Schema: [SCHEMA.md](SCHEMA.md).
 
 | File | Role |
 | --- | --- |
