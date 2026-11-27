@@ -754,8 +754,17 @@ def evaluate_preflight(facts, deployment, profile=None):
     `profile` is the loaded profile (for the handoff estimate); without it the overshoot check is skipped."""
     problems, want = [], deployment
     for node in ("pi", "jetson"):
-        if facts.get(f"{node}_revision") != want["revision"]:
-            problems.append(f"{node}: revision {facts.get(f'{node}_revision')} != {want['revision']}")
+        revision, stamp = facts.get(f"{node}_revision"), facts.get(f"{node}_stamp") or {}
+        if revision is None:
+            problems.append(f"{node}: no REVISION stamp and no git: cannot prove the deployed revision")
+        elif revision != want["revision"]:
+            problems.append(f"{node}: revision {revision} != {want['revision']}")
+        if stamp:
+            if stamp.get("proto_sha256") and stamp["proto_sha256"] != facts.get(f"{node}_proto_sha256"):
+                problems.append(f"{node}: REVISION stamp proto_sha256 differs from the installed proto")
+            if want.get("archive_sha256") and stamp.get("archive_sha256") != want["archive_sha256"]:
+                problems.append(f"{node}: REVISION stamp archive_sha256 {stamp.get('archive_sha256')} != "
+                                f"{want['archive_sha256']}")
     if facts.get("pi_proto_sha256") != facts.get("jetson_proto_sha256") or not facts.get("pi_proto_sha256"):
         problems.append("proto_sha256 differs between the boards")
     for name in ("grpcio", "grpcio-tools", "protobuf"):
@@ -935,6 +944,31 @@ def run_helper_probe(env, rundir):
     return facts
 
 
+def parse_stamp(text):
+    """Parse a `REVISION` stamp: lines `commit <hash>`, `archive_sha256 <hash>`, `proto_sha256 <hash>`."""
+    stamp = dict(line.split(None, 1) for line in (text or "").splitlines() if len(line.split(None, 1)) == 2)
+    return {key: value.strip() for key, value in stamp.items()}
+
+
+def read_revision(host, node_cfg):
+    """The deployed revision of one board: its `REVISION` stamp first, then git when present (else None).
+
+    The stamp is written at deploy time from the verified archive (its embedded commit, the archive SHA-256 and
+    the proto SHA-256) next to the extracted source, so a board without git still proves its revision. Candidate
+    paths: the deployment's `stamp`, `<repo>/REVISION`, and `<repo>/../source/REVISION`. Returns (revision, stamp)."""
+    repo = node_cfg["repo"]
+    for path in (node_cfg.get("stamp"), posixpath.join(repo, "REVISION"),
+                 posixpath.join(posixpath.dirname(repo), "source", "REVISION")):
+        if not path:
+            continue
+        rc, out, _ = host.run(["cat", path])
+        stamp = parse_stamp(out) if rc == 0 else {}
+        if stamp.get("commit"):
+            return stamp["commit"], stamp
+    rc, out, _ = host.run(["git", "-C", repo, "rev-parse", "HEAD"])
+    return (out.strip() if rc == 0 and out.strip() else None), {}
+
+
 def collect_facts(env, deployment, rundir):
     """Run the preflight probes over the hosts. A stand-in deployment records only what loopback can know."""
     facts = {}
@@ -949,8 +983,7 @@ def collect_facts(env, deployment, rundir):
                "print(json.dumps({'proto':hashlib.sha256(p.read_bytes()).hexdigest(),"
                "'grpcio':m.version('grpcio'),'grpcio-tools':m.version('grpcio-tools'),'protobuf':m.version('protobuf')}))")
     for node, host, python in (("pi", pi, env.python_pi), ("jetson", jet, env.python_jet)):
-        rc, out, _ = host.run(["git", "-C", deployment[node]["repo"], "rev-parse", "HEAD"])
-        facts[f"{node}_revision"] = out.strip() if rc == 0 else None
+        facts[f"{node}_revision"], facts[f"{node}_stamp"] = read_revision(host, deployment[node])
         rc, out, _ = host.run([python, "-c", snippet])
         if rc == 0:
             data = json.loads(out)

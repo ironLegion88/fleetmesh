@@ -649,5 +649,50 @@ class KillStandInTests(unittest.TestCase):
         self.assertLess(script.index("echo $$ > jetson.jsonl.pid"), script.index("exec python -m x"))
 
 
+class RevisionStampTests(unittest.TestCase):
+    """A board without git proves its revision with the REVISION stamp written at deploy."""
+
+    STAMP = "commit r1" + chr(10) + "archive_sha256 aa11" + chr(10) + "proto_sha256 aa" + chr(10)
+
+    class Host:
+        def __init__(self, files, git=None):
+            self.files, self.git, self.calls = files, git, []
+
+        def run(self, argv, timeout=60):
+            self.calls.append(argv[0])
+            if argv[0] == "cat":
+                return (0, self.files[argv[1]], "") if argv[1] in self.files else (1, "", "no such file")
+            if argv[0] == "git":
+                return (0, self.git + chr(10), "") if self.git else (127, "", "git: not found")
+            raise AssertionError(argv)
+
+    CFG = {"repo": "/b/ef/repo"}
+
+    def test_a_board_without_git_is_read_from_its_stamp(self):
+        host = self.Host({"/b/ef/source/REVISION": self.STAMP})
+        revision, stamp = acceptance.read_revision(host, self.CFG)
+        self.assertEqual((revision, stamp["archive_sha256"], stamp["proto_sha256"]), ("r1", "aa11", "aa"))
+        self.assertNotIn("git", host.calls)
+
+    def test_the_stamp_is_read_before_git_and_git_is_the_fallback(self):
+        host = self.Host({"/b/ef/repo/REVISION": self.STAMP}, git="other")
+        self.assertEqual(acceptance.read_revision(host, self.CFG)[0], "r1")
+        self.assertEqual(acceptance.read_revision(self.Host({}, git="g1"), self.CFG), ("g1", {}))
+        self.assertEqual(acceptance.read_revision(self.Host({"/x/REVISION": self.STAMP}), {**self.CFG, "stamp": "/x/REVISION"})[0], "r1")
+
+    def test_neither_stamp_nor_git_fails_clearly(self):
+        self.assertEqual(acceptance.read_revision(self.Host({}), self.CFG), (None, {}))
+        problems = acceptance.evaluate_preflight(good_facts() | {"pi_revision": None, "pi_stamp": {}}, DEPLOYMENT)
+        self.assertTrue(any("no REVISION stamp and no git" in p for p in problems))
+
+    def test_the_stamp_hashes_and_commit_are_compared(self):
+        stamp = acceptance.parse_stamp(self.STAMP)
+        ok = good_facts() | {"pi_stamp": stamp}
+        self.assertEqual(acceptance.evaluate_preflight(ok, DEPLOYMENT | {"archive_sha256": "aa11"}), [])
+        self.assertTrue(acceptance.evaluate_preflight(ok, DEPLOYMENT | {"archive_sha256": "bb"}))
+        self.assertTrue(acceptance.evaluate_preflight(ok | {"pi_stamp": dict(stamp, proto_sha256="zz")}, DEPLOYMENT))
+        self.assertTrue(acceptance.evaluate_preflight(ok | {"pi_revision": "r2"}, DEPLOYMENT))
+
+
 if __name__ == "__main__":
     unittest.main()
