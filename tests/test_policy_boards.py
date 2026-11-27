@@ -172,5 +172,89 @@ class StandInTests(unittest.TestCase):
         self.assertEqual(order, ["b3-A0", "b3-A0-control", "b3-A100-control", "b3-A100", "b3-A200", "b3-A200-control"])
 
 
+class DriverGateTests(unittest.TestCase):
+    def run_quiet(self, args):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = pb.cmd_boards(args)
+        return code, out.getvalue()
+
+    def test_a_board_run_needs_an_approved_plan_but_a_stand_in_does_not(self):
+        plan = pb.standin_plan()
+        self.assertEqual(pb.validate_plan(plan, stand_in=True), [])
+        board = pb.validate_plan(plan, stand_in=False)
+        self.assertTrue(any("approved" in p for p in board), board)
+        self.assertEqual(pb.validate_plan({**plan, "status": "approved"}, stand_in=False), [])
+        self.assertTrue(any("status must be" in p for p in pb.validate_plan({**plan, "status": "final"}, stand_in=True)))
+
+    def test_the_clock_bound_must_stay_within_ten_percent_of_the_timing_margin(self):
+        plan = pb.standin_plan()
+        plan["clock"].update(timing_margin_ms=20, bound_max_ms=5, margin_fraction=0.1)      # 10 percent of 20 = 2 ms
+        good = {"CLOCK_UNCERTAINTY_MS": 2, "continuity_problems": []}
+        self.assertEqual(pb.evaluate_clock(good, plan), (True, None))
+        ok, reason = pb.evaluate_clock({**good, "CLOCK_UNCERTAINTY_MS": 2.5}, plan)
+        self.assertFalse(ok)
+        self.assertIn("10%", reason)
+        plan["clock"]["timing_margin_ms"] = 100                                            # now the 5 ms cap is binding
+        self.assertEqual(pb.evaluate_clock({**good, "CLOCK_UNCERTAINTY_MS": 5}, plan), (True, None))
+        self.assertIn("exceeds 5 ms", pb.evaluate_clock({**good, "CLOCK_UNCERTAINTY_MS": 5.5}, plan)[1])
+
+    def test_resume_is_refused_when_the_deployment_or_the_plan_changed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            args = write_deployment(runs)
+            plan_path = runs / "plan.json"
+            plan_path.write_text(json.dumps(pb.standin_plan()))
+            rundir = runs / "week3-standin-rrrrrrr-20260101T000000Z"
+            rundir.mkdir()
+            (rundir / "state.json").write_text(json.dumps({
+                "status": "paused-budget", "arms": {},
+                "deployment": {"path": str(args.deployment), "sha256": pb.sha256_file(args.deployment)},
+                "plan": {"path": str(plan_path), "sha256": pb.sha256_file(plan_path)}}))
+            resume = SimpleNamespace(runs_dir=runs, deployment=None, plan=None, resume=rundir, budget_min=30,
+                                     stages=None, dry_run=True)
+            code, out = self.run_quiet(resume)                      # unchanged files: past the digest gate (dry run)
+            self.assertEqual(code, pb.EXIT_OK)
+            self.assertNotIn("refusing to resume", out)
+            plan_path.write_text(json.dumps({**pb.standin_plan(), "window_s": 5}))
+            code, out = self.run_quiet(resume)
+            self.assertEqual(code, pb.EXIT_PREFLIGHT)
+            self.assertIn("the plan file changed", out)
+            plan_path.write_text(json.dumps(pb.standin_plan()))
+            args.deployment.write_text(args.deployment.read_text().replace('"port": 1', '"port": 2'))
+            code, out = self.run_quiet(resume)
+            self.assertEqual(code, pb.EXIT_PREFLIGHT)
+            self.assertIn("the deployment file changed", out)
+
+    def test_a_reused_wire_run_id_is_refused_even_across_ledger_instances(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "wire-run-ids.txt"
+            ledger = pb.Ledger(path)
+            ledger.register("a", "w" * 32)
+            ledger.register("a-a1", "x" * 32)
+            with self.assertRaises(RuntimeError):
+                ledger.register("a-again", "w" * 32)
+            with self.assertRaises(RuntimeError):
+                pb.Ledger(path).register("b", "x" * 32)
+            self.assertEqual(len(path.read_text().splitlines()), 2)
+
+    def test_the_plan_file_must_live_under_runs(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as elsewhere:
+            runs = Path(tmp)
+            args = write_deployment(runs)
+            outside = Path(elsewhere) / "plan.json"
+            outside.write_text(json.dumps(pb.standin_plan()))
+            args.plan, args.dry_run = outside, True
+            code, out = self.run_quiet(args)
+            self.assertEqual(code, pb.EXIT_PREFLIGHT)
+            self.assertIn("must live under runs", out)
+            inside = runs / "private" / "plan.json"
+            inside.parent.mkdir()
+            inside.write_text(json.dumps(pb.standin_plan()))
+            args.plan = inside
+            self.assertEqual(self.run_quiet(args)[0], pb.EXIT_OK)
+
+
 if __name__ == "__main__":
     unittest.main()
