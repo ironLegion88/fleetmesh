@@ -191,7 +191,8 @@ class SshHost:
         return posixpath.join(self.workdir, rel)
 
     def _sh(self, script, data=None, timeout=60):
-        return subprocess.run([*self.base, script], input=data, capture_output=True, timeout=timeout)
+        extra = {"stdin": subprocess.DEVNULL} if data is None else {}      # never read the driver's own stdin
+        return subprocess.run([*self.base, script], input=data, capture_output=True, timeout=timeout, **extra)
 
     def put(self, rel, data):
         target = self.path(rel)
@@ -414,6 +415,7 @@ class Scenario:
                                          "timeout_ms": 1000, "observation": 1}]
             self.pi.put("probe-steps.json", json.dumps({"steps": steps}))
             self.pi.put("overpixel.jpg", self.env.overpixel)
+        self.sdir.mkdir(parents=True, exist_ok=True)      # remote hosts keep their files on the board
         (self.sdir / "config.json").write_bytes(self.config_bytes)
         (self.sdir / "expect.json").write_text(json.dumps(sc.get("expect", {}), indent=1))
         if sc.get("late_send"):
@@ -479,7 +481,7 @@ class Scenario:
             for rel in names:
                 try:
                     self.fetch(host, rel)
-                except OSError:
+                except (OSError, subprocess.SubprocessError):      # a hung or failed fetch must not stop the summary
                     pass
 
     def terminate_all(self):

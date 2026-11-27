@@ -694,5 +694,39 @@ class RevisionStampTests(unittest.TestCase):
         self.assertTrue(acceptance.evaluate_preflight(ok | {"pi_revision": "r2"}, DEPLOYMENT))
 
 
+class RemoteHostDriverTests(unittest.TestCase):
+    """The ssh path keeps its trace files on the board: the local scenario directory must still exist."""
+
+    class RemoteLike(acceptance.LocalHost):
+        kind = "ssh"
+
+        def __init__(self, workdir):
+            self.workdir = Path(tempfile.mkdtemp())      # the board's directory, elsewhere
+
+    def test_stage_creates_the_local_scenario_directory(self):
+        env = make_env(make_pi=self.RemoteLike, make_jet=self.RemoteLike,
+                       dataset={"manifest": "m", "sha256": "d", "observations": [{"id": n, "sha256": "s"} for n in (1, 2, 3)]})
+        scn = acceptance.Scenario(CATALOG["F0b"], env)
+        self.assertFalse(scn.sdir.exists())
+        scn.stage()
+        self.assertTrue((scn.sdir / "config.json").exists())
+
+    def test_fetch_traces_survives_a_hung_or_failing_remote(self):
+        class Hung(self.RemoteLike):
+            def get(self, rel):
+                raise acceptance.subprocess.TimeoutExpired("ssh", 60)
+        scn = acceptance.Scenario(CATALOG["F0b"], make_env(make_pi=Hung, make_jet=self.RemoteLike))
+        scn.sdir.mkdir(parents=True)
+        scn.fetch_traces()           # must not raise
+
+    def test_ssh_calls_never_read_the_drivers_stdin(self):
+        host = acceptance.SshHost("u@h", "/w")
+        with mock.patch.object(acceptance.subprocess, "run") as run:
+            host._sh("true")
+            self.assertEqual(run.call_args.kwargs.get("stdin"), acceptance.subprocess.DEVNULL)
+            host._sh("cat > f", b"data")
+            self.assertNotIn("stdin", run.call_args.kwargs)
+
+
 if __name__ == "__main__":
     unittest.main()
