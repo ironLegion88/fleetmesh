@@ -76,9 +76,44 @@ The full B01 to B17 suite is optional: 31 scenarios, 41 runs at the default repe
 
 The Week 2 requester records the committed detections in `app_terminal.winner_detections`. After the scenarios, the driver compares F0a (Pi local) with F0b (helper remote) by schedule index: the detections of a frame match one-to-one by class and nearest box, in any order (the CPU and CUDA runs may order equal scores differently), with score and box coordinates within 1e-3 (`COMPARE_ATOL`). It writes `b01-compare.json` and `b01_comparison` in `summary.json`. A failed comparison fails the run; if either scenario was not run it is reported as `not run`.
 
-The ssh path is written but has not run against hardware. The `stand-in` kind runs the same driver on loopback for orchestration only; it is not board evidence.
+The ssh path ran on the boards at `ef30efa` (see Board results below). The `stand-in` kind runs the same driver on loopback for orchestration only; it is not board evidence.
 
-## What the board session still needs
+## Board results (ef30efa, 2026-11-27)
+
+Run `week2-direct-ef30efa-20261127T025722Z` (driver output, ignored under `runs/`), deployment and preflight evidence in `week2-board-ef30efa-20261127T023824Z/`. Deployed runtime: `ef30efa3e3480cfe0a888d5ba79d0280c94ea3ee` (archive sha256 `a4311683...`) on both boards, new venvs under `~/fleetmesh-w2/ef30efa/`. The driver and preflight ran at the worktree commit `8a81d35` (`d66a2c3` plus the fix below); only workstation-side code differs from the deployed runtime. Profile: the approved test-only package (`week2-test-profile.json`, sha256 `67f8d791...`), scale 1, `connect_allowance_ms` 10, B16 x3. Result: **PASS**, 15 scenario runs, 0 checker violations, one expected `unobserved_send` per F21 run. The whole CORE run took about 20 minutes, far under the 92 minute estimate.
+
+| Scenario | Result | Notes |
+| --- | --- | --- |
+| F0a, F0b, F0c | pass | B01 smoke: Pi local, remote and remote-fallback all succeeded 3 of 3. Cross-provider comparison (Pi CPU against Jetson CUDA) passed at 1e-3, max absolute difference 2.5e-4 over 3 pairs. |
+| F10a | pass | Attempt 1 `UNAVAILABLE` (library, 0.4 ms) on the refused connect, attempt 2 `OK`. |
+| F10b | pass | Tight profile: attempt 1 `UNAVAILABLE`, no retry, local fallback, SUCCESS 593 ms before C. |
+| F11 | pass | Reset after admission: attempt 1 `UNAVAILABLE`, attempt 2 `OK` with disposition `ATTACHED`. |
+| F12a | pass | Slow helper: `DEADLINE_EXCEEDED`, local fallback, SUCCESS 40.4 ms before C. The Planner's known risk (about 1 percent `LATE_DEADLINE`, fallback start 147 ms before C against a 141 ms local maximum) did not materialize in this single run. |
+| F13 | pass | Duplicate: attempt 2 `ATTACHED`. |
+| F14 | pass | Replay: attempt 2 `REPLAYED`, retry after E is `DEADLINE_EXCEEDED` (application). |
+| F5 | pass | Expiry at entry. |
+| F7a | pass | Overflow: `RESOURCE_EXHAUSTED` on two requests, two executed. |
+| F21 | pass x3 | Late result: every run `REMOTE_FAILED`, margins 150 ms either side (`late-send.json`), one `unobserved_send`. |
+| F18 | pass | Same-run restart refused (`FAILED_PRECONDITION`), old run `RUN_NOT_ACTIVE`, closed-run file checked. |
+
+Not run (no evidence from this run, not passed): F1, F2, F3, F4, F6a, F6b, F7b, F7c, F8a, F8b, F9a, F9b, F10c, F12b, F15, F16, F19, F22. A single run of F12a does not validate the 25 ms handoff estimate statistically.
+
+Preflight measurements against the profile: reconnect p99 5.40 ms (allowance 10 ms, p50 1.25 ms, n 20); handoff overshoot p99 3.11 ms (profile `handoff_estimate_ms` 25 ms, n 50, wake-up p99 0.09 ms); helper service p50 49.1 ms; session providers CUDA then CPU; power mode 25 W before and after; helper manifest digest equal to the deployment value.
+
+S0 re-confirmed on Linux: every failure surfaces as `UNAVAILABLE` (F10a refused connect, F10b, F11 reset) and attempt 2 reaches the helper (`OK` and `ATTACHED`).
+
+### Driver fixes made during the board session
+
+The board driver had never run for real. Fixes touched only workstation-side code, not the deployed runtime, a contract, the profile or any pass criterion, and each is a separate commit on `feat/week-two-runtime` for the Reviewer to check:
+
+1. `d66a2c3` (Orchestrator): preflight reads a `REVISION` stamp (commit, archive digest, proto digest) first and falls back to git, because the Pi has no git (installing it was not approved). The stamp was written on both boards from the verified archive.
+2. `8a81d35` (Implementer): `Scenario.stage()` creates the local scenario directory (the preflight probe failed with `FileNotFoundError` on the ssh path); ssh calls without input read stdin from the null device; `fetch_traces` tolerates a timed-out or failed fetch. Tests: `RemoteHostDriverTests` (failed before, pass after); the full suite and a workstation run (`week2-workstation-d66a2c3-20261127T025435Z`, PASS) preceded board use.
+
+Deployment findings, not code changes: the deployment `dataset.observations` entries need `sha256` as well as `id` (the schedule builder reads both); the driver calls plain `ssh`, so the private deployment targets are temporary `Host` aliases in `~/.ssh/config` and the Windows OpenSSH must come first on PATH (Git's ssh cannot load the key); the proto check in the old `deploy.sh` wrote its stubs one directory too deep (the separate check script is correct).
+
+Cleanup: the Jetson helper-port rules were removed (readback shows only the UDP 123 rules), no helper, proxy or listener remained on either board, power mode 25 W unchanged, boot IDs unchanged, `~/.ssh/config` restored byte-exact from its backup, and `~/fleetmesh-w2/eddd62e` removed from both boards after the successful run.
+
+## What the board session still needed (met for the CORE run)
 
 - The owner-approved Q3 test profile package from the Planner (`config`, `scale`, boundary margin, `connect_allowance_ms`, the F21 proxy delay). Nothing is frozen: the values stay test-provisional until approved.
 - The exact revision deployed on both boards, a CUDA helper (approved pins, 25 W) and the isolated link up.
