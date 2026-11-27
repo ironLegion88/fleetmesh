@@ -32,6 +32,10 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `foreground.py` | Week 3 Jetson foreground stream (`python -m fleetmesh.foreground`): pure core (schedule, admission, Week 1 miss rule, snapshots) plus the threaded runtime, state publisher and CLI. Separate process, schema-v1 `foreground_*` events. |
 | `fake_device.py` | Week 3 workstation fake-service model (`python -m fleetmesh.fake_device`): a shared FIFO device so fake borrowed and foreground work contend. Test-only, never a result. |
 | `fake_detector.py` | Deterministic weight-free detector for workstation loopback tests (`helper --detector fake`, needs `--allow-fault-injection`). Week 3 adds a Nano manifest identity, deterministic per-JPEG jitter and a shared fake device. |
+| `policy_scenarios.py` | Week 3 workstation scenario catalog as data: fixture runtime and policy profiles, fake service times, schedules, P0 to P5, VS, VP1 to VP3, the C1 allowance grid and the C2 guard-check pairs. Test-only values, never settings. |
+| `policy_check.py` | Week 3 trace invariants (`python -m fleetmesh.policy_check`): runs the Week 2 `trace_check` and adds policy, guard, parallel and foreground rules. |
+| `evaluation.py` | Week 3 evaluation harness (`python -m fleetmesh.evaluation`): `score`, `summarize`, `foreground`, `pair`, `sweep`, `split`, `manifest`, `quality` (C4 gated on an approved split). Rates over all offered, paired foreground deltas, no selection. |
+| `policy_runs.py` | Week 3 workstation driver (`python -m fleetmesh.policy_runs workstation`): per-arm processes (fake device, helper, foreground, requester), checker, C1 sweep and C2 guard check, labelled harness exercised. |
 | `inference.proto` | Wire contract. Matches `docs/checkpoint-1/architecture-and-contracts.md`. |
 | `artifacts.py` | Manifest loading, SHA-256 checks, download and materialize of models and COCO inputs. |
 | `profiling.py` | Week 1 profiling CLI (`python -m fleetmesh.profiling`). Subcommands: `select`, `schedule`, `model`, `foreground`, `remote`, `summarize`, `pair`. A Week 1 tool: it needs the Week 1 helper revision (`c0c22b3`), not the Week 2 helper. |
@@ -54,6 +58,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | Document | Use it for |
 | --- | --- |
 | `docs/runtime-acceptance.md` | Running and reading the Week 2 trace checker, fault tools and the workstation and board acceptance drivers. |
+| `docs/policy-evaluation.md` | Running and reading the Week 3 policy harness, the sweep and guard check, the metrics and what is not run. |
 | `docs/testbed-setup.md` | Board preparation, static Ethernet, helper restriction, artifact checks, matched smoke, provider proof. |
 | `docs/performance-profiling.md` | Deployment record, clock alignment, input pinning, warm service profiling, remote load replay, paired foreground trials. |
 | `docs/checkpoint-1/specification.md` | Scope, requirements, acceptance evidence. |
@@ -67,6 +72,7 @@ python -m pip install -r requirements-cpu.txt   # CPU environment
 python -m pip install -e .                      # builds gRPC stubs
 python -m unittest discover tests               # workstation tests
 python -m fleetmesh.acceptance workstation      # Week 2 workstation acceptance run (writes runs/)
+python -m fleetmesh.policy_runs workstation     # Week 3 policy harness run (fake-service model, writes runs/)
 python -m fleetmesh --help
 python -m fleetmesh.profiling --help
 ```
