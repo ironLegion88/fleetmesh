@@ -61,13 +61,14 @@ class FaultProxy:
     """Run with `start()`; `port` is the listening port. `emit(event_type, **fields)` receives `fault` events."""
 
     def __init__(self, upstream, script=None, *, listen_port=0, source="127.0.0.1", emit=None,
-                 request_min_bytes=300, clock=monotonic_ns):
+                 request_min_bytes=300, clock=monotonic_ns, drain_s=0.0):
         self.upstream, self.source, self.emit = upstream, source, emit
         self.connections, self.default = parse_script(script or {})
-        self.request_min_bytes, self.clock = request_min_bytes, clock
+        self.request_min_bytes, self.clock, self.drain_s = request_min_bytes, clock, drain_s
         self.port = listen_port
         self.count = 0
         self._window_start = None
+        self._active = set()
         self._loop = asyncio.new_event_loop()
         self._ready = threading.Event()
         self._thread = threading.Thread(target=self._run, name="fault-proxy", daemon=True)
@@ -80,13 +81,18 @@ class FaultProxy:
     def stop(self):
         async def shutdown():
             self._server.close()
+            # Let delayed bytes, closes and cancels of connections whose client is gone reach the upstream before
+            # the proxy exits (the harness stops it as soon as the client process ends).
+            live = [task for task in self._active if not task.done()]
+            if live:
+                await asyncio.wait(live, timeout=self.drain_s)
             tasks = [task for task in asyncio.all_tasks() if task is not asyncio.current_task()]
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             self._loop.stop()
         asyncio.run_coroutine_threadsafe(shutdown(), self._loop)
-        self._thread.join(timeout=5)
+        self._thread.join(timeout=self.drain_s + 5)
         self._loop.close()
 
     def _run(self):
@@ -103,6 +109,14 @@ class FaultProxy:
             self.emit("fault", hook="proxy", action=f"{mode}#{number}", delay_ns=ns)
 
     async def _connection(self, client_reader, client_writer):
+        task = asyncio.current_task()
+        self._active.add(task)
+        try:
+            await self._serve(client_reader, client_writer)
+        finally:
+            self._active.discard(task)
+
+    async def _serve(self, client_reader, client_writer):
         self.count += 1
         number = self.count
         spec = self.connections[number - 1] if number <= len(self.connections) else self.default
@@ -156,12 +170,21 @@ class FaultProxy:
                     return
 
         async def read_upstream():
+            # A client that has gone must not end the connection here: its close (and any cancel before it) is
+            # still in the delayed queue and reaches the helper after the same delay as the data before it.
+            client_alive = True
             try:
                 while data := await upstream_reader.read(65536):
-                    client_writer.write(data)
-                    await client_writer.drain()
+                    if client_alive:
+                        try:
+                            client_writer.write(data)
+                            await client_writer.drain()
+                        except OSError:
+                            client_alive = False
             except OSError:
                 pass
+            if not client_alive:
+                await asyncio.Event().wait()        # parked until the write side finishes and cancels this task
 
         async def reset_later():
             while not (state["bytes"] >= self.request_min_bytes
@@ -208,7 +231,7 @@ def main(argv=None):
     trace = TraceWriter("pi", args.run_id, sys.stdout, monotonic_ns)
     script = json.loads(args.script.read_text()) if args.script else None
     proxy = FaultProxy((args.upstream_host, args.upstream_port), script, listen_port=args.listen_port,
-                       source=args.source, emit=trace.emit).start()
+                       source=args.source, emit=trace.emit, drain_s=5.0).start()
     if args.ready_file:
         args.ready_file.write_text("ready")
     try:

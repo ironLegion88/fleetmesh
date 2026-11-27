@@ -149,5 +149,37 @@ class ProbeTests(unittest.TestCase):
         self.assertEqual(rig.events_of("dispatch"), [])
 
 
+class DelayedCloseTests(unittest.TestCase):
+    def test_a_delayed_client_close_still_reaches_the_upstream_after_the_client_and_the_stop(self):
+        """A cancel or close sent by a client that is already gone, or by a proxy stop, keeps its delay (F21)."""
+        import socket
+        import threading
+        upstream = socket.socket()
+        upstream.bind((PI, 0))
+        upstream.listen()
+        seen = {}
+
+        def serve():
+            conn, _ = upstream.accept()
+            while True:
+                data = conn.recv(100)
+                seen.setdefault("data", time.monotonic())
+                if not data:
+                    seen["eof"] = time.monotonic()
+                    return
+        threading.Thread(target=serve, daemon=True).start()
+        proxy = FaultProxy((PI, upstream.getsockname()[1]), {"default": {"mode": "delay", "ms": 400}},
+                           drain_s=3.0).start()
+        client = socket.create_connection((PI, proxy.port))
+        started = time.monotonic()
+        client.send(b"x" * 400)
+        time.sleep(0.1)
+        client.close()                       # the client is gone at ~0.1 s
+        proxy.stop()                         # and the proxy is told to stop at once
+        time.sleep(0.2)
+        upstream.close()
+        self.assertGreaterEqual(seen["eof"] - started, 0.4)          # close delivered no earlier than its delay
+
+
 if __name__ == "__main__":
     unittest.main()
