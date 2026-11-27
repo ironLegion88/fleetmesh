@@ -9,7 +9,7 @@ A quick orientation for people and agents. Read this before searching the tree. 
 | `src/` | Implementation, installed as the `fleetmesh` package (`package-dir` in `pyproject.toml`). |
 | `manifests/` | Pinned JSON for models, labels and the COCO smoke subset. Packaged as `fleetmesh.manifests`. |
 | `tests/` | Workstation unit tests (`python -m unittest discover tests`). |
-| `configs/` | Run configuration templates. `week2-test-profile.template.json` and `week3-policy.template.json` are all nulls until the owner approves a profile. |
+| `configs/` | Run configuration templates. `week2-test-profile.template.json`, `week3-policy.template.json` and `week3-board-plan.template.json` are all nulls until the owner approves a profile. |
 | `docs/` | Public guides and the Checkpoint 1 documents. |
 | `runs/` | Local evidence, one directory per run ID. Ignored by Git. |
 | `artifacts/` | Downloaded model and dataset files. Ignored by Git. |
@@ -35,6 +35,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `policy_scenarios.py` | Week 3 workstation scenario catalog as data: fixture runtime and policy profiles, fake service times, schedules, P0 to P5, VS, VP1 to VP3, the C1 allowance grid and the C2 guard-check pairs. Test-only values, never settings. |
 | `policy_check.py` | Week 3 trace invariants (`python -m fleetmesh.policy_check`): runs the Week 2 `trace_check` and adds policy, guard, parallel and foreground rules. |
 | `evaluation.py` | Week 3 evaluation harness (`python -m fleetmesh.evaluation`): `score`, `summarize`, `foreground`, `pair`, `sweep`, `split`, `manifest`, `quality` (C4 gated on an approved split). Rates over all offered, paired foreground deltas, no selection. |
+| `policy_boards.py` | Week 3 resumable board driver behind `policy_runs boards`: plan and deployment handling, preflight (exit 3), per-arm clock rules, budget gate (exit 4), resume with `-a1` repeats, and a loopback stand-in. Written, not run on the boards. |
 | `policy_runs.py` | Week 3 workstation driver (`python -m fleetmesh.policy_runs workstation`): per-arm processes (fake device, helper, foreground, requester), checker, C1 sweep and C2 guard check, labelled harness exercised. |
 | `inference.proto` | Wire contract. Matches `docs/checkpoint-1/architecture-and-contracts.md`. |
 | `artifacts.py` | Manifest loading, SHA-256 checks, download and materialize of models and COCO inputs. |
