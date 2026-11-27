@@ -9,6 +9,7 @@ import hashlib
 from time import monotonic_ns, sleep
 
 from .detector import Detection
+from .fake_device import serve_on_device
 
 MANIFEST_DIGEST = hashlib.sha256(b"fleetmesh-fake-detector-manifest").digest()
 NANO_MANIFEST_DIGEST = hashlib.sha256(b"fleetmesh-fake-detector-nano-manifest").digest()
@@ -16,8 +17,12 @@ LABELS = tuple(f"class{index}" for index in range(80))
 
 
 class FakeDetector:
-    def __init__(self, *, service_ms=0, manifest_digest=MANIFEST_DIGEST, labels=LABELS):
+    """`jitter_ms` adds a deterministic per-JPEG extra: service = service_ms + digest[0] % (jitter_ms + 1).
+    `device=(host, port)` runs the service on a shared fake device (fake_device.py) instead of sleeping locally."""
+
+    def __init__(self, *, service_ms=0, manifest_digest=MANIFEST_DIGEST, labels=LABELS, jitter_ms=0, device=None):
         self.service_ms = service_ms
+        self.jitter_ms, self.device = jitter_ms, device
         self.manifest_digest = manifest_digest
         self.labels = list(labels)
         self.calls = 0
@@ -26,12 +31,18 @@ class FakeDetector:
         return {"onnxruntime_version": "none", "manifest_sha256": self.manifest_digest.hex(),
                 "weights_sha256": "0" * 64, "session_providers": ["FakeProvider"]}
 
+    def service_ms_for(self, jpeg):
+        return self.service_ms + hashlib.sha256(jpeg).digest()[0] % (self.jitter_ms + 1)
+
     def infer(self, jpeg, max_pixels):
         started = monotonic_ns()
         self.calls += 1
         digest = hashlib.sha256(jpeg).digest()
-        if self.service_ms:
-            sleep(self.service_ms / 1000)
+        service_ms = self.service_ms + digest[0] % (self.jitter_ms + 1)
+        if self.device is not None:
+            serve_on_device(self.device, service_ms)
+        elif service_ms:
+            sleep(service_ms / 1000)
         count = digest[0] % 4
         detections = []
         for index in range(count):
