@@ -112,7 +112,7 @@ nav a{margin-right:12px}
 <tr><td>MOCK (brick, striped)</td><td>Simulated data, no boards. Rehearsal only</td><td>Never present as real. If you see MOCK, say so or switch.</td></tr>
 <tr><td>CONNECTING / DISCONNECTED (slate)</td><td>Page cannot reach the server (WebSocket down)</td><td>Restart server, see section 6.</td></tr>
 </table>
-<p>A permanent stamp reads <b>DEMO PROTOTYPE, not the reviewed runtime</b>. Each number has a small source tag ("no data" until something arrives).</p>
+<p>A permanent stamp inside the dashboard reads <b>SIMPLIFIED DEMO REQUESTER</b>, with the sub-label <i>real boards, not the tested runtime</i>. The deck adds no second stamp on this slide. Each number has a small source tag ("no data" until something arrives).</p>
 <h3>Panels</h3>
 <table>
 <tr><th>Panel</th><th>Shows</th></tr>
@@ -129,7 +129,7 @@ nav a{margin-right:12px}
 <h3>The demo, step by step (live defaults: FALLBACK, 6 req/s, 200 ms)</h3>
 <ol>
 <li>On the deck, advance to the demo slide <b>[RE-VERIFY slide number]</b>. The deck embeds <code>http://localhost:8000/?embed=1</code> in an iframe with a <b>Live / Replay</b> switch top-right of the slide. Click inside the iframe only on dashboard buttons; the deck reclaims keyboard focus on its own, and arrow keys typed in the iframe are forwarded.</li>
-<li>Check band LIVE, helper Up, meters moving. Say the one-line framing: real boards, a prototype of the fallback idea.</li>
+<li>Check band LIVE, helper Up, meters moving. Say the one-line framing: real boards, a simplified demo requester, not the tested runtime.</li>
 <li>Press <b>Start</b>: about 52 ms, green, Jetson GPU rises, Pi CPU stays low. (30 s)</li>
 <li>Click <b>Local</b> for about 15 s: about 103 ms, Pi CPU high, GPU idle. Click <b>Remote</b>, back to 52 ms, then <b>Fallback</b>. (30 s)</li>
 <li><b>Load:</b> the rate stepper changes load. Do <b>not</b> run LOCAL at 12 req/s live; it collapses (that is the recorded contrast). Show it by Replay of <code>board-contrast-local-remote-20261127.jsonl</code> if time allows.</li>
@@ -168,7 +168,7 @@ nav a{margin-right:12px}
 <tr><td>URL <code>&amp;t= &amp;speed= &amp;autoplay=1</code></td><td>Start time, speed, autoplay</td></tr>
 </table>
 <div class="warn"><b>Keys inside the embedded iframe:</b> the viewer's own keys (Space, arrows, Home) act on the viewer only when it has focus, but in the deck those same keys also move slides. In the deck, use the <b>Run/Replay</b> switch and the on-screen Play button rather than keys while on the simulation slide, and click the deck background afterwards so arrows advance slides again. <b>[RE-VERIFY]</b> that Space does not both play the sim and advance the deck.</div>
-<h3>What to say (1:45)</h3>
+<h3>What to say (1:38)</h3>
 <ol>
 <li>"Everything on this slide is simulated. It is calibrated with our measured service times but it is not a measurement." Point at the SIMULATION stamp.</li>
 <li>Start the default scenario (city rush hour). Show vehicles and queues building at the helpers.</li>
@@ -236,19 +236,20 @@ nav a{margin-right:12px}
 <tr><td>2</td><td>The problem</td><td>0:40</td><td>0:25</td><td></td></tr>
 <tr><td>3</td><td>Architecture and time budget</td><td>0:55</td><td>1:05</td><td></td></tr>
 <tr><td>4</td><td>Testbed and clock bound</td><td>0:50</td><td>2:00</td><td></td></tr>
-<tr><td>5</td><td>CPU vs CUDA</td><td>0:45</td><td>2:50</td><td></td></tr>
-<tr><td>6</td><td>Load and the knee</td><td>0:50</td><td>3:35</td><td></td></tr>
-<tr><td>7</td><td>Constrained link <i>(droppable)</i></td><td>0:35</td><td>4:25</td><td>First to cut if more than 60 s behind.</td></tr>
-<tr><td>8</td><td>Does borrowing hurt the helper?</td><td>0:55</td><td>5:00</td><td><b>Pre-demo:</b> at T 5:00 confirm dashboard server is up, band LIVE.</td></tr>
-<tr><td>9</td><td><b>Live demo</b></td><td>3:30</td><td>5:55</td><td>Start (0:30), Local then Remote then Fallback (0:30), Kill (1:00), Restart (0:30), Replay contrast (0:45, optional), closing line (0:15). Section 3.</td></tr>
-<tr><td>10</td><td>Runtime: failure semantics</td><td>0:55</td><td>9:25</td><td>Leave the dashboard on Stop.</td></tr>
-<tr><td>11</td><td>Testing the tests</td><td>0:50</td><td>10:20</td><td></td></tr>
-<tr><td>12</td><td>Six policies, one harness <i>(droppable)</i></td><td>0:35</td><td>11:10</td><td>Second to cut.</td></tr>
-<tr><td>13</td><td><b>Fleet simulation</b></td><td>1:45</td><td>11:45</td><td>Press the Run/Replay switch to play from t=0; scenarios and Compare as in section 4; say SIMULATED.</td></tr>
+<tr><td>5</td><td>CPU vs CUDA</td><td>0:50</td><td>2:50</td><td></td></tr>
+<tr><td>6</td><td>Load and the knee</td><td>0:50</td><td>3:40</td><td></td></tr>
+<tr><td>7</td><td>Constrained link <i>(droppable)</i></td><td>0:37</td><td>4:30</td><td>First to cut if more than 60 s behind.</td></tr>
+<tr><td>8</td><td>Does borrowing hurt the helper?</td><td>0:55</td><td>5:07</td><td><b>Pre-demo:</b> at T 5:07 confirm dashboard server is up, band LIVE.</td></tr>
+<tr><td>9</td><td><b>Live demo</b></td><td>3:30</td><td>6:02</td><td>Start (0:30), Local then Remote then Fallback (0:30), Kill (1:00), Restart (0:30), Replay contrast (0:45, optional), closing line (0:15). Section 3.</td></tr>
+<tr><td>10</td><td>Runtime: failure semantics</td><td>0:55</td><td>9:32</td><td>Leave the dashboard on Stop.</td></tr>
+<tr><td>11</td><td>Testing the tests</td><td>0:50</td><td>10:27</td><td></td></tr>
+<tr><td>12</td><td>Six policies, one harness <i>(droppable)</i></td><td>0:35</td><td>11:17</td><td>Second to cut.</td></tr>
+<tr><td>13</td><td><b>Fleet simulation</b></td><td>1:38</td><td>11:52</td><td>Press the Run/Replay switch to play from t=0; scenarios and Compare as in section 4; say SIMULATED.</td></tr>
 <tr><td>14</td><td>Future work</td><td>0:40</td><td>13:30</td><td></td></tr>
-<tr><td>15</td><td>Takeaways, then Questions</td><td>0:25</td><td>14:10</td><td>Recap three numbers; 25 s reserve to 15:00. Q&amp;A runs to 20:00; the presenter's Q&amp;A countdown is on the band.</td></tr>
+<tr><td>15</td><td>Takeaways</td><td>0:40</td><td>14:10</td><td>Recap the three takeaways (4.1x, 0.0 pp, 31/31); ends at 14:50.</td></tr>
+<tr><td>16</td><td>Thank you</td><td>0:10</td><td>14:50</td><td>Say "Thank you. I am happy to take questions." Talk ends at 15:00; Q&amp;A runs to 20:00 and the presenter's Q&amp;A countdown is on the band.</td></tr>
 </table>
-<p>The current deck has 14 slides, not 15, and demo and simulation budgets are 3:30 and 1:45 there too. Slide numbers for the jump key change if the order changes (the plan puts the demo after slide 8).</p>
+<p>The deck has 16 slides and budgets add to exactly 900 s (15:00). Slide numbers for the jump key follow this table.</p>
 
 <h2 id="s8">8. After the deck fold: re-verify list</h2>
 <ul class="ck">
