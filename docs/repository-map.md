@@ -21,10 +21,11 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 
 | Module | Role |
 | --- | --- |
-| `__main__.py` | CLI entry (`python -m fleetmesh`). Subcommands: `fetch`, `local`, `provider-probe`, `helper` (Week 2: `--config`, `--run-id`, `--closed-runs-file`, optional fault plan), `remote`, `compare`. |
+| `__main__.py` | CLI entry (`python -m fleetmesh`). Subcommands: `fetch`, `local`, `provider-probe`, `helper` (Week 2: `--config`, `--run-id`, `--closed-runs-file`, optional fault plan), `requester` (Week 2), `remote`, `compare`. |
 | `detector.py` | Shared YOLOX ONNX Runtime path: JPEG decode, preprocessing, inference, score bounds and clipping, NMS. Used by requester and helper. |
 | `rpc.py` | Unary gRPC transport: identity, response validation, the helper `InferenceService` (entry pipeline, ingress counter, worker threads, waiters, drain) around the coordinator, `serve`, and the client `call_attempt`. |
 | `requester_core.py` | Week 2 Pi requester state machine: `Observation` (R, D, F, C, single commit), `LocalLane`, reserve, retry gate, fallback, fixed `RoutePolicy`, terminal reasons. Injected clock, transport, validator and local executor. |
+| `requester.py` | Week 2 requester runtime: run channel `RpcTransport`, in-flight pool, local worker threads, schedule release, trace (`python -m fleetmesh requester`). |
 | `fake_detector.py` | Deterministic weight-free detector for workstation loopback tests (`helper --detector fake`, needs `--allow-fault-injection`). |
 | `inference.proto` | Wire contract. Matches `docs/checkpoint-1/architecture-and-contracts.md`. |
 | `artifacts.py` | Manifest loading, SHA-256 checks, download and materialize of models and COCO inputs. |

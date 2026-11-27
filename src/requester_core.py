@@ -367,6 +367,10 @@ class Requester:
 
     # Terminal ----------------------------------------------------------------------------------
 
+    def fail(self, obs, reason):
+        """Runtime safety net: end an observation whose route raised unexpectedly."""
+        self._finish(obs, "failed", reason)
+
     def _finish(self, obs, outcome, reason):
         if obs.terminate(outcome, reason):
             self._emit_terminal(obs)

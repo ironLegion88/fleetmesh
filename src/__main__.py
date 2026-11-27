@@ -234,6 +234,57 @@ def remote(args, emit):
     return int(failed)
 
 
+def requester_command(args, emit):
+    import os
+
+    from .faults import FaultInjector, parse_plan
+    from .requester import run_requester
+    from .runtime_config import load_config
+    from .telemetry import TraceWriter
+
+    config = load_config(args.config)
+    fake = args.detector == "fake"
+    if (fake or args.fault_plan is not None) and not args.allow_fault_injection:
+        raise ValueError("--detector fake and --fault-plan require --allow-fault-injection")
+    shared, settings = config.shared, config.requester
+    if fake:
+        from .fake_detector import FakeDetector
+        detector = FakeDetector()
+    else:
+        from .detector import Detector, ModelOptions
+        detector = Detector("tiny", args.root, ModelOptions(("CPUExecutionProvider",),
+                                                            settings.local_intra_op_threads))
+    environment = detector.environment()
+    manifest_digest = bytes.fromhex(environment["manifest_sha256"])
+    plan = parse_plan(args.fault_plan.read_bytes(), allow=True) if args.fault_plan is not None else None
+    trace = TraceWriter("pi", args.run_id, sys.stdout, monotonic_ns)
+    faults = FaultInjector(plan, "pi", trace.emit) if plan is not None else None
+    args.start_at_unix_ns = None
+    args.model_name = args.detector
+    limits = {name: getattr(settings, name) for name in (
+        "inflight_cap", "local_workers", "local_intra_op_threads", "local_max_pending")}
+    limits.update({name: getattr(settings, name) for name in settings.__dataclass_fields__ if name.endswith("_ns")})
+    limits.update(max_jpeg_bytes=shared.max_jpeg_bytes, max_pixels=shared.max_pixels)
+
+    def start(fields):
+        trace.emit("run_start", revision=args.revision, site=args.site, hostname=platform.node(),
+                   boot_id=clock_domain()["boot_id"], process_id=os.getpid(), role="requester", mode=args.mode,
+                   config_sha256=config.config_sha256, settings_status=config.status, limits=limits,
+                   model_manifest_sha256=environment["manifest_sha256"],
+                   weights_sha256=environment["weights_sha256"], ort_version=environment["onnxruntime_version"],
+                   session_providers=environment["session_providers"], detector_kind=args.detector,
+                   transport_path=args.transport_path,
+                   fault_plan_sha256=None if plan is None else plan.sha256, wall_unix_ns=time_ns(),
+                   **runtime_versions(), **fields)
+
+    outcome, counters = run_requester(config=config, mode=args.mode, args=args, detector=detector,
+                                      manifest_digest=manifest_digest, run_hex=args.run_id, trace=trace,
+                                      faults=faults, target=args.target_ip, port=args.port, start=start)
+    trace.emit("run_end", outcome=outcome, reason=None if outcome == "completed" else "DRAIN_TIMEOUT",
+               counters=counters)
+    return int(outcome != "completed")
+
+
 def read_results(path):
     with path.open(encoding="utf-8-sig") as stream:
         return [row for line in stream if (row := json.loads(line)).get("event") == "result"]
@@ -347,6 +398,23 @@ def main():
     requester.add_argument("--timeout-ms", type=positive_int, required=True)
     requester.add_argument("--run-id", type=hex_run_id, help="must equal the helper run ID; default is random")
     requester.set_defaults(action=remote)
+    pi = commands.add_parser("requester", help="Week 2 Pi requester: replay a schedule in a fixed route mode")
+    pi.add_argument("--site", choices=("pi", "jetson", "workstation"), required=True)
+    pi.add_argument("--revision", required=True)
+    pi.add_argument("--config", type=Path, required=True)
+    pi.add_argument("--mode", choices=("local", "remote", "remote-fallback"), required=True)
+    pi.add_argument("--dataset", type=Path, required=True)
+    pi.add_argument("--schedule", type=Path, required=True)
+    pi.add_argument("--run-id", type=hex_run_id, required=True)
+    pi.add_argument("--target-ip", required=True)
+    pi.add_argument("--port", type=positive_int, required=True)
+    pi.add_argument("--detector", choices=("tiny", "fake"), default="tiny")
+    pi.add_argument("--fault-plan", type=Path)
+    pi.add_argument("--allow-fault-injection", action="store_true")
+    pi.add_argument("--transport-path", choices=("direct", "fault-proxy", "loopback"), default="direct")
+    pi.add_argument("--start-delay-ms", type=positive_int, required=True)
+    pi.add_argument("--drain-timeout-ms", type=positive_int, default=60000)
+    pi.set_defaults(action=requester_command)
     match = commands.add_parser("compare", help="check ordered matched Tiny smoke results")
     match.add_argument("--dataset", type=Path, required=True)
     match.add_argument("--local-trace", type=Path, required=True)

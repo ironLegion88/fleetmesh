@@ -373,6 +373,8 @@ class Attempt:
     end_ns: int = 0
     request_proto_bytes: int = 0
     response_proto_bytes: int = None
+    disposition: str = None         # name, when the response carries a known one
+    origin_attempt: int = None
 
     @property
     def rpc_ns(self):
@@ -391,7 +393,13 @@ def call_attempt(channel_or_stub, jpeg, identity, *, timeout_ns, remaining_valid
         response = stub.Infer(request, timeout=timeout_ns / 1e9, wait_for_ready=wait_for_ready)
     except grpc.RpcError as exc:
         return Attempt(classify_rpc_error(exc, identity), None, start, clock(), size)
-    return Attempt(AttemptOutcome.ok(), response, start, clock(), size, response.ByteSize())
+    end = clock()
+    disposition = origin = None
+    if response.HasField("disposition") and response.disposition in DISPOSITIONS:
+        disposition = wire.WorkDisposition.Name(response.disposition)
+    if response.HasField("origin_attempt_number"):
+        origin = response.origin_attempt_number
+    return Attempt(AttemptOutcome.ok(), response, start, end, size, response.ByteSize(), disposition, origin)
 
 
 def unary_inference(stub, jpeg, identity, timeout_ns, class_count):
