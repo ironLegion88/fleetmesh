@@ -41,7 +41,7 @@ EVENTS = {
     "cache": ("request_id", "action", "entries", "bytes"),
     "app_terminal": ("request_id", "observation_id", "outcome", "reason", "terminal_ns", "cutoff_ns",
                      "latency_ns", "winner_route", "winner_attempt", "winner_model", "retry_used",
-                     "fallback_used", "last_remote_status", "last_remote_reason"),
+                     "fallback_used", "last_remote_status", "last_remote_reason", "winner_detections"),
     "fault": ("request_id", "hook", "delay_ns", "action"),
 }
 

@@ -5,7 +5,8 @@ Script JSON: {"steps": [{"at_ms": 0, "label": "a1", "request": "r1", "attempt": 
 `request` names a request key (its wire ID is derived from the run and the name). Steps run concurrently
 at their offsets from the start. Mutations: observation_id, payload (new bytes, matching digest), bad_digest,
 manifest, zero_request_id, missing_observation, missing_validity, bad_attempt (uses `attempt`), nonjpeg,
-oversized, wrong_run. Each step emits `rpc_start` and `rpc_end` events.
+oversized (one byte over max_jpeg_bytes, helper-typed), oversized_library (over the message limit,
+library-refused), corrupt_body (valid headers, garbage scan data), wrong_run. Each step emits `rpc_start` and `rpc_end` events.
 """
 
 import argparse
@@ -26,7 +27,8 @@ from .rpc import new_identity, open_channel
 from .wire_status import classify_rpc_error
 
 MUTATIONS = ("observation_id", "payload", "bad_digest", "manifest", "zero_request_id", "missing_observation",
-             "missing_validity", "bad_attempt", "nonjpeg", "oversized", "wrong_run")
+             "missing_validity", "bad_attempt", "nonjpeg", "oversized", "oversized_library", "corrupt_body",
+             "wrong_run")
 NS_PER_MS = 1_000_000
 
 
@@ -67,7 +69,14 @@ def build(step, run_hex, jpeg, manifest_digest, max_jpeg_bytes):
     elif mutate == "nonjpeg":
         jpeg = b"not-a-jpeg" * 20
     elif mutate == "oversized":
-        jpeg = jpeg + b"\x00" * (max_jpeg_bytes + 1)
+        # one byte over the helper's max_jpeg_bytes: under the channel's message limit (max + 256), so the helper's
+        # own size check (typed INVALID_IMAGE) answers, not the library
+        jpeg = jpeg + b"\x00" * max(1, max_jpeg_bytes + 1 - len(jpeg))
+    elif mutate == "oversized_library":
+        jpeg = jpeg + b"\x00" * (max_jpeg_bytes + 1)      # over the message limit: the library refuses it
+    elif mutate == "corrupt_body":
+        scan = jpeg.find(b"\xff\xda")                    # keep the headers so the pre-admission check passes
+        jpeg = jpeg[:scan + 12] + b"\x00\xff" * 16 + b"\xff\xd9"
     elif mutate == "observation_id":
         observation += 1000
     elif mutate == "manifest":
@@ -153,6 +162,8 @@ def main(argv=None):
     parser.add_argument("--target-ip", required=True)
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--max-jpeg-bytes", type=int, required=True)
+    parser.add_argument("--extra-image", action="append", default=[], metavar="ID=PATH",
+                        help="a raw JPEG served as observation ID (test input outside the pinned dataset)")
     parser.add_argument("--manifest-sha256", default=None, help="model manifest digest (default: the fake detector's)")
     parser.add_argument("--transport-path", choices=("direct", "fault-proxy", "loopback"), default="direct")
     parser.add_argument("--allow-fault-injection", action="store_true", required=True)
@@ -164,6 +175,9 @@ def main(argv=None):
     steps = parse_steps(json.loads(args.script.read_text()))
     _, items = observations(args.dataset, args.root)
     jpegs = {entry["id"]: load_jpeg(entry, path, args.max_jpeg_bytes) for entry, path in items}
+    for item in args.extra_image:
+        number, _, path = item.partition("=")
+        jpegs[int(number)] = Path(path).read_bytes()
     trace = TraceWriter("pi", args.run_id, sys.stdout, monotonic_ns)
     trace.emit("run_start", revision=args.revision, site="workstation", hostname=platform.node(),
                boot_id=clock_domain()["boot_id"], process_id=os.getpid(), role="probe", mode="probe",

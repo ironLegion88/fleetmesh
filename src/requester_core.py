@@ -10,7 +10,7 @@ The fallback recheck is the unchanged `t + local_reserve(t) < C` and the retry g
 """
 
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, is_dataclass
 import threading
 
 MODES = ("local", "remote", "remote-fallback")
@@ -34,6 +34,13 @@ class RoutePolicy:
     @property
     def fallback_allowed(self):
         return self.mode == "remote-fallback"
+
+
+def plain_detections(detections):
+    """Detections as JSON-ready dicts (remote ones are already dicts, local ones dataclasses); None if opaque."""
+    plain = [d if isinstance(d, dict) else asdict(d) if is_dataclass(d) and not isinstance(d, type) else None
+             for d in detections]
+    return None if None in plain else plain
 
 
 @dataclass(frozen=True)
@@ -400,7 +407,8 @@ class Requester:
                   winner_attempt=None if winner is None else winner.attempt,
                   winner_model=None if winner is None else winner.model, retry_used=obs.retry_used,
                   fallback_used=obs.fallback_used, last_remote_status=obs.last_remote_status,
-                  last_remote_reason=obs.last_remote_reason)
+                  last_remote_reason=obs.last_remote_reason,
+                  winner_detections=None if winner is None else plain_detections(winner.detections))
         with self._lock:
             self.counters[reason] = self.counters.get(reason, 0) + 1
             self._in_flight -= 1

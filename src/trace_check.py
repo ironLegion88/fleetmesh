@@ -8,7 +8,7 @@ request ID and attempt number, never on time. A helper `sent_ok` whose Pi `rpc_e
 counted as `unobserved_send` (the cross-clock late result: the Pi's relative timeout can expire before the
 helper's view of the deadline).
 
-Expectation file (all keys optional): {"offers": N, "terminal_reasons": {"SUCCESS": 3}, "unobserved_send": N,
+Expectation file (all keys optional): {"offers": N, "terminal_reasons": {"SUCCESS": 3}, "unobserved_send": N (default 0: an unexpected one fails),
 "require": [{"node": "pi"|"jetson"|"proxy", "match": {...fields...}, "count": N}]}. `match` is a subset match on an
 event's fields; `count` omitted means at least one.
 """
@@ -108,11 +108,10 @@ def _by_request(events, event_type):
     return grouped
 
 
-def _retry_fits(placement, cutoff):
-    """Contract form: placement time + remote estimate < C - reserve (reserve absent means 0)."""
-    estimate = placement.get("remote_estimate_ns")
-    return (estimate is not None and cutoff is not None
-            and placement["monotonic_ns"] + estimate < cutoff - (placement.get("reserve_ns") or 0))
+def _retry_fits(placement):
+    """The retry gate is exact on the placement's own numbers: caller wait (C - reserve - t) > remote estimate."""
+    estimate, wait = placement.get("remote_estimate_ns"), placement.get("caller_wait_ns")
+    return estimate is not None and wait is not None and wait > estimate
 
 
 def check_local_lane(report, pi):
@@ -161,7 +160,7 @@ def check_requester(report, pi, start, expect):
     placements, validations = _by_request(pi, "placement"), _by_request(pi, "result_validation")
     disrupted = any(e.get("event_type") == "run_end" and e.get("outcome") != "completed" for e in pi)
     for offer in offers:
-        rid, cutoff = offer.get("request_id"), offer.get("cutoff_ns")
+        rid = offer.get("request_id")
         started = starts.get(rid, [])
         attempts = [e.get("attempt_number") for e in started]
         if any(a not in (1, 2) for a in attempts) or len(set(attempts)) != len(attempts):
@@ -174,7 +173,7 @@ def check_requester(report, pi, start, expect):
             retry = [p for p in placements.get(rid, []) if p.get("phase") == "retry" and p.get("decision") == "remote"]
             if first_end is None or first_end.get("status") != "UNAVAILABLE" or first_end["event_seq"] > second["event_seq"]:
                 report.fail("retry_gate", f"request {rid}: attempt 2 without a prior attempt-1 UNAVAILABLE", second)
-            elif len(retry) != 1 or not _retry_fits(retry[0], cutoff):
+            elif len(retry) != 1 or not _retry_fits(retry[0]):
                 report.fail("retry_gate", f"request {rid}: attempt 2 without a fitting retry placement", second)
             if any(v.get("committed") and v["event_seq"] < second["event_seq"] for v in validations.get(rid, [])):
                 report.fail("retry_gate", f"request {rid}: attempt 2 after a commit", second)
@@ -251,6 +250,8 @@ def check_helper(report, jetson, start):
         first_accept = next((r for r in admissions.get(rid, []) if r.get("action") == "accept"), None)
         if first_accept is None or first_accept["event_seq"] > rows[0]["event_seq"]:
             report.fail("dispatch", f"request {rid}: dispatch without a prior accepted admission", rows[0])
+        if rid in expiry and expiry[rid] is not None and not rows[0]["monotonic_ns"] < expiry[rid]:
+            report.fail("dispatch", f"request {rid}: dispatch at or after E", rows[0])
         for q in queues.get(rid, []):
             if q.get("action") in ("expire", "guard_refuse"):
                 report.fail("dispatch", f"request {rid}: dispatch after queue {q['action']}", rows[0])
@@ -321,10 +322,10 @@ def _matches(event, match):
 
 def check_expectations(report, expect, nodes):
     results = []
-    for name in ("unobserved_send",):
-        if expect.get(name) is not None:
-            got = report.counts[name]
-            results.append({"expect": name, "want": expect[name], "got": got, "ok": got == expect[name]})
+    # an unobserved_send is an anomaly unless the scenario expects it (default 0)
+    want = expect.get("unobserved_send", 0)
+    got = report.counts["unobserved_send"]
+    results.append({"expect": "unobserved_send", "want": want, "got": got, "ok": got == want})
     if expect.get("terminal_reasons") is not None:
         got = {k.split(":", 1)[1]: v for k, v in report.counts.items() if k.startswith("terminal:")}
         results.append({"expect": "terminal_reasons", "want": expect["terminal_reasons"], "got": got,

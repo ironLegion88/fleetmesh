@@ -153,6 +153,8 @@ def helper(args, emit):
     if args.stop_file is not None and args.stop_file.exists():
         raise FileExistsError(args.stop_file)
     shared, limits = config.shared, config.helper
+    # B14: refuse a closed run before the (slow) detector start-up
+    gate = RunGate(bytes.fromhex(args.run_id), args.closed_runs_file)
     if fake:
         from .fake_detector import FakeDetector
         detector = FakeDetector(service_ms=args.fake_service_ms)
@@ -168,7 +170,6 @@ def helper(args, emit):
     plan = parse_plan(args.fault_plan.read_bytes(), allow=True) if args.fault_plan is not None else None
     trace = TraceWriter("jetson", args.run_id, sys.stdout, monotonic_ns)
     faults = FaultInjector(plan, "helper", trace.emit) if plan is not None else None
-    gate = RunGate(bytes.fromhex(args.run_id), args.closed_runs_file)
     environment = detector.environment()
     count_limits = {name: getattr(limits, name) for name in (
         "workers", "intra_op_threads", "max_pending", "ingress_limit", "ingress_headroom", "waiter_limit",
@@ -254,6 +255,12 @@ def requester_command(args, emit):
         from .detector import Detector, ModelOptions
         detector = Detector("tiny", args.root, ModelOptions(("CPUExecutionProvider",),
                                                             settings.local_intra_op_threads))
+    if args.warmup is not None and not fake:
+        _, items = observations(args.dataset, args.root)
+        entry, path = items[0]
+        jpeg = load_jpeg(entry, path, shared.max_jpeg_bytes)
+        for _ in range(args.warmup):
+            detector.infer(jpeg, shared.max_pixels)
     environment = detector.environment()
     manifest_digest = bytes.fromhex(environment["manifest_sha256"])
     plan = parse_plan(args.fault_plan.read_bytes(), allow=True) if args.fault_plan is not None else None
@@ -411,6 +418,7 @@ def main():
     pi.add_argument("--port", type=positive_int, required=True)
     pi.add_argument("--detector", choices=("tiny", "fake"), default="tiny")
     pi.add_argument("--fake-service-ms", type=int, default=0, help="fake detector service time (test-only)")
+    pi.add_argument("--warmup", type=positive_int, help="warm the local model with this many calls on the first image")
     pi.add_argument("--fault-plan", type=Path)
     pi.add_argument("--allow-fault-injection", action="store_true")
     pi.add_argument("--transport-path", choices=("direct", "fault-proxy", "loopback"), default="direct")

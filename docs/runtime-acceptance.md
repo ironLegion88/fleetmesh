@@ -6,7 +6,7 @@ How to run and read the Week 2 runtime acceptance suites. The design is in the V
 
 | Piece | Command | Role |
 | --- | --- | --- |
-| Trace checker | `python -m fleetmesh.trace_check --pi pi.jsonl --jetson jetson.jsonl [--proxy proxy.jsonl] --expect scenario.json` | Verifies the traces against the contract and writes `check.json`. Exits nonzero on any violation or unmet expectation. A helper `sent_ok` whose Pi `rpc_end` is not OK is counted as `unobserved_send`, not a violation. |
+| Trace checker | `python -m fleetmesh.trace_check --pi pi.jsonl --jetson jetson.jsonl [--proxy proxy.jsonl] --expect scenario.json` | Verifies the traces against the contract and writes `check.json`. Exits nonzero on any violation or unmet expectation. A helper `sent_ok` whose Pi `rpc_end` is not OK is counted as `unobserved_send`, not a violation, but a scenario that does not expect one (`unobserved_send` in its expectation, default 0) fails. Also checks the dispatch time below E and the retry fit `caller_wait_ns > remote_estimate_ns`. |
 | Fault proxy | `python -m fleetmesh.fault_proxy` | Userspace TCP proxy (modes `pass`, `refuse`, `refuse_window`, `reset_after`, `blackhole`, `delay`). Test-only. |
 | Dedup probe | `python -m fleetmesh.dedup_probe` | Timed crafted attempts (identity and payload mutations, cancel-after). Test-only. |
 | Scenario catalog | `src/acceptance_scenarios.py` | Data: config overrides, fault plans, proxy and probe scripts, schedules, expectations. |
@@ -20,29 +20,67 @@ Fault injection is inert unless `--allow-fault-injection` is given. Do not use f
 python -m fleetmesh.acceptance workstation [--detector fake|tiny] [--only F1,F2] [--skip-unit]
 ```
 
-It runs the pip build check, the unit tests, each loopback scenario (helper, optional proxy and requester or probe as separate processes) and the checker. It writes `runs/week2-workstation-<rev>-<UTC>/` with `README.md`, `commands.txt`, `revision.txt`, `digests.txt`, `unit/`, `scenarios/<id>/{config.json,pi.jsonl,jetson.jsonl,proxy.jsonl,check.json,...}` and `summary.json`, and exits nonzero on failure. Every attempt gets a new directory; failed attempts are kept. F17 and F20 have no loopback run (layer W only, named in `summary.json`).
+It runs the pip build check, the unit tests, each loopback scenario (helper, optional proxy and requester or probe as separate processes) and the checker. It writes `runs/week2-workstation-<rev>-<UTC>/` with `README.md`, `commands.txt`, `revision.txt`, `digests.txt`, `unit/`, `scenarios/<id>/{config.json,pi.jsonl,jetson.jsonl,proxy.jsonl,check.json,...}` and `summary.json`, and exits nonzero on failure. Every attempt gets a new directory; failed attempts are kept. F17 and F20 have no loopback run (layer W only, named in `summary.json`). The summary also carries the B01 comparison (`b01_comparison`) and `not_run`. With `--detector tiny` the driver first starts the helper once, measures its service time and warms both models, as the board preflight does.
 
 The matched smoke at the Week 2 revision now needs an owner-approved profile (`--config`, status `approved`); the Week 1 smoke commands in `docs/testbed-setup.md` apply only to the Week 1 helper (`c0c22b3`).
 
 ## Board run
 
 ```sh
-python -m fleetmesh.acceptance boards --deployment runs/<private deployment>.json [--only B01,B07]
+python -m fleetmesh.acceptance boards --deployment runs/<private deployment>.json            # the CORE set (default)
+python -m fleetmesh.acceptance boards --deployment runs/<private deployment>.json --full     # every scenario
+python -m fleetmesh.acceptance boards --deployment runs/<private deployment>.json --only B01,F21
 ```
 
-Runs over ssh with no root. The deployment file stays under `runs/` (private). Keys: `kind` (`ssh`, or `stand-in` for a loopback orchestration check), `revision` (exact commit on both boards), `port`, `proxy_port`, `bind`, `pi_ip`, `target_ip`, `connect_allowance_ms`, `config` (profile file), `scale` (multiplier for scenario durations), `pins` (grpcio, grpcio-tools, protobuf), `power_mode`, `power_query`, `firewall_readback`, `dataset` (`manifest`, `sha256`, `observations`), `pi` and `jetson` (`target`, `repo`, `python`, `root`, `workdir`, `key`), optional `repeats`.
+Runs over ssh with no root. The deployment file stays under `runs/` (private). Keys: `kind` (`ssh`, or `stand-in` for a loopback orchestration check), `revision` (exact commit on both boards), `port`, `proxy_port`, `bind`, `pi_ip`, `target_ip`, `connect_allowance_ms`, `config` (profile file, a byte-exact copy of the approved profile), `scale` (multiplier for scenario durations), `pins` (grpcio, grpcio-tools, protobuf), `power_mode`, `power_query`, `firewall_readback`, `manifest_sha256`, `dataset` (`manifest`, `sha256`, `observations`), `pi` and `jetson` (`target`, `repo`, `python`, `root`, `workdir`, `key`), optional `repeats` (per board ID, overrides the defaults) and `warmup_calls` (default 3). No profile value is hardcoded in the driver: deadlines, estimates, limits and `connect_allowance_ms` come from the profile and deployment files.
 
-Preflight (stops with exit 3 on any failure): exact revision, versions and `proto_sha256` on both boards, CUDA first in the Jetson session providers, the power mode, a firewall readback showing the helper port, and the run-channel reconnect p99 against `connect_allowance_ms`. Each scenario then starts the helper with a fresh run ID, the proxy and the requester or probe on the Pi, writes the stop file, fetches the traces and runs the checker. Repeats are x3 for B07, B10 and B11 and x1 otherwise (proposals pending Q3).
+- `manifest_sha256` is the helper's model manifest digest (the `model_manifest_sha256` its `run_start` reports). The probe and the F19 manifest step send it as the model identity; without it every probe request is refused `MODEL_NOT_ALLOWED`. Preflight fails if it is missing or differs from what the live helper reports.
+- The dataset must list observation IDs 1, 2 and 3 (schedules and probes use them). The over-pixel image for F19 is not a dataset image: the driver generates a solid-colour JPEG a few pixels over `shared.max_pixels` (`overpixel.jpg` in the run directory, sha256 in `digests.txt` under `test-input/`), ships it to the Pi, and the probe serves it as observation 4 (`--extra-image 4=<path>`).
+
+### Preflight
+
+Preflight stops with exit 3 on any failure. The checks use values collected from the boards, not assumed ones:
+
+- exact revision, versions and `proto_sha256` on both boards;
+- a live helper start on the Jetson (fresh run ID, warmed up): the session providers, read from its `run_start`, must start with CUDA, and its model manifest must equal `manifest_sha256`;
+- the power mode and a firewall readback showing the helper port;
+- the run-channel reconnect probe from the Pi (`reconnect-probe`, 20 connects): p99 must not exceed `connect_allowance_ms`;
+- the Pi handoff probe (`overshoot-probe`: sleep to a deadline, hand off through a queue to a worker thread, record the lateness): p99 must not exceed the profile's `handoff_estimate_ms`;
+- five sequential probe requests: the p50 of the helper's `work_end.service_ns` is the measured service time (`service_ms_p50`; a missing value fails preflight).
+
+A failed bound goes back to the owner; the driver does not rescale.
+
+### Timing on a real detector
+
+The catalog's `service_ms` is the fake detector's sleep. On boards the driver tops each request up to `service_ms` (scaled by `scale`) with an `after_inference_delay` of `service_ms` minus the measured service, merged with the scenario's own stretches, so F7, F9b, F11, F13 and F21 keep their timing premises. Scenarios with no `service_ms` run at the real service. The helper starts with `--warmup` on the first dataset image and the Pi requester warms its local model (`--warmup`) before the schedule. Fault injection is enabled only on scenarios that need a fault, a proxy or padding.
+
+### Fault proxy placement
+
+The proxy runs on the Pi next to the client and listens only on 127.0.0.1. The client dials `127.0.0.1:<proxy_port>`, and the proxy forwards to the helper at `target_ip:port` from `pi_ip`. A proxy scenario whose proxy trace has no `fault` event (the client bypassed the proxy) fails.
+
+### Run hygiene
+
+Each helper, proxy and client records its remote PID in `<out>.pid`. When a scenario fails or times out, the driver signals the remote process (and its group) by that file instead of only killing the local ssh client, and the helper server sets `grpc.so_reuseport=0` so a leftover helper makes the next bind fail rather than share the port. Traces are fetched for failed scenarios as well. The closed-run file is checked before the detector is built.
+
+### CORE set (the default, about 90 minutes)
+
+`F0a, F0b, F0c` (B01 matched smoke, with the 1e-3 comparison), `F10a` (retry after refused connect), `F10b` (tight profile: no retry, feasible fallback), `F11` (reset after admission, the retry attaches), `F13` (duplicate attach), `F14` (replay, and retry after E), `F5` (expiry at entry), `F7a` (queue-overflow refusal), `F21` (cross-clock late result) and `F18` (run gate: same-run restart refused, old run `RUN_NOT_ACTIVE`, closed-run file). The reconnect and handoff probes run in preflight. Core runs each scenario once unless the deployment's `repeats` says otherwise: 12 scenario runs and about 15 helper starts (F18 starts three, the preflight one more).
+
+The full B01 to B17 suite is optional: 31 scenarios, 41 runs at the default repeats (x3 for B07, B10 and B11), 43 with `repeats: {"B16": 3}`, about 44 helper starts. It is the Milestone 2 exit evidence but does not fit the core session. Whatever a run does not execute is listed under `not_run` in `summary.json` and in the run README as not run, never as passed, so a core run supports no claim about the other scenarios.
+
+### B01 comparison
+
+The Week 2 requester records the committed detections in `app_terminal.winner_detections`. After the scenarios, the driver compares F0a (Pi local) with F0b (helper remote) by schedule index: detections in order, class equal, score and box coordinates within 1e-3 (`COMPARE_ATOL`). It writes `b01-compare.json` and `b01_comparison` in `summary.json`. A failed comparison fails the run; if either scenario was not run it is reported as `not run`.
 
 The ssh path is written but has not run against hardware. The `stand-in` kind runs the same driver on loopback for orchestration only; it is not board evidence.
 
 ## What the board session still needs
 
-- The approved Q3 profile and run parameters (`config`, `scale`, boundary margin, `connect_allowance_ms`, `F21_PROXY_DELAY_MS`).
+- The owner-approved Q3 test profile package from the Planner (`config`, `scale`, boundary margin, `connect_allowance_ms`, the F21 proxy delay). Nothing is frozen: the values stay test-provisional until approved.
 - The exact revision deployed on both boards, a CUDA helper (approved pins, 25 W) and the isolated link up.
 - The helper-port firewall rule and a readable readback.
-- A private deployment file under `runs/`.
-- The reconnect probe on the Pi (`python -m fleetmesh.acceptance reconnect-probe --target-ip --port`) and a rerun of B06 and B07 to re-confirm the S0 status codes on Linux.
+- A private deployment file under `runs/` with `manifest_sha256` and a dataset listing IDs 1 to 3.
+- F10a and F11 in the core set re-confirm the S0 status codes on Linux.
 
 ## Spec mapping
 

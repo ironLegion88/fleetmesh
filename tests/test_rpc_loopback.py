@@ -186,6 +186,55 @@ class WireTests(unittest.TestCase):
         self.assert_app(rig.call(4, attempt=2), "INTERNAL", "WORK_EXECUTION_FAILED")
         self.assertEqual(len(rig.events_of("dispatch")), 2)
 
+    def test_corrupt_body_with_a_valid_header_dispatches_once_and_is_invalid_image(self):
+        """Post-dispatch InvalidImage: the header passes before admission, the decode fails in the worker."""
+        from fleetmesh.dedup_probe import build as probe_build
+        from fleetmesh.detector import InvalidImage
+
+        class Decoding(FakeDetector):
+            def infer(self, data, max_pixels):
+                if data.endswith(bytes([255, 217])) and bytes([0, 255]) * 16 in data:
+                    raise InvalidImage("corrupt scan data")
+                return super().infer(data, max_pixels)
+
+        rig = Rig(self)
+        rig.server.service.detector = Decoding()
+        step = {"label": "c", "request": "c", "attempt": 1, "timeout_ms": 1000, "observation": 1,
+                "mutate": "corrupt_body"}
+        identity, corrupt, _ = probe_build(step, RUN.hex, jpeg(1), MANIFEST_DIGEST, 100_000)
+        attempt = call_attempt(rig.channel, corrupt, identity, timeout_ns=5 * S, remaining_validity_ns=5 * S)
+        self.assert_app(attempt, "INVALID_ARGUMENT", "INVALID_IMAGE")
+        self.assertEqual(len(rig.events_of("dispatch")), 1)
+        self.assertEqual(len(rig.events_of("admission", action="accept")), 1)
+        self.assertEqual(rig.events_of("work_end")[0]["outcome"], "failed")
+        self.assertEqual(rig.call(2).outcome.status, "OK")      # the helper stays healthy
+
+    def test_oversized_probe_payload_reaches_the_helper_size_check(self):
+        """One byte over max_jpeg_bytes passes the channel limit and gets the helper's typed refusal; the old
+        padding exceeded the message limit and never reached the helper."""
+        from fleetmesh.dedup_probe import build as probe_build
+        rig = Rig(self)
+        limit = rig.shared.max_jpeg_bytes
+        step = {"label": "o", "request": "o", "attempt": 1, "timeout_ms": 1000, "observation": 1,
+                "mutate": "oversized"}
+        identity, big, _ = probe_build(step, RUN.hex, jpeg(1), MANIFEST_DIGEST, limit)
+        self.assertEqual(len(big), limit + 1)
+        attempt = call_attempt(rig.channel, big, identity, timeout_ns=5 * S, remaining_validity_ns=5 * S)
+        self.assert_app(attempt, "INVALID_ARGUMENT", "INVALID_IMAGE")
+        self.assertEqual(len(rig.events_of("dispatch")), 0)
+        step["mutate"] = "oversized_library"
+        identity, huge, _ = probe_build(step, RUN.hex, jpeg(1), MANIFEST_DIGEST, limit)
+        attempt = call_attempt(rig.channel, huge, identity, timeout_ns=5 * S, remaining_validity_ns=5 * S)
+        self.assertEqual((attempt.outcome.status, attempt.outcome.status_source), ("RESOURCE_EXHAUSTED", "library"))
+
+    def test_a_second_helper_cannot_share_the_port(self):
+        """SO_REUSEPORT is off: an orphaned helper makes the next bind fail instead of splitting the traffic."""
+        rig = Rig(self)
+        with self.assertRaises(Exception):
+            other = serve(FakeDetector(), PI, rig.port, PI, helper_config(), rig.shared,
+                          RunGate(uuid.UUID(int=77).bytes, Path(rig.tmp.name) / "other.txt"), lambda *a, **k: None)
+            other.stop(0).wait()
+
     def test_expired_while_waiting_returns_request_expired(self):
         rig = Rig(self, service_ms=400)
         attempt = rig.call(1, timeout=5 * S, validity=100_000_000)
@@ -532,6 +581,21 @@ class HelperCliTests(unittest.TestCase):
             self.assertIn("already closed", again.stderr)
             refused = subprocess.run(base[:-3] + ["--detector", "fake"], capture_output=True, text=True, timeout=60)
             self.assertNotEqual(refused.returncode, 0)
+
+    def test_a_closed_run_is_refused_before_the_detector_is_built(self):
+        """B14: with a missing model root the detector cannot start, so only a gate-first order reports the run."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "config.json").write_text(json.dumps(CONFIG))
+            (tmp / "closed.txt").write_text(RUN.hex + chr(10))
+            argv = [sys.executable, "-m", "fleetmesh", "--root", str(tmp / "no-such-root"), "helper", "--site",
+                    "workstation", "--revision", "test", "--config", str(tmp / "config.json"), "--run-id", RUN.hex,
+                    "--closed-runs-file", str(tmp / "closed.txt"), "--bind", PI, "--pi-ip", PI, "--port",
+                    str(free_port()), "--detector", "tiny", "--transport-path", "loopback"]
+            done = subprocess.run(argv, capture_output=True, text=True, timeout=60,
+                                  env={**os.environ, "PYTHONUTF8": "1"})
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("already closed", done.stderr)
 
 
 if __name__ == "__main__":
