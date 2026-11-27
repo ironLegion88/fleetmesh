@@ -21,7 +21,7 @@ QUEUED, RUNNING, SUCCEEDED, SUCCEEDED_EVICTED, CLOSED = (
 EXECUTED, ATTACHED, REPLAYED = "EXECUTED", "ATTACHED", "REPLAYED"
 
 
-class RunClosedError(Exception):
+class RunClosedError(RuntimeError):
     """The run ID is already in the closed-runs registry."""
 
 
@@ -167,6 +167,7 @@ class Waiter:
     notice: str = None          # None, "success" or "closed"
     reason: str = None
     result: object = None
+    event: threading.Event = field(default_factory=threading.Event, repr=False)
 
 
 @dataclass(eq=False)
@@ -222,6 +223,7 @@ class Work:
     origin: int
     dispatch_ns: int
     expiry: int
+    observation_id: int = None
 
 
 @dataclass(frozen=True)
@@ -395,7 +397,7 @@ class Coordinator:
             self.emit("dispatch", request_id=request_id, origin_attempt_number=entry.origin,
                       queue_wait_ns=t - entry.enqueue_ns, pending=self.pending, active=self.active,
                       guard=self.guard.name)
-            return Work(entry.key, entry.jpeg, entry.origin, t, entry.expiry)
+            return Work(entry.key, entry.jpeg, entry.origin, t, entry.expiry, entry.observation_id)
         return None
 
     @_locked
@@ -499,6 +501,7 @@ class Coordinator:
     # Internals ---------------------------------------------------------------------------------
 
     def _notify(self, waiter):
+        waiter.event.set()
         if self.on_notify:
             self.on_notify(waiter)
 

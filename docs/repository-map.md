@@ -21,9 +21,10 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 
 | Module | Role |
 | --- | --- |
-| `__main__.py` | CLI entry (`python -m fleetmesh`). Subcommands: `fetch`, `local`, `provider-probe`, `helper`, `remote`, `compare`. |
+| `__main__.py` | CLI entry (`python -m fleetmesh`). Subcommands: `fetch`, `local`, `provider-probe`, `helper` (Week 2: `--config`, `--run-id`, `--closed-runs-file`, optional fault plan), `remote`, `compare`. |
 | `detector.py` | Shared YOLOX ONNX Runtime path: JPEG decode, preprocessing, inference, score bounds and clipping, NMS. Used by requester and helper. |
-| `rpc.py` | Unary gRPC transport: identity, response validation, the helper `InferenceService`, client call. |
+| `rpc.py` | Unary gRPC transport: identity, response validation, the helper `InferenceService` (entry pipeline, ingress counter, worker threads, waiters, drain) around the coordinator, `serve`, and the client `call_attempt`. |
+| `fake_detector.py` | Deterministic weight-free detector for workstation loopback tests (`helper --detector fake`, needs `--allow-fault-injection`). |
 | `inference.proto` | Wire contract. Matches `docs/checkpoint-1/architecture-and-contracts.md`. |
 | `artifacts.py` | Manifest loading, SHA-256 checks, download and materialize of models and COCO inputs. |
 | `profiling.py` | Week 1 profiling CLI (`python -m fleetmesh.profiling`). Subcommands: `select`, `schedule`, `model`, `foreground`, `remote`, `summarize`, `pair`. |
@@ -34,7 +35,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `telemetry.py` | Week 2 schema-v1 JSONL `TraceWriter` with field validation. |
 | `runtime_config.py` | Week 2 strict JSON config loader producing frozen objects (ms in files, ns in objects). |
 | `faults.py` | Gated fault-plan loader and hook queries (`allow=True` required). |
-| `helper_admission.py` | Week 2 pure helper state machine: run gate, dedup ledger, result cache, bounded FIFO, admission, worker step, waiter send check, guard hooks. Driven by an injected clock and detector. |
+| `helper_admission.py` | Week 2 pure helper state machine: run gate, dedup ledger, result cache, bounded FIFO, admission, worker step, waiter send check, guard hooks. Driven by an injected clock and detector. Public transitions run under one lock. |
 
 ## Documents
 

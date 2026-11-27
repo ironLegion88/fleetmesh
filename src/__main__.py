@@ -1,8 +1,6 @@
 """Week 1 artifact, local inference, helper, and requester commands."""
 
 import argparse
-from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 import hashlib
 import importlib.metadata
@@ -114,64 +112,99 @@ def local(args, emit, *, profile=False):
               "detections": [asdict(result) for result in detections]} | identity_record(identity) | timings)
 
 
-def helper(args, emit):
-    from .detector import Detector
-    from .rpc import serve
+def runtime_versions():
+    """Wire and library versions recorded in `run_start` on every node."""
+    from . import inference_pb2 as wire
 
-    detector = Detector("tiny", args.root, model_options(args))
-    warmup_record = {}
+    def version(name):
+        try:
+            return importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            return None
+
+    proto = Path(__file__).with_name("inference.proto").read_bytes()
+    return {"proto_sha256": hashlib.sha256(proto).hexdigest(),
+            "wire_descriptor_sha256": hashlib.sha256(wire.DESCRIPTOR.serialized_pb).hexdigest(),
+            "grpcio_version": version("grpcio"), "grpcio_tools_version": version("grpcio-tools"),
+            "protobuf_version": version("protobuf")}
+
+
+def hex_run_id(text):
+    if len(text) != 32 or text != text.lower() or set(text) - set("0123456789abcdef") or not int(text, 16):
+        raise ValueError("--run-id must be 32 lowercase hex characters and nonzero")
+    return text
+
+
+def helper(args, emit):
+    import os
+
+    from .faults import FaultInjector, parse_plan
+    from .helper_admission import RunGate
+    from .rpc import serve
+    from .runtime_config import load_config
+    from .telemetry import TraceWriter
+
+    config = load_config(args.config)
+    fake = args.detector == "fake"
+    if (fake or args.fault_plan is not None) and not args.allow_fault_injection:
+        raise ValueError("--detector fake and --fault-plan require --allow-fault-injection")
     if (args.warmup is None) != (args.warmup_dataset is None):
         raise ValueError("supply both --warmup and --warmup-dataset for helper warmup")
     if args.stop_file is not None and args.stop_file.exists():
         raise FileExistsError(args.stop_file)
-    if args.warmup is not None:
-        dataset_digest, items = observations(args.warmup_dataset, args.root)
+    shared, limits = config.shared, config.helper
+    if fake:
+        from .fake_detector import FakeDetector
+        detector = FakeDetector()
+    else:
+        from .detector import Detector, ModelOptions
+        detector = Detector("tiny", args.root, ModelOptions(limits.provider, limits.intra_op_threads))
+    if args.warmup is not None and not fake:
+        _, items = observations(args.warmup_dataset, args.root)
         entry, path = items[0]
-        jpeg = load_jpeg(entry, path, args.max_jpeg_bytes)
+        jpeg = load_jpeg(entry, path, shared.max_jpeg_bytes)
         for _ in range(args.warmup):
-            detector.infer(jpeg, args.max_pixels)
-        warmup_record = {"warmup_dataset_sha256": dataset_digest.hex(), "warmup_jpeg_sha256": entry["sha256"]}
-    metadata = platform_record(args) | detector.environment() | {"helper_id": uuid.uuid4().hex}
-    counts = Counter()
-    tally_lock = Lock()
-
-    def emit_attempt(record):
-        with tally_lock:
-            counts["attempt_count"] += 1
-            counts["dispatch_count"] += int("dispatch_ns" in record)
-            counts["onnx_completed_count"] += int("onnx_done_ns" in record)
-            emit(record | {"helper_id": metadata["helper_id"]})
+            detector.infer(jpeg, shared.max_pixels)
+    plan = parse_plan(args.fault_plan.read_bytes(), allow=True) if args.fault_plan is not None else None
+    trace = TraceWriter("jetson", args.run_id, sys.stdout, monotonic_ns)
+    faults = FaultInjector(plan, "helper", trace.emit) if plan is not None else None
+    gate = RunGate(bytes.fromhex(args.run_id), args.closed_runs_file)
+    environment = detector.environment()
+    count_limits = {name: getattr(limits, name) for name in (
+        "workers", "intra_op_threads", "max_pending", "ingress_limit", "ingress_headroom", "waiter_limit",
+        "dedup_max_keys", "cache_max_entries", "cache_max_bytes", "max_detections")}
+    count_limits.update(max_jpeg_bytes=shared.max_jpeg_bytes, max_pixels=shared.max_pixels)
 
     def on_sigterm(_signum, _frame):
         raise KeyboardInterrupt
 
-    with ThreadPoolExecutor(max_workers=args.workers) as executor:
-        server = serve(detector, args.bind, args.port, args.pi_ip, args.max_jpeg_bytes,
-                       args.max_pixels, args.workers, emit_attempt, executor=executor)
-        emit(metadata | warmup_record | {"event": "helper_ready", "ready_ns": monotonic_ns(),
-             "ready_unix_ns": time_ns(), "bind": args.bind, "port": args.port, "pi_ip": args.pi_ip,
-             "workers": args.workers, "warmup_count": args.warmup or 0,
-             "max_jpeg_bytes": args.max_jpeg_bytes, "max_pixels": args.max_pixels})
-        previous = signal.signal(signal.SIGTERM, on_sigterm)
-        try:
-            if args.stop_file is None:
-                server.wait_for_termination()
-            else:
-                while not args.stop_file.exists() and server.wait_for_termination(timeout=0.1):
-                    pass
-        except KeyboardInterrupt:
-            pass
-        finally:
-            stop_requested_ns = monotonic_ns()
-            stop_requested_unix_ns = time_ns()
-            server.stop(None).wait()
-            signal.signal(signal.SIGTERM, previous)
-    stop_identity = {field: metadata[field] for field in ("helper_id", "hostname", "site", "boot_id", "monotonic_clock",
-                                                          "revision", "manifest_sha256", "weights_sha256")}
-    emit(stop_identity | {"event": "helper_stopped", "stop_requested_ns": stop_requested_ns,
-         "stop_requested_unix_ns": stop_requested_unix_ns, "stopped_ns": monotonic_ns(),
-         "attempt_count": counts["attempt_count"], "dispatch_count": counts["dispatch_count"],
-         "onnx_completed_count": counts["onnx_completed_count"]})
+    server = serve(detector, args.bind, args.port, args.pi_ip, limits, shared, gate, trace.emit, faults)
+    trace.emit("run_start", revision=args.revision, site=args.site, hostname=platform.node(),
+               boot_id=clock_domain()["boot_id"], process_id=os.getpid(), role="helper", mode="helper",
+               config_sha256=config.config_sha256, settings_status=config.status, limits=count_limits,
+               model_manifest_sha256=environment["manifest_sha256"], weights_sha256=environment["weights_sha256"],
+               ort_version=environment["onnxruntime_version"], session_providers=environment["session_providers"],
+               detector_kind=args.detector, transport_path=args.transport_path,
+               fault_plan_sha256=None if plan is None else plan.sha256, wall_unix_ns=time_ns(),
+               **runtime_versions())
+    previous = signal.signal(signal.SIGTERM, on_sigterm)
+    outcome = "completed"
+    try:
+        if args.stop_file is None:
+            server.wait_for_termination()
+        else:
+            while not args.stop_file.exists() and server.wait_for_termination(timeout=0.1):
+                pass
+    except KeyboardInterrupt:
+        pass
+    finally:
+        drained = server.drain(args.drain_timeout_ms / 1000)
+        outcome = "completed" if drained else "disrupted"
+        trace.emit("run_end", outcome=outcome, reason=None if drained else "DRAIN_TIMEOUT",
+                   counters=server.service.counters())
+        server.stop(None).wait()
+        signal.signal(signal.SIGTERM, previous)
+    return 0
 
 
 def remote(args, emit):
@@ -181,7 +214,7 @@ def remote(args, emit):
     manifest, manifest_digest, _, label_path = model_paths("tiny", args.root)
     label_count = len(json.loads(label_path.read_bytes()))
     data_digest, items = observations(args.dataset, args.root)
-    run_id = uuid.uuid4()
+    run_id = uuid.UUID(hex=args.run_id) if args.run_id else uuid.uuid4()
     timeout_ns = args.timeout_ms * 1_000_000
     emit(platform_record(args) | {"event": "run", "run_id": run_id.hex, "target": args.jetson_ip,
                                  "grpcio_version": importlib.metadata.version("grpcio"),
@@ -289,12 +322,19 @@ def main():
             command.add_argument("--ort-profile", type=Path, required=True)
             command.add_argument("--warmup", type=positive_int, required=True)
     service = commands.add_parser("helper")
-    add_run_args(service)
-    add_model_args(service)
+    service.add_argument("--site", choices=("pi", "jetson", "workstation"), required=True)
+    service.add_argument("--revision", required=True)
+    service.add_argument("--config", type=Path, required=True)
+    service.add_argument("--run-id", type=hex_run_id, required=True)
+    service.add_argument("--closed-runs-file", type=Path, required=True)
     service.add_argument("--bind", required=True)
     service.add_argument("--pi-ip", required=True)
     service.add_argument("--port", type=positive_int, required=True)
-    service.add_argument("--workers", type=positive_int, required=True)
+    service.add_argument("--detector", choices=("tiny", "fake"), default="tiny")
+    service.add_argument("--fault-plan", type=Path)
+    service.add_argument("--allow-fault-injection", action="store_true")
+    service.add_argument("--transport-path", choices=("direct", "fault-proxy", "loopback"), default="direct")
+    service.add_argument("--drain-timeout-ms", type=positive_int, default=30000)
     service.add_argument("--warmup", type=positive_int)
     service.add_argument("--warmup-dataset", type=Path)
     service.add_argument("--stop-file", type=Path, help="stop and drain when this initially absent local file appears")
@@ -305,6 +345,7 @@ def main():
     requester.add_argument("--jetson-ip", required=True)
     requester.add_argument("--port", type=positive_int, required=True)
     requester.add_argument("--timeout-ms", type=positive_int, required=True)
+    requester.add_argument("--run-id", type=hex_run_id, help="must equal the helper run ID; default is random")
     requester.set_defaults(action=remote)
     match = commands.add_parser("compare", help="check ordered matched Tiny smoke results")
     match.add_argument("--dataset", type=Path, required=True)

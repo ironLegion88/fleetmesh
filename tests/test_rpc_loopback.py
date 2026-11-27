@@ -1,0 +1,322 @@
+"""Layer L (in-process): real gRPC over loopback against the fake detector. Boundaries are layer W."""
+
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import uuid
+
+import grpc
+from PIL import Image
+
+from fleetmesh import inference_pb2 as wire
+from fleetmesh import inference_pb2_grpc as binding
+from fleetmesh.fake_detector import MANIFEST_DIGEST, FakeDetector
+from fleetmesh.faults import FaultInjector, parse_plan
+from fleetmesh.helper_admission import RunGate
+from fleetmesh.rpc import call_attempt, new_identity, open_channel, serve, unary_inference, validate_response
+from fleetmesh.runtime_config import HelperConfig, SharedConfig
+
+RUN = uuid.UUID(bytes=b"\x01" * 16)
+PI = "127.0.0.1"
+S = 1_000_000_000
+
+
+def jpeg(n, size=(16, 16)):
+    buffer = BytesIO()
+    Image.new("RGB", size, (n % 256, (n * 7) % 256, (n * 13) % 256)).save(buffer, "JPEG")
+    return buffer.getvalue()
+
+
+def free_port():
+    with socket.socket() as sock:
+        sock.bind((PI, 0))
+        return sock.getsockname()[1]
+
+
+def helper_config(**overrides):
+    values = dict(workers=1, intra_op_threads=1, ingress_limit=8, waiter_limit=2, dedup_max_keys=64,
+                  cache_max_entries=8, max_pending=4, ingress_headroom=2, max_detections=100,
+                  cache_max_bytes=100_000, provider=("FakeProvider",))
+    values.update(overrides)
+    return HelperConfig(**values)
+
+
+class Rig:
+    def __init__(self, test, *, service_ms=0, shared=None, pi_ip=PI, plan=None, **overrides):
+        self.events, self.lock = [], threading.Lock()
+        self.detector = FakeDetector(service_ms=service_ms)
+        self.tmp = tempfile.TemporaryDirectory()
+        test.addCleanup(self.tmp.cleanup)
+        self.shared = shared or SharedConfig(max_jpeg_bytes=100_000, max_pixels=10_000)
+        self.port = free_port()
+        self.gate = RunGate(RUN.bytes, Path(self.tmp.name) / "closed.txt")
+        faults = FaultInjector(parse_plan(json.dumps(plan).encode(), allow=True), "helper", self.emit) if plan else None
+        self.server = serve(self.detector, PI, self.port, pi_ip, helper_config(**overrides), self.shared, self.gate,
+                            self.emit, faults)
+        self.channel = open_channel(PI, self.port, self.shared.max_jpeg_bytes)
+        test.addCleanup(self.close)
+
+    def emit(self, event_type, **fields):
+        with self.lock:
+            self.events.append((event_type, fields))
+
+    def close(self):
+        self.channel.close()
+        self.server.stop(0).wait()
+
+    def events_of(self, name, **match):
+        with self.lock:
+            return [f for e, f in self.events if e == name and all(f.get(k) == v for k, v in match.items())]
+
+    def identity(self, n, attempt=1, data=None, obs=None, digest=MANIFEST_DIGEST, run=RUN):
+        data = jpeg(n) if data is None else data
+        return new_identity(run, n if obs is None else obs, data, digest, request_id=uuid.UUID(int=n),
+                            attempt_number=attempt), data
+
+    def call(self, n, attempt=1, timeout=5 * S, validity=None, **kw):
+        identity, data = self.identity(n, attempt, **kw)
+        return call_attempt(self.channel, data, identity, timeout_ns=timeout,
+                            remaining_validity_ns=timeout if validity is None else validity)
+
+
+def threaded(fn, *args, **kw):
+    box = {}
+    thread = threading.Thread(target=lambda: box.update(result=fn(*args, **kw)))
+    thread.start()
+    return thread, box
+
+
+class WireTests(unittest.TestCase):
+    def assert_app(self, attempt, code, reason):
+        self.assertEqual((attempt.outcome.status, attempt.outcome.status_source, attempt.outcome.failure_reason),
+                         (code, "application", reason))
+
+    def test_executed_then_replayed_with_one_dispatch(self):
+        rig = Rig(self)
+        first = rig.call(1)
+        self.assertEqual(first.outcome.status, "OK")
+        identity, _ = rig.identity(1)
+        detections = validate_response(first.response, identity, 80, 100)
+        self.assertEqual((first.response.disposition, first.response.origin_attempt_number),
+                         (wire.EXECUTED, 1))
+        second = rig.call(1, attempt=2)
+        self.assertEqual((second.response.disposition, second.response.origin_attempt_number,
+                          second.response.identity.attempt_number), (wire.REPLAYED, 1, 2))
+        self.assertEqual(validate_response(second.response, rig.identity(1, 2)[0], 80), detections)
+        self.assertEqual(rig.detector.calls, 1)
+        self.assertEqual(len(rig.events_of("dispatch")), 1)
+        self.assertEqual(rig.events_of("admission", action="replay")[0]["status"], "OK")
+
+    def test_pre_admission_and_admission_reasons_with_codes_and_zero_dispatch(self):
+        rig = Rig(self, shared=SharedConfig(max_jpeg_bytes=100_000, max_pixels=1000))
+        bad_digest = rig.identity(1)[0]
+        bad_digest.jpeg_sha256 = b"\x05" * 32
+        cases = [
+            (call_attempt(rig.channel, jpeg(1), bad_digest, timeout_ns=5 * S, remaining_validity_ns=5 * S),
+             "INVALID_ARGUMENT", "DIGEST_MISMATCH"),
+            (rig.call(2, data=b"not a jpeg"), "INVALID_ARGUMENT", "INVALID_IMAGE"),
+            (rig.call(3, data=jpeg(3, (64, 64))), "INVALID_ARGUMENT", "INVALID_IMAGE"),
+            (rig.call(4, data=b""), "INVALID_ARGUMENT", "INVALID_IMAGE"),
+            (rig.call(5, digest=b"\x07" * 32), "FAILED_PRECONDITION", "MODEL_NOT_ALLOWED"),
+            (rig.call(6, run=uuid.UUID(int=99)), "FAILED_PRECONDITION", "RUN_NOT_ACTIVE"),
+            (rig.call(7, validity=1), "DEADLINE_EXCEEDED", "REQUEST_EXPIRED"),
+        ]
+        for attempt, code, reason in cases:
+            self.assert_app(attempt, code, reason)
+        self.assertEqual(rig.detector.calls, 0)
+        self.assertEqual(rig.events_of("dispatch"), [])
+
+    def test_malformed_attempt_number_and_zero_validity(self):
+        rig = Rig(self)
+        identity, data = rig.identity(1, attempt=3)
+        self.assert_app(call_attempt(rig.channel, data, identity, timeout_ns=5 * S, remaining_validity_ns=S),
+                        "INVALID_ARGUMENT", "MALFORMED_REQUEST")
+        identity, data = rig.identity(2)
+        self.assert_app(call_attempt(rig.channel, data, identity, timeout_ns=5 * S, remaining_validity_ns=0),
+                        "INVALID_ARGUMENT", "MALFORMED_REQUEST")
+        self.assertEqual(rig.detector.calls, 0)
+
+    def test_identity_conflict_and_prior_work_closed(self):
+        rig = Rig(self, cache_max_entries=1)
+        self.assertEqual(rig.call(1).outcome.status, "OK")
+        self.assert_app(rig.call(1, attempt=2, obs=500), "ALREADY_EXISTS", "IDENTITY_CONFLICT")
+        self.assertEqual(rig.call(2).outcome.status, "OK")
+        self.assert_app(rig.call(1, attempt=2), "FAILED_PRECONDITION", "PRIOR_WORK_CLOSED")
+        self.assertEqual(rig.call(2, attempt=2).response.disposition, wire.REPLAYED)
+
+    def test_capacity_reasons(self):
+        rig = Rig(self, service_ms=300, max_pending=0)
+        thread, box = threaded(rig.call, 1)
+        time.sleep(0.1)
+        self.assert_app(rig.call(2), "RESOURCE_EXHAUSTED", "WORKER_CAPACITY")
+        thread.join()
+        self.assertEqual(box["result"].outcome.status, "OK")
+        rig = Rig(self, service_ms=300, max_pending=1)
+        first, _ = threaded(rig.call, 1)
+        time.sleep(0.1)
+        second, _ = threaded(rig.call, 2)
+        time.sleep(0.1)
+        self.assert_app(rig.call(3), "RESOURCE_EXHAUSTED", "QUEUE_LIMIT")
+        first.join()
+        second.join()
+
+    def test_waiter_limit_is_dedup_limit(self):
+        rig = Rig(self, service_ms=300, waiter_limit=2)
+        threads = [threaded(rig.call, 1, attempt=1)[0], threaded(rig.call, 1, attempt=2)[0]]
+        time.sleep(0.1)
+        self.assert_app(rig.call(1, attempt=2), "RESOURCE_EXHAUSTED", "DEDUP_LIMIT")
+        for thread in threads:
+            thread.join()
+        self.assertEqual(rig.detector.calls, 1)
+
+    def test_fail_execution_fault_is_work_execution_failed(self):
+        rig = Rig(self, plan={"faults": [{"hook": "fail_execution", "select": {"observation_id": 4}}]})
+        self.assert_app(rig.call(4), "INTERNAL", "WORK_EXECUTION_FAILED")
+        self.assertEqual(rig.events_of("fault", hook="fail_execution")[0]["request_id"], uuid.UUID(int=4).hex)
+        self.assertEqual(rig.call(5).outcome.status, "OK")
+        self.assert_app(rig.call(4, attempt=2), "INTERNAL", "WORK_EXECUTION_FAILED")
+        self.assertEqual(len(rig.events_of("dispatch")), 2)
+
+    def test_expired_while_waiting_returns_request_expired(self):
+        rig = Rig(self, service_ms=400)
+        attempt = rig.call(1, timeout=5 * S, validity=100_000_000)
+        self.assert_app(attempt, "DEADLINE_EXCEEDED", "REQUEST_EXPIRED")
+        end = rig.events_of("waiter_end")[0]
+        self.assertIn(end["outcome"], ("deadline", "expired"))
+
+    def test_peer_refusal_is_permission_denied_without_detail(self):
+        rig = Rig(self, pi_ip="127.0.0.2")
+        attempt = rig.call(1)
+        self.assertEqual((attempt.outcome.status, attempt.outcome.status_source), ("PERMISSION_DENIED", "library"))
+        event = rig.events_of("admission", failure_reason="PEER_NOT_ALLOWED")[0]
+        self.assertEqual((event["action"], event["status"]), ("refuse", "PERMISSION_DENIED"))
+        self.assertEqual(rig.detector.calls, 0)
+
+    def test_library_refusals_beyond_headroom_and_oversize(self):
+        rig = Rig(self, service_ms=500, ingress_limit=2, ingress_headroom=1, waiter_limit=2)
+        threads = [threaded(rig.call, n)[0] for n in (1, 2)]
+        time.sleep(0.15)
+        self.assert_app(rig.call(3), "RESOURCE_EXHAUSTED", "INGRESS_LIMIT")
+        hold, _ = threaded(rig.call, 4)
+        time.sleep(0.1)
+        extra = rig.call(5)
+        self.assertEqual(extra.outcome.status, "RESOURCE_EXHAUSTED")
+        self.assertIn(extra.outcome.status_source, ("library", "application"))
+        for thread in threads + [hold]:
+            thread.join()
+        big = rig.call(6, data=jpeg(6) + b"\0" * 200_000)
+        self.assertEqual((big.outcome.status, big.outcome.status_source), ("RESOURCE_EXHAUSTED", "library"))
+
+    def test_waiter_deadline_is_entry_plus_min_of_validity_and_timeout(self):
+        rig = Rig(self)
+        rig.call(1, timeout=5 * S, validity=2 * S)
+        rig.call(2, timeout=1 * S, validity=4 * S)
+        for n, validity_smaller in ((1, True), (2, False)):
+            event = rig.events_of("admission", request_id=uuid.UUID(int=n).hex, action="accept")[0]
+            window = min(event["rpc_remaining_ns"], event["remaining_validity_ns"])
+            self.assertEqual(event["work_expiry_ns"] - event["entry_ns"], window)
+            self.assertEqual(event["waiter_deadline_ns"], event["work_expiry_ns"])
+            self.assertEqual(window == event["remaining_validity_ns"], validity_smaller)
+            self.assertLessEqual(window, (2 if validity_smaller else 1) * S * 1.05)  # server-side deadline rounding
+            self.assertGreater(event["jpeg_bytes"], 0)
+            self.assertGreaterEqual(event["ingress_active"], 1)
+
+    def test_client_cancel_then_attempt_two_attaches_with_one_dispatch(self):
+        rig = Rig(self, service_ms=400)
+        identity, data = rig.identity(1)
+        stub = binding.InferenceServiceStub(rig.channel)
+        pending = stub.Infer.future(wire.InferRequest(identity=identity, jpeg=data, remaining_validity_ns=5 * S),
+                                    timeout=5)
+        time.sleep(0.1)
+        pending.cancel()
+        time.sleep(0.05)
+        second = rig.call(1, attempt=2)
+        self.assertEqual(second.outcome.status, "OK")
+        self.assertEqual((second.response.disposition, second.response.origin_attempt_number),
+                         (wire.ATTACHED, 1))
+        self.assertEqual(rig.detector.calls, 1)
+        outcomes = {e["attempt_number"]: e["outcome"] for e in rig.events_of("waiter_end")}
+        self.assertEqual(outcomes, {1: "cancelled", 2: "sent_ok"})
+
+    def test_drain_finishes_running_work_then_refuses_with_run_not_active(self):
+        rig = Rig(self, service_ms=300)
+        thread, box = threaded(rig.call, 1)
+        time.sleep(0.1)
+        self.assertTrue(rig.server.drain(5))
+        thread.join()
+        self.assertEqual(box["result"].outcome.status, "OK")
+        self.assert_app(rig.call(2), "FAILED_PRECONDITION", "RUN_NOT_ACTIVE")
+
+    def test_smoke_wrapper_reports_status_and_detections(self):
+        rig = Rig(self)
+        identity, data = rig.identity(1)
+        row = unary_inference(binding.InferenceServiceStub(rig.channel), data, identity, 5 * S, 80)
+        self.assertEqual(row["status"], "OK")
+        self.assertIn("detections", row)
+        row = unary_inference(binding.InferenceServiceStub(rig.channel), data, rig.identity(2, 3)[0], 5 * S, 80)
+        self.assertEqual((row["status"], row["failure_reason"]), ("INVALID_ARGUMENT", "MALFORMED_REQUEST"))
+
+
+CONFIG = {
+    "status": "test-provisional",
+    "requester": {"deadline_ms": 400, "freshness_ms": 400, "inflight_cap": 4, "local_workers": 1,
+                  "local_intra_op_threads": 1, "local_max_pending": 2, "local_service_estimate_ms": 50,
+                  "validation_estimate_ms": 5, "handoff_estimate_ms": 3, "remote_attempt_estimate_ms": 60,
+                  "connect_timeout_ms": 100, "reconnect_backoff_ms": 10},
+    "helper": {"workers": 1, "provider": ["CPUExecutionProvider"], "intra_op_threads": 1, "max_pending": 2,
+               "ingress_limit": 8, "ingress_headroom": 2, "waiter_limit": 2, "dedup_max_keys": 64,
+               "cache_max_entries": 4, "cache_max_bytes": 100000, "max_detections": 100},
+    "shared": {"max_jpeg_bytes": 100000, "max_pixels": 10000},
+}
+
+
+class HelperCliTests(unittest.TestCase):
+    def test_fake_helper_process_serves_drains_and_refuses_a_closed_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            (tmp / "config.json").write_text(json.dumps(CONFIG))
+            run_hex = RUN.hex
+            port = free_port()
+            base = [sys.executable, "-m", "fleetmesh", "helper", "--site", "workstation", "--revision", "test",
+                    "--config", str(tmp / "config.json"), "--run-id", run_hex, "--closed-runs-file",
+                    str(tmp / "closed.txt"), "--bind", PI, "--pi-ip", PI, "--port", str(port), "--detector", "fake",
+                    "--allow-fault-injection", "--transport-path", "loopback"]
+            stop = tmp / "stop"
+            process = subprocess.Popen(base + ["--stop-file", str(stop)], stdout=subprocess.PIPE, text=True,
+                                       env={**os.environ, "PYTHONUTF8": "1"})
+            try:
+                with open_channel(PI, port, 100_000) as channel:
+                    grpc.channel_ready_future(channel).result(timeout=30)
+                    identity = new_identity(RUN, 1, jpeg(1), MANIFEST_DIGEST)
+                    attempt = call_attempt(channel, jpeg(1), identity, timeout_ns=5 * S, remaining_validity_ns=5 * S)
+                    self.assertEqual(attempt.outcome.status, "OK")
+                stop.write_text("")
+                output, _ = process.communicate(timeout=30)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+            rows = [json.loads(line) for line in output.splitlines()]
+            kinds = [row["event_type"] for row in rows]
+            self.assertEqual((kinds[0], kinds[-1]), ("run_start", "run_end"))
+            self.assertEqual([row["event_seq"] for row in rows], list(range(len(rows))))
+            self.assertEqual(rows[0]["detector_kind"], "fake")
+            self.assertEqual(rows[-1]["outcome"], "completed")
+            self.assertEqual(rows[-1]["counters"]["dispatches"], 1)
+            self.assertIn("proto_sha256", rows[0])
+            again = subprocess.run(base, capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(again.returncode, 0)
+            self.assertIn("already closed", again.stderr)
+            refused = subprocess.run(base[:-3] + ["--detector", "fake"], capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(refused.returncode, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

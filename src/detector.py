@@ -160,14 +160,23 @@ class Detector:
         return detections
 
 
-def decode_jpeg(jpeg, max_pixels):
+def check_header(jpeg, max_pixels):
+    """Header-only check, no decode: JPEG format and width * height within max_pixels.
+    Returns (width, height) or raises InvalidImage."""
     try:
         with Image.open(BytesIO(jpeg)) as header:
             if header.format != "JPEG" or header.width * header.height > max_pixels:
                 raise InvalidImage("expected a JPEG within the configured decoded pixel limit")
-            dimensions = header.size
+            return header.size
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise InvalidImage("could not read JPEG header") from exc
+
+
+def decode_jpeg(jpeg, max_pixels):
+    dimensions = check_header(jpeg, max_pixels)
+    try:
         decoded = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError, cv2.error) as exc:
+    except cv2.error as exc:
         raise InvalidImage("could not decode JPEG") from exc
     if decoded is None or decoded.shape[:2] != dimensions[::-1]:
         raise InvalidImage("could not decode complete JPEG dimensions")
