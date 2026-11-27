@@ -57,6 +57,14 @@ class RpcTransport:
         return validate_response(response, self.identity(obs, k), self.class_count, self.max_detections)
 
 
+def policy_estimator(policy, policy_config, settings):
+    """The route-cost estimator for a policy: the Nano variants price the local lane at the Nano estimate."""
+    nano = policy.local_model == "nano"
+    return make_estimator(policy_config.estimator, settings,
+                          policy_config.variants.nano_service_estimate_ns if nano
+                          else settings.local_service_estimate_ns)
+
+
 def run_requester(*, config, mode, args, detector, manifest_digest, run_hex, trace, faults, target, port, start,
                   policy=None, policy_config=None, local_detector=None, local_manifest_sha256=None):
     """Replay the schedule and return (outcome, counters). `args` carries dataset, schedule, root and the anchor.
@@ -92,9 +100,7 @@ def run_requester(*, config, mode, args, detector, manifest_digest, run_hex, tra
     if policy is not None:
         nano = policy.local_model == "nano"
         extra = dict(policy=policy, local_model_name="nano" if nano else None,
-                     estimator=make_estimator(policy_config.estimator, settings,
-                                              policy_config.variants.nano_service_estimate_ns if nano
-                                              else settings.local_service_estimate_ns),
+                     estimator=policy_estimator(policy, policy_config, settings),
                      remote_manifest_sha256=manifest_digest.hex(), local_manifest_sha256=local_manifest_sha256)
     requester = Requester(
         settings, mode, clock=monotonic_ns, emit=trace.emit, transport=transport,
