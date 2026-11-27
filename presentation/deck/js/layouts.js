@@ -176,7 +176,7 @@
   L.closing = (s, ctx) => `
     <div class="closing">
     ${title(s, 'a-left')}
-    <div class="script script a-up" style="--d:500ms">${esc(s.script)}</div>
+    ${s.script ? `<div class="script script a-up" style="--d:500ms">${esc(s.script)}</div>` : ''}
     <div class="recap stagger">${s.recap.map((r, i) => `<div class="polaroid a-right" style="--i:${i};--d:700ms;--rot:${[-4, 2, -2][i]}deg"><div class="photo"><div class="big-num">${r.k ? ctx.tpl('{{' + r.k + '|v}}') : esc(r.big)}</div></div><div class="cap">${esc(r.t)}</div></div>`).join('')}</div>
     <div class="sticker-gray abs a-pop wig" style="left:150px;top:880px;--d:1600ms;--rot:-6deg"><span class="display" style="font-size:80px;filter:none">!!</span></div>
     ${stk('cat-1', 300, 1590, 850, 4, 1600)}${stk('heart', 90, 1680, 80, 10, 1700)}${stk('sparkle', 90, 120, 100, -8, 1900)}${stars(1740, 150, 1800)}
