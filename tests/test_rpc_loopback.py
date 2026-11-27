@@ -186,6 +186,47 @@ class WireTests(unittest.TestCase):
         self.assert_app(rig.call(4, attempt=2), "INTERNAL", "WORK_EXECUTION_FAILED")
         self.assertEqual(len(rig.events_of("dispatch")), 2)
 
+    def test_corrupt_body_with_a_valid_header_dispatches_once_and_is_invalid_image(self):
+        """Post-dispatch InvalidImage: the header passes before admission, the decode fails in the worker."""
+        from fleetmesh.dedup_probe import build as probe_build
+        from fleetmesh.detector import InvalidImage
+
+        class Decoding(FakeDetector):
+            def infer(self, data, max_pixels):
+                if data.endswith(bytes([255, 217])) and bytes([0, 255]) * 16 in data:
+                    raise InvalidImage("corrupt scan data")
+                return super().infer(data, max_pixels)
+
+        rig = Rig(self)
+        rig.server.service.detector = Decoding()
+        step = {"label": "c", "request": "c", "attempt": 1, "timeout_ms": 1000, "observation": 1,
+                "mutate": "corrupt_body"}
+        identity, corrupt, _ = probe_build(step, RUN.hex, jpeg(1), MANIFEST_DIGEST, 100_000)
+        attempt = call_attempt(rig.channel, corrupt, identity, timeout_ns=5 * S, remaining_validity_ns=5 * S)
+        self.assert_app(attempt, "INVALID_ARGUMENT", "INVALID_IMAGE")
+        self.assertEqual(len(rig.events_of("dispatch")), 1)
+        self.assertEqual(len(rig.events_of("admission", action="accept")), 1)
+        self.assertEqual(rig.events_of("work_end")[0]["outcome"], "failed")
+        self.assertEqual(rig.call(2).outcome.status, "OK")      # the helper stays healthy
+
+    def test_oversized_probe_payload_reaches_the_helper_size_check(self):
+        """One byte over max_jpeg_bytes passes the channel limit and gets the helper's typed refusal; the old
+        padding exceeded the message limit and never reached the helper."""
+        from fleetmesh.dedup_probe import build as probe_build
+        rig = Rig(self)
+        limit = rig.shared.max_jpeg_bytes
+        step = {"label": "o", "request": "o", "attempt": 1, "timeout_ms": 1000, "observation": 1,
+                "mutate": "oversized"}
+        identity, big, _ = probe_build(step, RUN.hex, jpeg(1), MANIFEST_DIGEST, limit)
+        self.assertEqual(len(big), limit + 1)
+        attempt = call_attempt(rig.channel, big, identity, timeout_ns=5 * S, remaining_validity_ns=5 * S)
+        self.assert_app(attempt, "INVALID_ARGUMENT", "INVALID_IMAGE")
+        self.assertEqual(len(rig.events_of("dispatch")), 0)
+        step["mutate"] = "oversized_library"
+        identity, huge, _ = probe_build(step, RUN.hex, jpeg(1), MANIFEST_DIGEST, limit)
+        attempt = call_attempt(rig.channel, huge, identity, timeout_ns=5 * S, remaining_validity_ns=5 * S)
+        self.assertEqual((attempt.outcome.status, attempt.outcome.status_source), ("RESOURCE_EXHAUSTED", "library"))
+
     def test_expired_while_waiting_returns_request_expired(self):
         rig = Rig(self, service_ms=400)
         attempt = rig.call(1, timeout=5 * S, validity=100_000_000)
