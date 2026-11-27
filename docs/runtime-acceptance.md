@@ -102,6 +102,14 @@ Preflight measurements against the profile: reconnect p99 5.40 ms (allowance 10 
 
 S0 re-confirmed on Linux: every failure surfaces as `UNAVAILABLE` (F10a refused connect, F10b, F11 reset) and attempt 2 reaches the helper (`OK` and `ATTACHED`).
 
+### Remaining 18 scenarios (same revision, same session day)
+
+Run `week2-direct-ef30efa-20261127T030448Z` (evidence beside the deployment in `week2-board-ef30efa-20261127T023824Z/`): the 18 scenarios the CORE run did not cover, on the deployed `ef30efa` with the same approved test-only profile and the catalog repeat rules (B10 scenarios F2, F3 and F4 three times each, F1 and the rest once). Driver at `8a81d35` with no further code changes. Result: **PASS**, 24 runs, 0 checker violations, 0 `unobserved_send`. Preflight repeated: reconnect p99 5.10 ms (allowance 10), handoff overshoot p99 3.17 ms (25), service p50 51.7 ms, CUDA first, 25 W.
+
+Pass: F1, F2, F3, F4, F6a, F6b, F7b, F7c, F8a, F8b, F9a, F9b, F10c, F12b, F15, F16, F19, F22. Fail: none. Not run in this run: the 13 CORE scenarios, which ran in `week2-direct-ef30efa-20261127T025722Z`. Together the two runs cover all 31 catalog scenarios on the boards (31 of 31). The CORE run ran F11 (B07) and F14 (B11) once, whereas the full-suite repeat rule is three each, so the 43-run Milestone 2 schedule has not been completed. Every value is still test-provisional. A single pass per scenario shows that the contract paths work on hardware; it does not measure the tails of the margins.
+
+Cleanup after this run: `fm-w2-acc` rules removed, no helper, proxy or listener left, power mode 25 W, `~/.ssh/config` restored and its checksum verified.
+
 ### Driver fixes made during the board session
 
 The board driver had never run for real. Fixes touched only workstation-side code, not the deployed runtime, a contract, the profile or any pass criterion, and each is a separate commit on `feat/week-two-runtime` for the Reviewer to check:
