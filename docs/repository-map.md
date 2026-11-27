@@ -21,14 +21,17 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 
 | Module | Role |
 | --- | --- |
-| `__main__.py` | CLI entry (`python -m fleetmesh`). Subcommands: `fetch`, `local`, `provider-probe`, `helper` (Week 2: `--config`, `--run-id`, `--closed-runs-file`, optional fault plan), `requester` (Week 2), `remote`, `compare`. |
+| `__main__.py` | CLI entry (`python -m fleetmesh`). Subcommands: `fetch`, `local`, `provider-probe`, `helper` (Week 2: `--config`, `--run-id`, `--closed-runs-file`, optional fault plan; Week 3: `--guard`, `--policy-config`), `requester` (Week 2 `--mode`, or Week 3 `--policy` with `--policy-config` and `--start-at-unix-ns`), `remote`, `compare`. |
 | `detector.py` | Shared YOLOX ONNX Runtime path: JPEG decode, preprocessing, inference, score bounds and clipping, NMS. Used by requester and helper. |
 | `rpc.py` | Unary gRPC transport: identity, response validation, the helper `InferenceService` (entry pipeline, ingress counter, worker threads, waiters, drain) around the coordinator, `serve`, and the client `call_attempt`. |
 | `requester_core.py` | Week 2 Pi requester state machine (Week 3 adds the policy call, parallel branches, withdraw and the lane drain): `Observation` (R, D, F, C, single commit), `LocalLane`, reserve, retry gate, fallback, fixed `RoutePolicy`, terminal reasons. Injected clock, transport, validator and local executor. |
 | `requester.py` | Week 2 requester runtime: run channel `RpcTransport`, in-flight pool, local worker threads, schedule release, trace (`python -m fleetmesh requester`). |
 | `policy.py` | Week 3 Pi policy engine: `ReplyTimingTracker`, `RouteCostEstimator`, `RouteView`/`Placement`, policies B0 to B5 and the separate `seq-nano` and `par-nano` variants. |
 | `policy_config.py` | Week 3 strict loader for the policy settings file (`configs/week3-policy.template.json`, all nulls). Placeholders only, nothing frozen. |
-| `fake_detector.py` | Deterministic weight-free detector for workstation loopback tests (`helper --detector fake`, needs `--allow-fault-injection`). |
+| `guards.py` | Week 3 helper guards: `TrackingGuard`, B3 `FixedAllowanceGuard`, B4 `ForegroundGuard` and the `ForegroundStateReceiver` (loopback UDP). Run under the coordinator lock. |
+| `foreground.py` | Week 3 Jetson foreground stream (`python -m fleetmesh.foreground`): pure core (schedule, admission, Week 1 miss rule, snapshots) plus the threaded runtime, state publisher and CLI. Separate process, schema-v1 `foreground_*` events. |
+| `fake_device.py` | Week 3 workstation fake-service model (`python -m fleetmesh.fake_device`): a shared FIFO device so fake borrowed and foreground work contend. Test-only, never a result. |
+| `fake_detector.py` | Deterministic weight-free detector for workstation loopback tests (`helper --detector fake`, needs `--allow-fault-injection`). Week 3 adds a Nano manifest identity, deterministic per-JPEG jitter and a shared fake device. |
 | `inference.proto` | Wire contract. Matches `docs/checkpoint-1/architecture-and-contracts.md`. |
 | `artifacts.py` | Manifest loading, SHA-256 checks, download and materialize of models and COCO inputs. |
 | `profiling.py` | Week 1 profiling CLI (`python -m fleetmesh.profiling`). Subcommands: `select`, `schedule`, `model`, `foreground`, `remote`, `summarize`, `pair`. A Week 1 tool: it needs the Week 1 helper revision (`c0c22b3`), not the Week 2 helper. |
@@ -44,7 +47,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `trace_check.py` | Week 2 trace checker (`python -m fleetmesh.trace_check --pi --jetson [--proxy] --expect`): verifies Pi, helper and proxy traces against the contract, counts `unobserved_send`, writes `check.json`. |
 | `acceptance.py` | Week 2 drivers (`python -m fleetmesh.acceptance`): `workstation` (build check, unit tests, loopback scenarios, checker) and `boards` (ssh suite with a live-helper preflight and a default CORE set; not yet run on hardware), plus the `reconnect-probe` and `overshoot-probe` preflight probes. |
 | `acceptance_scenarios.py` | Week 2 scenario catalog as data: config overrides, fault plans, proxy and probe scripts, schedules, expectations, board IDs and repeats. |
-| `helper_admission.py` | Week 2 pure helper state machine: run gate, dedup ledger, result cache, bounded FIFO, admission, worker step, waiter send check, guard hooks. Driven by an injected clock and detector. Public transitions run under one lock. |
+| `helper_admission.py` | Week 2 pure helper state machine: run gate, dedup ledger, result cache, bounded FIFO, admission, worker step, waiter send check, guard hooks. Driven by an injected clock and detector. Public transitions run under one lock. Week 3 guards get the in-lock time, `on_dispatch` and `guard` trace events. |
 
 ## Documents
 

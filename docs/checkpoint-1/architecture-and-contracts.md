@@ -550,9 +550,54 @@ A local initial attempt is terminal under B2 to B5: no remote attempt follows it
   - A remote refusal leaves the local branch running. The observation ends with `ALL_ROUTES_FAILED` only after both branches ended without a commit.
   - The run drain waits for the local lane to go idle, so losing work is traced before `run_end`.
 
+#### Helper guard hooks
+
+The coordinator's guard hooks gain the in-lock time without a wire change. A guard with `timed = True` receives `reserve(key, t)` and `recheck(key, t)`, where `t` is the same clock read the admission or dispatch decision uses, so boundary tests are exact. It also receives `on_dispatch(key, dispatch_ns)` when the entry becomes `RUNNING`, `charge(key, dispatch_ns, physical_done_ns)` at completion and `release(key)` on every exit of a reserved entry that never dispatched (head expiry or guard refusal). `detail()` returns the last decision's trace fields, and the coordinator emits one `guard` event per action: `reserve`, `refuse`, `recheck`, `recheck_refuse`, `dispatch`, `charge`, `release`. A guard without `timed` (`CommonGuard`, the default) keeps the Week 2 calls and emits no `guard` events, so a helper started with `--guard common` traces exactly as in Week 2. Guards run under the coordinator lock and never block. `TrackingGuard` keeps the borrowed-work view both guards need: queued keys with their reservation, active keys with `dispatch_ns`, and completed charges `(physical_done_ns, service_ns)`.
+
+#### B3 fixed rolling service-time allowance
+
+```text
+E3 = b3.service_estimate, A3 = b3.allowance, W3 = b3.window
+usage(t) = sum(queued E3)
+         + sum(active max(E3, t - dispatch_ns))                      (a running reservation never drops below elapsed service)
+         + sum(service_ns of charges with t - W3 < physical_done_ns <= t)   (the window start boundary is excluded)
+reserve(key, t):  refuse FIXED_ALLOWANCE if usage(t) + E3 > A3, else record the key as queued at E3
+recheck(key, t):  refuse FIXED_ALLOWANCE if usage(t) > A3                 (the key's own E3 is already counted)
+on_dispatch:      queued -> active with dispatch_ns
+charge(key,d,p):  active -> charge (p, p - d); the reservation is replaced by the actual service
+release(key):     drop the queued reservation
+```
+
+Equality is allowed: `usage = A3` is admitted, and with `A3 = 0` every new key is refused. `guard` events carry `usage_ns`, `allowance_ns`, `window_ns`, `estimate_ns` and, at charge, `service_ns` and `overrun_ns = max(0, service_ns - E3)`.
+
+#### B4 foreground-informed guard
+
+The foreground process publishes snapshots with `sample_ns`, `seq`, `boot_id`, the unfinished admitted jobs (`release_ns`, `deadline_ns`, `state` queued or running, `remaining_ns`) and the next scheduled release strictly after `sample_ns`. A queued job's `remaining_ns` is `foreground_service_estimate`; a running job's is `max(estimate - (sample_ns - start_ns), 0)`. The guard does not age `remaining_ns` by the sample age, the conservative choice.
+
+```text
+E4 = b4.service_estimate, M4 = b4.margin, STALE4 = b4.stale
+stale(t)  <=> no snapshot or t - sample_ns >= STALE4                 -> refuse STALE_FOREGROUND_STATE (age is 0 if the sample is newer than t)
+committed(t) at admission = sum(queued E4) + sum(active max(E4 - (t - dispatch_ns), 0))
+committed(t) at dispatch  = sum(active max(E4 - (t - dispatch_ns), 0))     (the candidate is the FIFO head)
+cursor = t + committed(t) + E4 + M4                                  (the candidate counted once)
+for job in (unfinished jobs + next release) sorted by release_ns:    (the next release has remaining = foreground_service_estimate)
+    cursor = max(cursor, job.release_ns) + job.remaining_ns
+    require cursor < job.deadline_ns                                 -> otherwise refuse FOREGROUND_RISK
+```
+
+The guard traces the binding job (`binding_release_ns`, `binding_deadline_ns`), `min_slack_ns` when every job fits or `deficit_ns = cursor - deadline` when one fails, `committed_ns`, `sample_ns`, `sample_age_ns`, `fg_backlog` and `snapshot_seq`. It rechecks immediately before dispatch against the then-latest snapshot; a refusal closes the entry without dispatch and releases it (`queue` with `action=guard_refuse`). The timeline is serial, as approved, while the measured GPU runs borrowed and foreground work concurrently, so B4 is conservative on hardware. `STALE4` must not exceed the foreground schedule's minimum release gap, so at most one release can occur unobserved after a sample; the foreground process refuses to start otherwise, and the policy loader enforces `STALE4 > publish interval`.
+
+#### Foreground stream and state channel
+
+`python -m fleetmesh.foreground` is a separate process with its own detector session and a node role of `jetson`. It replays a seeded `profiling schedule` file from the shared start anchor with the Week 1 semantics: one worker, an in-flight cap counting queued and running jobs, every admitted job run to completion. A job is `on_time` only if it completes strictly before its deadline; otherwise it is `missed` with reason `LATE`, `OVERFLOW` (the cap was full at release; the job never runs) or `EXECUTION_FAILED`. It publishes a snapshot after every release, start and completion and every `publish_interval`, as compact JSON of at most 2 KB over UDP to `127.0.0.1:state_port` (UDP loopback works on Windows and Linux). The helper's `ForegroundStateReceiver` accepts only loopback sources and its own `boot_id` (so both processes share one monotonic clock), ignores `seq` at or below the last accepted value and malformed or oversize datagrams, and keeps only the latest snapshot. `--script` (canned snapshots at set times, no jobs) and `--pause-publish-ms FROM:TO` are test-only and inert without `--allow-fault-injection`. `--resource-sample-ms` with `--resource-files` (a private deployment file naming sysfs paths) emits best-effort `resource_sample` events.
+
+#### Workstation fake-service model
+
+`python -m fleetmesh.fake_device --port P --concurrency K` is a loopback TCP server: each request carries a service time and blocks until a FIFO slot among `K` is free and the time has elapsed. `FakeDetector` gains `device=(host, port)` and a deterministic per-JPEG jitter, `service = base + digest[0] % (jitter + 1)` ms. The helper and the fake foreground share one device with `K = 1`, so borrowed work delays foreground work, which reproduces a serial device on purpose. The Pi lane's fake detector sleeps locally. The model exists to exercise the guards, the sweep and the pairing pipeline; it is not FleetMesh behavior and is never cited as a result.
+
 #### Policy configuration
 
-Policy settings live in a separate strict JSON file loaded by every node (`src/policy_config.py`, template `configs/week3-policy.template.json`, all nulls so it cannot load). The Week 2 runtime profile and its digest are untouched. The loader rejects unknown, missing, null, boolean, non-integer and below-minimum values. `status` is `test-provisional` or `approved`.
+Policy settings live in a separate strict JSON file loaded by every node (the helper and foreground read it through `--policy-config`) (`src/policy_config.py`, template `configs/week3-policy.template.json`, all nulls so it cannot load). The Week 2 runtime profile and its digest are untouched. The loader rejects unknown, missing, null, boolean, non-integer and below-minimum values. `status` is `test-provisional` or `approved`.
 
 | Section | Field | Unit | Minimum |
 | --- | --- | --- | --- |
