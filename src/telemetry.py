@@ -75,6 +75,19 @@ def _reject_nested_null(name, value):
             _reject_nested_null(name, item)
 
 
+def _validate_counts(name, value):
+    """limits and counters: an object of nonnegative integers, nested objects allowed."""
+    if not isinstance(value, dict):
+        raise ValueError(f"{name}: expected an object")
+    for key, item in value.items():
+        if not isinstance(key, str) or not key:
+            raise ValueError(f"{name}: keys must be nonempty strings")
+        if isinstance(item, dict):
+            _validate_counts(f"{name}.{key}", item)
+        elif not _is_int(item) or item < 0:
+            raise ValueError(f"{name}.{key}: expected a nonnegative integer, got {item!r}")
+
+
 def validate_fields(event_type, fields):
     """Return the event's fields with absent (None) values dropped, or raise ValueError."""
     if event_type not in EVENTS:
@@ -91,6 +104,8 @@ def validate_fields(event_type, fields):
         if _hex_field(name) and (not isinstance(value, str) or not HEX.fullmatch(value)):
             raise ValueError(f"{name}: expected lowercase hex, got {value!r}")
         _reject_nested_null(name, value)
+        if name in ("limits", "counters"):
+            _validate_counts(name, value)
         kept[name] = value
     return kept
 

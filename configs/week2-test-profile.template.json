@@ -9,6 +9,7 @@
     "local_max_pending": null,
     "local_service_estimate_ms": null,
     "validation_estimate_ms": null,
+    "handoff_estimate_ms": null,
     "remote_attempt_estimate_ms": null,
     "connect_timeout_ms": null,
     "reconnect_backoff_ms": null

@@ -18,7 +18,7 @@ SCHEMA = {
         "deadline_ms": ("ms", 1), "freshness_ms": ("ms", 1),
         "inflight_cap": ("count", 1), "local_workers": ("count", 1), "local_intra_op_threads": ("count", 1),
         "local_max_pending": ("count", 0),
-        "local_service_estimate_ms": ("ms", 1), "validation_estimate_ms": ("ms", 1),
+        "local_service_estimate_ms": ("ms", 1), "validation_estimate_ms": ("ms", 1), "handoff_estimate_ms": ("ms", 1),
         "remote_attempt_estimate_ms": ("ms", 1), "connect_timeout_ms": ("ms", 1),
         "reconnect_backoff_ms": ("ms", 1),
     },
@@ -88,6 +88,7 @@ class RequesterConfig:
     local_max_pending: int
     local_service_estimate_ns: int
     validation_estimate_ns: int
+    handoff_estimate_ns: int
     remote_attempt_estimate_ns: int
     connect_timeout_ns: int
     reconnect_backoff_ns: int

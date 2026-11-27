@@ -9,8 +9,10 @@ All times are integer ns on the helper's own monotonic clock.
 
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
+import functools
 import os
 from pathlib import Path
+import threading
 
 from .wire_status import reason_name, status_for
 
@@ -232,9 +234,22 @@ class WorkOutcome:
     timings: dict = None
 
 
+def _locked(method):
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self.lock:
+            return method(self, *args, **kwargs)
+    return wrapper
+
+
 class Coordinator:
+    """Public transitions run under `self.lock` (reentrant). The detector call never does.
+    `on_notify(waiter)` is called under the lock each time a waiter's notice is set."""
+
     def __init__(self, *, clock, workers, max_pending, waiter_limit, dedup_max_keys, cache_max_entries,
-                 cache_max_bytes, gate=None, guard=None, detector=None, emit=None):
+                 cache_max_bytes, gate=None, guard=None, detector=None, emit=None, on_notify=None):
+        self.lock = threading.RLock()
+        self.on_notify = on_notify
         self.clock, self.workers, self.max_pending = clock, workers, max_pending
         self.waiter_limit = waiter_limit
         self.gate = gate
@@ -246,6 +261,7 @@ class Coordinator:
         self.queue = BoundedFifo(workers + max_pending)
         self.active = 0
         self.dispatch_count = {}
+        self._pipeline = {}
 
     @property
     def pending(self):
@@ -255,12 +271,30 @@ class Coordinator:
         if self._emit:
             self._emit(event_type, **fields)
 
+    @property
+    @_locked
+    def drained(self):
+        """True when nothing is queued or running."""
+        return self.pending == 0 and self.active == 0
+
+    @_locked
+    def close_gate(self):
+        """Close the run gate under the lock: later submissions get RUN_NOT_ACTIVE, queued work drains."""
+        if self.gate is not None:
+            self.gate.close()
+
     # Admission ---------------------------------------------------------------------------------
 
-    def submit(self, sub, w):
-        """Admit one submission. `w` is the waiter deadline computed from the entry-time clock read."""
+    @_locked
+    def submit(self, sub, w, *, t_in, rpc_remaining_ns=None, remaining_validity_ns=None, ingress_active=None,
+               jpeg_bytes=None):
+        """Admit one submission. `t_in` is the caller's entry clock read and `w` the waiter deadline
+        computed from it (w = t_in + min(remaining validity, RPC time remaining)). `t_in` is traced as
+        `entry_ns`; admission itself uses a fresh read under the lock. New and attach rows refuse when t >= w."""
         if sub.attempt not in (1, 2):
             raise ValueError("attempt must be 1 or 2")
+        self._pipeline = dict(rpc_remaining_ns=rpc_remaining_ns, remaining_validity_ns=remaining_validity_ns,
+                              ingress_active=ingress_active, jpeg_bytes=jpeg_bytes, entry_ns=t_in)
         t = self.clock()
         self._housekeep(t)
         key = sub.key
@@ -276,7 +310,7 @@ class Coordinator:
         entry.attempts_seen.add(sub.attempt)
         state = entry.state
         if state in (QUEUED, RUNNING):
-            if t >= entry.expiry:
+            if t >= entry.expiry or t >= w:
                 return self._refuse(sub, t, w, entry, "REQUEST_EXPIRED", "refuse", reuse)
             if len(entry.waiters) >= self.waiter_limit:
                 return self._refuse(sub, t, w, entry, "DEDUP_LIMIT", "refuse", reuse)
@@ -296,6 +330,8 @@ class Coordinator:
         return self._refuse(sub, t, w, entry, entry.close_reason, "refuse", reuse)
 
     def _admit_new(self, sub, t, w):
+        if t >= w:
+            return self._refuse(sub, t, w, None, "REQUEST_EXPIRED", "refuse")
         if self.ledger.full:
             return self._refuse(sub, t, w, None, "DEDUP_LIMIT", "refuse")
         if self.pending + self.active >= self.workers + self.max_pending:
@@ -323,12 +359,14 @@ class Coordinator:
         status = "OK" if reason is None else status_for(reason).name
         self.emit("admission", request_id=sub.request_id.hex(), attempt_number=sub.attempt,
                   observation_id=sub.observation_id, action=action, status=status, failure_reason=reason,
-                  entry_ns=t, waiter_deadline_ns=w, work_expiry_ns=None if entry is None else entry.expiry,
+                  waiter_deadline_ns=w, work_expiry_ns=None if entry is None else entry.expiry,
                   pending=self.pending, active=self.active, ledger_keys=len(self.ledger),
-                  live_waiters=0 if entry is None else len(entry.waiters), attempt_reuse=reuse)
+                  live_waiters=0 if entry is None else len(entry.waiters), attempt_reuse=reuse,
+                  **self._pipeline)
 
     # Worker ------------------------------------------------------------------------------------
 
+    @_locked
     def pop_for_dispatch(self):
         """Worker steps 1 to 4. Returns Work for the first dispatchable head, or None when the queue
         holds nothing dispatchable. Expired and guard-refused heads close without dispatch."""
@@ -360,6 +398,7 @@ class Coordinator:
             return Work(entry.key, entry.jpeg, entry.origin, t, entry.expiry)
         return None
 
+    @_locked
     def complete(self, key, physical_done_ns, result=None, size=0, failure=None, timings=None,
                  fault_delay_ns=None):
         """Worker steps 6 to 9. `physical_done_ns` was read when the detector and output validation
@@ -414,6 +453,7 @@ class Coordinator:
 
     # Waiters -----------------------------------------------------------------------------------
 
+    @_locked
     def check_send(self, waiter, context_active=True):
         """Resolve a notified waiter. Returns None when no notification has arrived yet."""
         if not waiter.live:
@@ -436,6 +476,7 @@ class Coordinator:
         disposition = EXECUTED if waiter.created else ATTACHED
         return self._send(waiter, t, True, "sent_ok", None, disposition, entry.origin, waiter.result)
 
+    @_locked
     def leave(self, waiter, cause):
         """Remove only this waiter. `cause` is "deadline" (its own deadline passed) or "cancelled"."""
         if cause not in ("deadline", "cancelled"):
@@ -457,16 +498,22 @@ class Coordinator:
 
     # Internals ---------------------------------------------------------------------------------
 
+    def _notify(self, waiter):
+        if self.on_notify:
+            self.on_notify(waiter)
+
     def _close(self, entry, reason):
         entry.state, entry.close_reason = CLOSED, reason
         entry.result, entry.jpeg = None, None
         for waiter in entry.waiters:
             waiter.notice, waiter.reason = "closed", reason
+            self._notify(waiter)
 
     def _publish(self, entry, result, size):
         entry.state, entry.result, entry.size, entry.jpeg = SUCCEEDED, result, size, None
         for waiter in entry.waiters:
             waiter.notice, waiter.result = "success", result
+            self._notify(waiter)
         retained, evicted = self.cache.insert(entry.key, size)
         if not retained:
             self._evict(entry, "evict")

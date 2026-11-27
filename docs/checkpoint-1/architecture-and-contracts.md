@@ -381,16 +381,17 @@ Local lane. It is a bounded FIFO with `PI_LOCAL_WORKERS` workers and `PI_LOCAL_M
 Reserve, in `remote-fallback` mode only:
 
 ~~~text
-reserve(t) = ceil((pending + active + 1) / PI_LOCAL_WORKERS) × LOCAL_SERVICE_ESTIMATE + VALIDATION_ESTIMATE
-fallback feasible at t  ⇔  lane has capacity  and  t + reserve(t) < C
+local_reserve(t)    = ceil((pending + active + 1) / PI_LOCAL_WORKERS) × LOCAL_SERVICE_ESTIMATE + VALIDATION_ESTIMATE
+fallback feasible at t  ⇔  lane has capacity  and  t + local_reserve(t) < C
+reserve_dispatch(t) = local_reserve(t) + HANDOFF_ESTIMATE   when fallback is feasible, otherwise 0
 ~~~
 
-When fallback is infeasible, or the mode is `remote`, the reserve is 0.
+`HANDOFF_ESTIMATE` (`handoff_estimate_ms`) covers the wake-up and handoff after a remote wait ends at its timeout. It is a placeholder until the owner approves the value with the test profile, to be measured as the Pi p99 of deadline overshoot plus wake-up. The fallback recheck keeps the unchanged form `t + local_reserve(t) < C`. When fallback is infeasible, or the mode is `remote`, the reserve is 0.
 
 Remote attempt k ∈ {1, 2}. Read `t_s` immediately before submission.
 
 ~~~text
-W_k     = C − reserve(t_s)
+W_k     = C − reserve_dispatch(t_s)
 timeout = W_k − t_s           (gRPC timeout)
 remaining_validity_ns = C − t_s
 ~~~
@@ -404,11 +405,11 @@ Retry gate. Attempt 2 is sent only when all of these hold, with `t` fresh and th
 - the failed attempt is attempt 1;
 - its canonical status is `UNAVAILABLE`, whatever the status source;
 - nothing has committed;
-- `t + REMOTE_ATTEMPT_ESTIMATE < C − reserve(t)`.
+- `t + REMOTE_ATTEMPT_ESTIMATE < C − reserve_dispatch(t)`, the same `W` as the attempt timeout.
 
 Attempt 2 reuses every immutable identity field and the JPEG bytes. Only `attempt_number`, the timeout and `remaining_validity_ns` change. A failed gate is traced as `placement` with `phase=retry`, `decision=skip` and `reason=RETRY_NOT_FIT`. Nothing else retries, and there is never a third attempt.
 
-Fallback. When the logical remote route ends without a valid result, recheck time, lane capacity and `reserve(t)`, then enqueue one local attempt. If that is infeasible the observation ends with `FALLBACK_INFEASIBLE`.
+Fallback. When the logical remote route ends without a valid result, recheck time, lane capacity and `local_reserve(t)`, then enqueue one local attempt. If that is infeasible the observation ends with `FALLBACK_INFEASIBLE`.
 
 Commit. `Observation.commit(candidate)` runs under the observation lock. It validates the candidate, reads `t_c`, and commits iff nothing has committed and `t_c < C`. A valid candidate with `t_c ≥ C` is `late`, with `LATE_DEADLINE` when `t_c ≥ D` and `LATE_FRESHNESS` otherwise. A candidate that arrives after a commit is traced in `result_validation` with `committed=false` and creates no second terminal event.
 
@@ -463,13 +464,15 @@ Each run loads one JSON file into a frozen object. `config_sha256` is the SHA-25
 | `requester` | `deadline_ms`, `freshness_ms` | ms | 1 |
 | `requester` | `inflight_cap`, `local_workers`, `local_intra_op_threads` | count | 1 |
 | `requester` | `local_max_pending` | count | 0 |
-| `requester` | `local_service_estimate_ms`, `validation_estimate_ms`, `remote_attempt_estimate_ms`, `connect_timeout_ms`, `reconnect_backoff_ms` | ms | 1 |
+| `requester` | `local_service_estimate_ms`, `validation_estimate_ms`, `remote_attempt_estimate_ms`, `handoff_estimate_ms`, `connect_timeout_ms`, `reconnect_backoff_ms` | ms | 1 |
 | `helper` | `workers`, `intra_op_threads`, `ingress_limit`, `waiter_limit`, `dedup_max_keys`, `cache_max_entries` | count | 1 |
 | `helper` | `max_pending`, `ingress_headroom`, `max_detections` | count | 0 |
 | `helper` | `cache_max_bytes` | bytes | 1 |
 | `helper` | `provider` | ONNX Runtime provider names in priority order | one name |
 | `shared` | `max_jpeg_bytes` | bytes | 1 |
 | `shared` | `max_pixels` | pixels | 1 |
+
+Relations the loader enforces: `waiter_limit <= ingress_limit` (each live waiter holds an ingress slot) and `cache_max_entries <= dedup_max_keys` (cached results are ledger keys).
 
 The derivation rule and evidence for each value belong to the profile approval, recorded with the run IDs in the commissioning record of the [implementation and evaluation plan](implementation-and-evaluation-plan.md). Acceptance run parameters, such as the E4 time scale, boundary margin, repeats, connect allowance and proxy delay, are approved with the same package.
 
@@ -498,6 +501,6 @@ Retry reachability, counted as trials in which the server dispatched attempt 2:
 
 Under the pre-set rule a fresh channel had to reach the server in every trial. It did not, so attempt 2 uses the run channel with `wait_for_ready=True`, bounded by its timeout.
 
-### Open item for review
+### Resolved item: fallback after a full-length remote wait
 
-A remote attempt that runs to its timeout ends at or after `W_k = C − reserve(t_s)`. With the lane unchanged, the fallback recheck `t + reserve(t) < C` then fails, so every full-length remote wait ends `FALLBACK_INFEASIBLE`. That covers a blackholed call, a slow helper, and attempt 2 waiting on an unreachable helper. The proposal is a placeholder `HANDOFF_ESTIMATE` subtracted from the caller wait (`W_k = C − reserve(t_s) − HANDOFF_ESTIMATE`), with the fallback test unchanged and the value approved with the profile. Review settles this before the requester state machine is implemented.
+A remote attempt that runs to its timeout ends at or after `W_k`. Without a handoff allowance the fallback recheck would fail for every full-length wait (blackhole, slow helper, attempt 2 on an unreachable helper). Review resolved this by adopting `HANDOFF_ESTIMATE` as part of the dispatch reserve (above), with the fallback recheck and the retry gate using the same `W`.

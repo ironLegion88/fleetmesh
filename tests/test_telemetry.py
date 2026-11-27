@@ -77,6 +77,15 @@ class TraceWriterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             negative.emit("queue", request_id="ab")
 
+    def test_limits_and_counters_are_nested_nonnegative_integers(self):
+        trace, _ = writer()
+        trace.emit("run_start", limits={"helper": {"workers": 1}, "max_pixels": 5})
+        trace.emit("run_end", counters={"offered": 0})
+        for bad in ({"a": -1}, {"a": 1.5}, {"a": True}, {"a": "1"}, {"a": {"b": -2}}, {"": 1}, [1], 3):
+            for event, field in (("run_start", "limits"), ("run_end", "counters")):
+                with self.assertRaises(ValueError, msg=bad):
+                    trace.emit(event, **{field: bad})
+
     def test_every_event_type_is_writable(self):
         trace, _ = writer()
         for event_type in EVENTS:

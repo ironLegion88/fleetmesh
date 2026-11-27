@@ -69,8 +69,9 @@ class Harness:
         return Submission(RUN, rid(n), attempt, n if obs is None else obs,
                           bytes([n]) * 32 if jpeg_digest is None else jpeg_digest, model, b"jpeg")
 
-    def submit(self, n, attempt, w, **kw):
-        return self.coord.submit(self.sub(n, attempt, **kw), self.base + w)
+    def submit(self, n, attempt, w, t_in=None, **kw):
+        return self.coord.submit(self.sub(n, attempt, **kw), self.base + w,
+                                 t_in=self.now if t_in is None else self.base + t_in)
 
     def finish(self, work, done, publish_at=None, size=50):
         self.at(done)
@@ -110,7 +111,7 @@ class AdmissionTableTests(unittest.TestCase):
     def test_attempt_other_than_one_or_two_is_a_caller_error(self):
         h = Harness()
         with self.assertRaises(ValueError):
-            h.coord.submit(h.sub(1, 3), 100)
+            h.coord.submit(h.sub(1, 3), 100, t_in=0)
 
     def test_conflict_leaves_entry_unchanged(self):
         for kw in ({"obs": 99}, {"jpeg_digest": b"\xee" * 32}, {"model": b"\x0a" * 32}):
@@ -275,8 +276,88 @@ class AdmissionTableTests(unittest.TestCase):
             h.coord.step_worker()
             self.assertEqual(h.dispatches(1), 1)
             self.assertTrue(h.coord.check_send(queued.waiter).ok)
-            other = h.coord.submit(Submission(b"\x02" * 16, rid(5), 1, 5, b"\x05" * 32, MODEL, b"j"), 1000)
+            other = h.coord.submit(Submission(b"\x02" * 16, rid(5), 1, 5, b"\x05" * 32, MODEL, b"j"), 1000, t_in=0)
             self.assertEqual(other.reason, "RUN_NOT_ACTIVE")
+
+
+class BoundaryTests(unittest.TestCase):
+    def test_dequeue_at_exactly_expiry_expires_and_one_before_dispatches(self):
+        for now, dispatched in ((99, 1), (100, 0), (101, 0)):
+            h = Harness()
+            h.submit(1, 1, 100)
+            h.at(now)
+            work = h.coord.step_worker()
+            self.assertEqual((h.dispatches(1), work is not None), (dispatched, bool(dispatched)), now)
+            if not dispatched:
+                self.assertEqual(h.coord.ledger.get(h.key(1)).close_reason, "REQUEST_EXPIRED")
+                self.assertEqual(h.event("queue", action="expire")[0]["work_expiry_ns"], 100)
+
+    def test_send_at_exactly_waiter_deadline_is_refused_and_one_before_is_sent(self):
+        for now, ok in ((59, True), (60, False), (61, False)):
+            h = Harness()
+            h.submit(1, 1, 100)
+            waiter = h.submit(1, 2, 60).waiter
+            h.coord.step_worker()
+            h.at(now)
+            out = h.coord.check_send(waiter)
+            self.assertEqual((out.ok, out.outcome), (ok, "sent_ok" if ok else "deadline"), now)
+
+    def test_new_and_attach_refuse_when_t_is_at_or_after_w(self):
+        h = Harness()
+        h.at(50)
+        result = h.submit(1, 1, 50)
+        self.assertEqual((result.action, result.reason), ("refuse", "REQUEST_EXPIRED"))
+        self.assertEqual(h.coord.pending, 0)
+        self.assertEqual(len(h.coord.ledger), 0)
+        self.assertEqual(h.submit(1, 1, 51).action, "accept")
+        self.assertEqual(h.submit(1, 2, 50).reason, "REQUEST_EXPIRED")
+        self.assertEqual(h.submit(1, 2, 49).reason, "REQUEST_EXPIRED")
+        self.assertEqual(h.submit(1, 2, 51).action, "attach")
+        self.assertEqual(len(h.coord.ledger.get(h.key(1)).waiters), 2)
+
+    def test_admission_records_caller_entry_and_pipeline_fields(self):
+        h = Harness()
+        h.at(30)
+        sub = h.sub(1, 1)
+        w = h.base + 30 + min(40, 25)
+        h.now += 3
+        h.coord.submit(sub, w, t_in=h.base + 30, rpc_remaining_ns=25, remaining_validity_ns=40,
+                       ingress_active=2, jpeg_bytes=4)
+        event = h.event("admission")[0]
+        self.assertEqual((event["entry_ns"], event["waiter_deadline_ns"]), (30, 55))
+        self.assertEqual(event["work_expiry_ns"] - event["entry_ns"], min(event["rpc_remaining_ns"],
+                                                                         event["remaining_validity_ns"]))
+        self.assertEqual((event["ingress_active"], event["jpeg_bytes"]), (2, 4))
+
+    def test_close_gate_drain_and_notify_hook(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            notified = []
+            h = Harness()
+            h.coord.on_notify = notified.append
+            h.coord.gate = RunGate(RUN, Path(tmp) / "closed.txt")
+            waiter = h.submit(1, 1, 1000).waiter
+            self.assertFalse(h.coord.drained)
+            h.coord.close_gate()
+            self.assertFalse(h.coord.gate.is_active(RUN))
+            self.assertEqual(h.submit(2, 1, 1000).reason, "RUN_NOT_ACTIVE")
+            h.coord.step_worker()
+            self.assertEqual(notified, [waiter])
+            self.assertTrue(h.coord.drained)
+
+    def test_byte_cap_evicts_several_oldest_entries_at_once(self):
+        h = Harness(cache_max_entries=10, cache_max_bytes=100, max_pending=4)
+        for n in (1, 2, 3):
+            h.submit(n, 1, 1000)
+            work = h.coord.pop_for_dispatch()
+            h.finish(work, 10 * n, size=30)
+        self.assertEqual((len(h.coord.cache), h.coord.cache.bytes), (3, 90))
+        h.submit(4, 1, 1000)
+        work = h.coord.pop_for_dispatch()
+        h.finish(work, 50, size=80)
+        self.assertEqual([h.coord.ledger.get(h.key(n)).state for n in (1, 2, 3, 4)],
+                         ["SUCCEEDED_EVICTED"] * 3 + ["SUCCEEDED"])
+        self.assertEqual((len(h.coord.cache), h.coord.cache.bytes), (1, 80))
+        self.assertEqual(len(h.event("cache", action="evict")), 3)
 
 
 class RunGateTests(unittest.TestCase):

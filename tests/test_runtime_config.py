@@ -12,7 +12,7 @@ GOOD = {
     "status": "test-provisional",
     "requester": {"deadline_ms": 400, "freshness_ms": 400, "inflight_cap": 4, "local_workers": 1,
                   "local_intra_op_threads": 2, "local_max_pending": 2, "local_service_estimate_ms": 50,
-                  "validation_estimate_ms": 5, "remote_attempt_estimate_ms": 60, "connect_timeout_ms": 100,
+                  "validation_estimate_ms": 5, "handoff_estimate_ms": 3, "remote_attempt_estimate_ms": 60, "connect_timeout_ms": 100,
                   "reconnect_backoff_ms": 10},
     "helper": {"workers": 1, "provider": ["CPUExecutionProvider"], "intra_op_threads": 2, "max_pending": 2,
                "ingress_limit": 8, "ingress_headroom": 2, "waiter_limit": 2, "dedup_max_keys": 64,
