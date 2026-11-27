@@ -279,7 +279,7 @@
  "paper": [
   {
    "file": "paper/paper-kraft.jpg",
-   "source": "seamless 1024px tile derived from the reference crumple map (PDF page 1 xref 241), shading boosted ~1.3x, tinted #F2DAAE"
+   "source": "seamless 1024px tile derived from the reference crumple map (PDF page 1 xref 241), shading boosted ~1.2x, tinted #F2DAAE"
   },
   {
    "file": "paper/paper-dark.jpg"

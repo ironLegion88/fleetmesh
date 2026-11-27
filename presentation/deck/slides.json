@@ -62,7 +62,7 @@
      "url":"http://localhost:8000/?embed=1","replay_param":"mode=replay&rec=board-helper-kill-20261127.jsonl",
      "start_hint":"Live: see presentation/demo/RUNBOOK.md (python server.py, then scripts/demo_ctl.sh up). Replay needs only: cd presentation/demo, python server.py --mock",
      "tags":[{"type":"planned","text":"Demo prototype, not the Week 2 runtime"}],
-     "notes":"[3:30] Switch to the dashboard. Say what the viewer is seeing: LIVE means the real boards, REPLAY means a recorded run, and mock data would be simulated. This is a prototype of the fallback idea: no dedup, no bounded queue contract. Show LOCAL, REMOTE, FALLBACK, then kill the helper and watch UNAVAILABLE turn into local_fallback. If the dashboard is offline, use the Replay switch or the fallback panel and say so."},
+     "notes":"[3:30] Switch to the dashboard. LIVE means the real boards, REPLAY a recorded run, MOCK simulated data. This is a prototype of the fallback idea: no dedup, no bounded queue contract. Run at 6 req/s with a 200 ms deadline: FALLBACK about 52 ms remote, LOCAL about 103 ms, then kill the helper: latency steps to about 104 ms with every deadline met (worst request 172 ms). Restart: remote returns about 5 s after the helper reports ready. Show the 12 req/s collapse from the recording, never live: LOCAL median 1.44 s with 1 of 60 on time, REMOTE about 48 ms. If the dashboard is offline, use the Replay switch and say so."},
 
     {"id":"sim","budget":105,"layout":"scene","title":"Fleet Simulation","scene":"sim",
      "url":"../sim-view/?embed=1","replay_param":"replay=1",

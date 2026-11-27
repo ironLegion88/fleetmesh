@@ -168,6 +168,7 @@ body.disc #left,body.disc #right{filter:grayscale(.6)}
   <div id="banner">
    <span id="runChip" class="chip" hidden></span>
    <div id="modeBand" class="band pop" style="--i:2">CONNECTING</div>
+   <div id="protoStamp" class="band" style="background:transparent;color:var(--maroon);border:3px solid var(--maroon);transform:rotate(-2deg);font-size:.62em;box-shadow:none">DEMO PROTOTYPE, not the Week 2 runtime</div>
    <div id="conn" class="off"><i></i><span>offline</span></div>
   </div>
  </header>
@@ -288,19 +289,21 @@ function tickNums(){for(const o of nums){if(o.tgt==null)continue;const d=o.tgt-o
 
 /* ---------- state ---------- */
 let lastPolicy=null;
+function curDl(){const st=S.state;if(st&&st.mode==='replay'&&S.evDl!=null)return S.evDl;return st?st.deadline_ms:500}
 function applyState(st){
   const prev=S.state;S.state=st;
   const mode=st.mode,locked=mode==='replay';
   const mb=$('modeBand');mb.style.background='';
   const replayMock=mode==='replay'&&isMock(S.lastReqSrc);
   if(mode==='mock'||replayMock){mb.className='band mock';mb.textContent=mode==='replay'?'REPLAY of MOCK - not measured':'MOCK DATA - not measured'}
-  else if(mode==='replay'){mb.className='band replay';const r=st.replay||{};const mt=r.meta;mb.textContent='REPLAY '+(r.speed||1)+'x - '+(mt?'MEASURED '+mt.date+', run '+mt.run_id:'recorded, measured')}
+  else if(mode==='replay'){mb.className='band replay';const r=st.replay||{};const mt=r.meta;mb.textContent='REPLAY '+(r.speed||1)+'x - '+(mt?(mt.label||'UNLABELLED')+' '+(mt.date||'')+(mt.run_id?', run '+mt.run_id:''):'UNLABELLED recording')}
   else{mb.className='band live';mb.textContent='LIVE - measured on boards'}
   const rc=$('runChip');rc.hidden=!(mode!=='replay'&&!st.running);rc.textContent='paused';
-  document.querySelectorAll('#policy .btn').forEach(b=>b.classList.toggle('on',b.dataset.p===st.policy));
+  const replayNow=mode==='replay';if(!replayNow)S.evDl=S.evPol=null;   // replay shows each request's own deadline and policy, not the server's live state
+  document.querySelectorAll('#policy .btn').forEach(b=>b.classList.toggle('on',b.dataset.p===(replayNow&&S.evPol?S.evPol:st.policy)));
   $('rateV').textContent=(+st.rate).toFixed(+st.rate<10&&st.rate%1?1:0);
   $('runBtn').textContent=st.running?'Stop':'Start';$('runBtn').classList.toggle('on',!!st.running);
-  $('dlTxt').textContent='deadline '+st.deadline_ms+' ms';
+  $('dlTxt').textContent='deadline '+curDl()+' ms';
   ['rateUp','rateDn','runBtn'].forEach(i=>$(i).classList.toggle('dis',locked));
   document.querySelectorAll('#policy .btn,#killBtn,#restartBtn').forEach(b=>b.classList.toggle('dis',locked));
   $('recBtn').textContent=st.recording?'Stop rec':'Record';$('recBtn').classList.toggle('bad',!!st.recording);
@@ -344,6 +347,7 @@ function bigStamp(down){
 /* ---------- events ---------- */
 function onRequest(m){
   S.lastReqSrc=m.source;
+  if(S.state&&S.state.mode==='replay'&&(m.deadline_ms!==S.evDl||m.policy!==S.evPol)){S.evDl=m.deadline_ms;S.evPol=m.policy;applyState(S.state)}
   const ts=m.ts;S.reqs.push({ts,lat:m.latency_ms,route:m.route,met:!!m.deadline_met,dl:m.deadline_ms,t0:performance.now(),det:m.detections});
   if(S.reqs.length>800)S.reqs.splice(0,S.reqs.length-800);
   S.total++;if(m.detections!=null){S.det=m.detections;S.detTotal+=m.detections}
@@ -456,7 +460,7 @@ new ResizeObserver(sizeCanvas).observe(cv);
 function niceStep(m){const raw=m/5,p=Math.pow(10,Math.floor(Math.log10(raw))),f=raw/p;return(f<1.5?1:f<3?2:f<7?5:10)*p}
 function drawChart(now){
   const L=70,R=18,T=14,B=34,pw=CW-L-R,ph=CH-T-B;cx.clearRect(0,0,CW,CH);
-  const dl=S.state?S.state.deadline_ms:500,tn=Date.now()/1000+S.offset,t0=tn-WIN;
+  const dl=curDl(),tn=Date.now()/1000+S.offset,t0=tn-WIN;
   let mx=dl*1.5;for(const r of S.reqs){if(r.ts>=t0&&r.lat>mx/1.1)mx=r.lat*1.1}
   ymaxT=mx;ymax+=(ymaxT-ymax)*.08;
   const X=t=>L+(t-t0)/WIN*pw,Y=v=>T+ph-Math.min(v,ymax)/ymax*ph;

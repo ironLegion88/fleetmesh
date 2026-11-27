@@ -34,9 +34,9 @@ def make(name, base, k, size=1024):
     arr = np.clip(b * sh, 0, 255).astype(np.uint8)
     im = Image.fromarray(arr).resize((size, size), Image.LANCZOS)
     im.save(f"{out}/paper/{name}.jpg", quality=80, optimize=True, progressive=True)
-make("paper-kraft", (244, 221, 178), 1.3)
-make("paper-dark", (216, 188, 142), 1.3)
-make("paper-light", (251, 238, 212), 1.15)
+make("paper-kraft", (244, 221, 178), 1.2)
+make("paper-dark", (216, 188, 142), 1.2)
+make("paper-light", (251, 238, 212), 1.1)
 
 # ---- torn edge (alpha strip, cream) and tape (translucent)
 rng = np.random.default_rng(4)

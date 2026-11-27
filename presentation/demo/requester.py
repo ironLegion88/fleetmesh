@@ -100,8 +100,9 @@ class Backend:
         from fleetmesh import inference_pb2_grpc as binding
         import grpc
         from fleetmesh.rpc import endpoint, transport_options
-        # Same channel as fleetmesh.rpc.open_channel plus short reconnect backoff, so the demo notices a restarted
-        # helper within about half a second (gRPC's default backoff grows to minutes after a few refused connects).
+        # Same channel as fleetmesh.rpc.open_channel plus short reconnect backoff, so a restarted
+        # helper is noticed (measured: first remote about 5 s after the helper reports ready; gRPC's default
+        # backoff grows to minutes after a few refused connects).
         reconnect = (("grpc.initial_reconnect_backoff_ms", 200), ("grpc.min_reconnect_backoff_ms", 200),
                      ("grpc.max_reconnect_backoff_ms", 500))
         self.channel = grpc.insecure_channel(endpoint(self.args.jetson_ip, self.args.port),
@@ -217,6 +218,13 @@ def main(argv=None):
             requester.handle(*a)
         except Exception as exc:  # keep the demo stream alive
             emit({"kind": "log", "source": "pi", "level": "error", "message": f"request {a[0]} failed: {exc!r}"})
+            # count the exception as a missed request, so it cannot vanish from the dashboard hit rate
+            done = monotonic_ns()
+            emit({"kind": "request", "source": "pi", "prototype": "DEMO_FALLBACK_PROTOTYPE", "seq": a[0],
+                  "image_id": a[1], "policy": a[4], "route": "failed", "remote_attempt": {"status": "EXCEPTION"},
+                  "fallback_reason": "exception", "latency_ms": round((done - a[3]) / MS, 2), "deadline_ms": a[5],
+                  "deadline_met": False, "detections": 0, "t_arrival_ns": a[3], "t_done_ns": done,
+                  "clock": "requester_monotonic_ns"})
         finally:
             with plock:
                 pending[0] -= 1
