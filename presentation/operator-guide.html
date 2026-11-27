@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FleetMesh operator guide</title>
+<style>
+body{font:16px/1.5 Georgia,serif;max-width:980px;margin:24px auto;padding:0 18px;color:#1b1b1b;background:#fff}
+h1{font-size:30px;margin-bottom:4px} h2{margin-top:40px;border-bottom:3px solid #662121;padding-bottom:4px;color:#662121} h3{margin-top:24px}
+table{border-collapse:collapse;width:100%;margin:12px 0;font-size:15px} th,td{border:1px solid #999;padding:5px 8px;text-align:left;vertical-align:top} th{background:#eee}
+code,kbd{font-family:Consolas,monospace;background:#f1ece4;padding:1px 5px;border-radius:3px} kbd{border:1px solid #888;border-bottom-width:2px;background:#fafafa}
+pre{background:#f6f2ea;border:1px solid #ccc;padding:10px;overflow-x:auto;font-size:14px}
+.warn{border-left:6px solid #b8860b;background:#fff7e0;padding:8px 12px;margin:12px 0}
+.bad{border-left:6px solid #a33;background:#fdeeee;padding:8px 12px;margin:12px 0}
+.ok{border-left:6px solid #4a6b2a;background:#eff6e6;padding:8px 12px;margin:12px 0}
+ul.ck{list-style:none;padding-left:0} ul.ck li{padding:2px 0 2px 28px;position:relative} ul.ck li:before{content:"\2610";position:absolute;left:0;font-size:20px;line-height:1.2}
+.small{font-size:13px;color:#555}
+nav a{margin-right:12px}
+@media print{body{max-width:none;margin:0;font-size:12px} h2{page-break-after:avoid} table,pre,.warn,.bad,.ok{page-break-inside:avoid} nav{display:none}}
+</style>
+</head>
+<body>
+<h1>FleetMesh presentation: operator guide</h1>
+<p class="small">For Sarthak Rathi. 15 min talk, live demo inside it, 5 min Q&amp;A. Written against the code on branch <code>feat/presentation</code> on 2026-11-27, verified by running the servers in mock mode. Paths are relative to <code>presentation/</code> unless stated.</p>
+
+<div class="warn"><b>Re-verify after the deck rewrite.</b> The deck was being rewritten while this was written. Items marked <b>[RE-VERIFY]</b> depend on the new <code>deck/slides.json</code> (slide count, slide order, the demo and simulation slide notes, the recording name used by the Replay switch, per-slide budgets). The current <code>slides.json</code> still has 14 slides; <code>final-structure.md</code> plans 15. Everything about keys, windows, the pace bar, the dashboard and the viewer lives in code that the rewrite should not change, but spend 5 minutes on the rehearsal in section 8 after the fold.</div>
+
+<nav><a href="#s1">1 Start servers</a><a href="#s2">2 Deck + presenter</a><a href="#s3">3 Dashboard + demo</a><a href="#s4">4 Sim viewer</a><a href="#s5">5 Pre-talk</a><a href="#s6">6 Failures</a><a href="#s7">7 Timing</a><a href="#s8">8 After the fold</a></nav>
+
+<h2 id="s1">1. Starting the servers</h2>
+<table>
+<tr><th>What</th><th>Port</th><th>Command (run from)</th><th>Needs boards?</th></tr>
+<tr><td>Deck + sim viewer (static files)</td><td>8080</td><td><code>python deck/serve.py</code> (from <code>presentation/</code>; optional port argument)</td><td>No</td></tr>
+<tr><td>Dashboard (FastAPI + WebSocket)</td><td>8000 (page), 9100 (board telemetry ingest, loopback only)</td><td>Live: <code>"$V" server.py --host 127.0.0.1</code>. Mock/replay only: add <code>--mock</code>. (from <code>presentation/demo/</code>)</td><td>Live yes, mock no</td></tr>
+<tr><td>Board side (tunnels, Jetson helper, stats agents, Pi requester)</td><td>50051 on the Jetson</td><td><code>bash scripts/demo_ctl.sh up</code> (from <code>presentation/demo/</code>)</td><td>Yes</td></tr>
+</table>
+<p><code>$V</code> is the project venv python: <code>V="D:/Ashoka/Monsoon 2026/ML Systems/Final Project/FleetMesh-Presentation/.venv/Scripts/python.exe"</code>. The venv has FastAPI, uvicorn, websockets. The deck server needs only plain Python.</p>
+
+<h3>Startup order, live demo (Git Bash)</h3>
+<ol>
+<li>Tab A, <code>presentation/</code>: <code>python deck/serve.py</code>. It prints <i>Deck: http://localhost:8080/deck/</i>. Leave it running.</li>
+<li>Tab B, <code>presentation/demo/</code>: <code>. scripts/env.sh; export DEMO_SSH_BIN</code> then <code>"$V" server.py --host 127.0.0.1</code>. The server must be started from this env-sourced shell or kill/restart helper will not work. Leave it running.</li>
+<li>Tab C, <code>presentation/demo/</code>: <code>. scripts/env.sh; export DEMO_SSH_BIN; bash scripts/demo_ctl.sh up</code>. It opens ssh reverse tunnels, starts the CUDA helper (about 6 s warmup), the Jetson and Pi stats agents, and the Pi requester. Run <code>demo_ctl.sh deploy</code> first only if the demo code changed. Check with <code>bash scripts/demo_ctl.sh status</code>.</li>
+<li>Open <code>http://localhost:8000/</code> in a normal browser tab to check: band says <b>LIVE</b>, Jetson and Pi meters move, helper stamp says Up.</li>
+</ol>
+<h3>Startup, no boards (recording only)</h3>
+<pre>cd presentation/demo
+"$V" server.py --mock --host 127.0.0.1</pre>
+<p>No env file and no tunnels needed. The deck's Replay switch then works. This is the fallback for everything.</p>
+
+<div class="ok"><b>Verified by running (mock mode):</b> deck server answered 200 on <code>/deck/</code>, <code>/deck/presenter.html</code> and <code>/sim-view/?embed=1</code>; the dashboard server in mock mode answered <code>/api/state</code> (mode <code>mock</code>), started a stream, replayed <code>board-helper-kill-20261127.jsonl</code> (mode switched to <code>replay</code>, provenance meta MEASURED, run id shown), and the simulated Kill worked. Mock defaults are 2 req/s and 400 ms; live defaults are 6 req/s and 200 ms.</div>
+<div class="warn"><b>Ports already in use.</b> When I tested, something else on this laptop already held 8000, 9100 and 8080 (another process or a leftover server). A second dashboard then dies with <i>only one usage of each socket address</i>. Before the talk run <code>netstat -ano | grep -E ":8000|:9100|:8080|:50051"</code> and kill stale python processes (<code>taskkill //F //PID n</code>). Alternate ports work for testing only: <code>server.py --port 8010 --ingest-port 9110</code>, then the deck needs <code>?dash=http://localhost:8010/?embed=1</code>.</div>
+
+<h3>Board addresses and secrets</h3>
+<ul>
+<li>All board access details (ssh binary, key path, bind address, board hosts, link IPs) live in <code>demo/scripts/env.local.sh</code>. It is <b>gitignored</b> (<code>.gitignore</code> lists <code>presentation/demo/scripts/env.local.sh</code> and <code>env.local.sh</code>). Template: <code>demo/scripts/env.example.sh</code>. <code>env.sh</code> sources it.</li>
+<li>Key-based ssh only. No passwords are stored or typed anywhere. Never paste addresses or keys into slides, the report, chat, or a tracked file. Do not screenshot a terminal that shows them.</li>
+<li>Before presenting, close terminal tabs that echo board hosts, or put the terminals on the laptop screen only (not the projector).</li>
+</ul>
+
+<h2 id="s2">2. Deck window and presenter window</h2>
+<h3>Open and place the windows</h3>
+<ol>
+<li>Plug in the projector, Windows <kbd>Win</kbd>+<kbd>P</kbd> then <b>Extend</b> (not Duplicate, or the presenter window shows to the audience). Check resolution; the deck is drawn at 1920x1080 and scales to the window.</li>
+<li>Open <code>http://localhost:8080/deck/</code> in Chrome or Edge. Drag that window to the projector screen. Press <kbd>F</kbd> for fullscreen (press again or <kbd>Esc</kbd> in the browser to exit).</li>
+<li>Click once on the deck (focus), press <kbd>S</kbd>. A second window <code>presenter.html</code> opens (1500x900). Drag it to the laptop screen. If the browser blocks the pop-up, allow pop-ups for localhost, or open <code>http://localhost:8080/deck/presenter.html</code> yourself.</li>
+<li>The two windows sync over a <b>BroadcastChannel</b> named <code>fleetmesh-deck</code>. Same browser profile and same origin (<code>localhost:8080</code>) are required. Do not open one as <code>127.0.0.1</code> and the other as <code>localhost</code>; they will not talk. If the presenter shows the wrong slide, click Next/Prev once or reload the presenter (it sends a hello and the deck answers).</li>
+</ol>
+<h3>Keys (deck window, click it first so it has focus)</h3>
+<table>
+<tr><th>Key</th><th>Does</th></tr>
+<tr><td><kbd>Right</kbd> <kbd>Down</kbd> <kbd>PageDown</kbd> <kbd>Space</kbd> <kbd>Enter</kbd> <kbd>N</kbd></td><td>Next (builds the slide's animation steps first, then the next slide). A clicker that sends PageDown works.</td></tr>
+<tr><td><kbd>Left</kbd> <kbd>Up</kbd> <kbd>PageUp</kbd> <kbd>Backspace</kbd></td><td>Previous</td></tr>
+<tr><td>digits then <kbd>Enter</kbd> (e.g. <kbd>9</kbd> <kbd>Enter</kbd>)</td><td>Jump to slide number (also jumps by itself after 0.8 s)</td></tr>
+<tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td>First / last slide</td></tr>
+<tr><td><kbd>O</kbd> or <kbd>G</kbd> (<kbd>Esc</kbd> closes)</td><td>Overview grid; click a thumbnail to jump</td></tr>
+<tr><td><kbd>F</kbd></td><td>Fullscreen on/off</td></tr>
+<tr><td><kbd>S</kbd></td><td>Open the presenter window</td></tr>
+<tr><td><kbd>R</kbd></td><td>Replay the current slide's build animation</td></tr>
+<tr><td><kbd>Shift</kbd>+<kbd>P</kbd></td><td>Backup PDF page (<code>index.html?print=1</code>); then Save as PDF. Do this the night before and keep the PDF on the laptop and a USB stick.</td></tr>
+<tr><td>Mouse wheel</td><td>Next/prev (throttled); careful on a touchpad</td></tr>
+</table>
+<h3>Keys (presenter window)</h3>
+<p>Next: <kbd>Right</kbd> <kbd>Down</kbd> <kbd>PageDown</kbd> <kbd>Space</kbd>; Prev: <kbd>Left</kbd> <kbd>Up</kbd> <kbd>PageUp</kbd>; <kbd>T</kbd> starts/pauses the timer. Buttons: <b>Start/Pause/Resume</b>, <b>Reset</b>, <b>Prev</b>, <b>Next</b>, <b>Rebuild</b> (same as <kbd>R</kbd> in the deck). The presenter window sends commands to the deck, so you can drive from either window; with a clicker, keep focus in one of them.</p>
+<h3>What the presenter window shows</h3>
+<ul>
+<li>Header: slide number and title. Notes: the speaker notes for this slide with its budget and planned start time.</li>
+<li><b>Pace band</b> (full-width, bottom), left to right: <b>elapsed</b> time; <b>talk left</b> to 15:00 (shows <code>+mm:ss</code> when you are past 15:00); the large <b>pace stamp</b>; <b>This slide left</b> (turns brick red and reads <b>Over budget</b> when negative); <b>Q&amp;A ends</b> countdown to 20:00; buttons.</li>
+<li><b>Pace stamp</b> = seconds behind plan (time already lost when this slide began plus overrun on the current slide). Not started: always ON PACE.</li>
+</ul>
+<table>
+<tr><th>Stamp</th><th>Colour</th><th>Meaning</th><th>What to do</th></tr>
+<tr><td>AHEAD m:ss</td><td>olive</td><td>More than 10 s ahead of plan</td><td>Fine. Do not pad; use it for the demo or Q&amp;A.</td></tr>
+<tr><td>ON PACE</td><td>maroon</td><td>Within 10 s early to 15 s late</td><td>Carry on.</td></tr>
+<tr><td>BEHIND m:ss</td><td>amber</td><td>15 to 60 s late</td><td>Trim the next slide's example, skip a sub-point.</td></tr>
+<tr><td>BEHIND m:ss</td><td>brick</td><td>More than 60 s late</td><td>Drop optional slides (see section 7), shorten the demo.</td></tr>
+</table>
+<ul>
+<li><b>The timer auto-starts</b> on the first slide change (leaving slide 1). If you want it earlier, press <b>Start</b> or <kbd>T</kbd> before you begin. <b>Pause</b> then <b>Resume</b> keeps elapsed time; <b>Reset</b> zeroes it and the label goes back to Start. Use Reset after every rehearsal, before the real talk.</li>
+<li>The progress track shows elapsed against the cumulative budget with a marker at the current slide's planned start and a black tick at 15:00.</li>
+<li>The clock is monotonic and survives a throttled background tab.</li>
+<li><b>The <code>?pacetest=20</code> URL is test-only.</b> <code>index.html?pacetest=20</code> then <kbd>S</kbd> opens a presenter at 20x speed with a banner <i>TEST CLOCK 20x, NOT REAL TIME</i>, to see the colours in under a minute. Never present from a window that carries that banner. A plain <code>/deck/</code> URL runs in real time.</li>
+</ul>
+<div class="warn"><b>[RE-VERIFY]</b> Budgets come from <code>slides.json</code> and must add to 900 s of talk plus 300 s of Q&amp;A (total 1200 s) on the last slide. After the fold, open the presenter, check the planned start of the demo slide matches section 7, and that the final total reads 20:00.</div>
+
+<h2 id="s3">3. The live dashboard and the demo</h2>
+<h3>Modes (the coloured band at the top)</h3>
+<table>
+<tr><th>Band</th><th>Meaning</th><th>Say</th></tr>
+<tr><td>LIVE (maroon)</td><td>Real boards: Pi requester sending to the Jetson helper, telemetry through ssh tunnels</td><td>"These are the real boards, running now."</td></tr>
+<tr><td>REPLAY (ochre)</td><td>A recorded real run played back. The band carries its label (MEASURED, with run id and date from the recording's meta) or UNLABELLED</td><td>"This is a recording of a measured run."</td></tr>
+<tr><td>MOCK (brick, striped)</td><td>Simulated data, no boards. Rehearsal only</td><td>Never present as real. If you see MOCK, say so or switch.</td></tr>
+<tr><td>CONNECTING / DISCONNECTED (slate)</td><td>Page cannot reach the server (WebSocket down)</td><td>Restart server, see section 6.</td></tr>
+</table>
+<p>A permanent stamp reads <b>DEMO PROTOTYPE, not the reviewed runtime</b>. Each number has a small source tag ("no data" until something arrives).</p>
+<h3>Panels</h3>
+<table>
+<tr><th>Panel</th><th>Shows</th></tr>
+<tr><td>Latency per request (top-left chart)</td><td>One dot per request over a sliding window, with the deadline line. Dots above the line are misses. Colour by route (local, remote, fallback).</td></tr>
+<tr><td>Route split</td><td>Share of local / remote / fallback over the last N requests.</td></tr>
+<tr><td>Deadline hit rate</td><td>Big percentage of requests meeting the deadline. Failed requests count as misses.</td></tr>
+<tr><td>Throughput, detections</td><td>Requests per second completed; detection count.</td></tr>
+<tr><td>Policy (right)</td><td>Local / Remote / Fallback buttons, Rate stepper (0.5 to 50 req/s), deadline text, Start/Stop.</td></tr>
+<tr><td>Jetson helper</td><td>Up/down stamp with a cat; <b>Kill</b> and <b>Restart</b> buttons.</td></tr>
+<tr><td>Boards</td><td>Jetson GPU, CPU, TEMP meters; Pi CPU, TEMP meters. <code>--</code> means no telemetry (tunnel problem).</td></tr>
+<tr><td>Record / replay</td><td>Record, Mock / Go live toggle, Stop replay, recording selector with Replay, speed (.5x to 4x), loop checkbox.</td></tr>
+</table>
+<p>A big stamp pops up on helper events ("Helper down, falling back to local").</p>
+<h3>The demo, step by step (live defaults: FALLBACK, 6 req/s, 200 ms)</h3>
+<ol>
+<li>On the deck, advance to the demo slide <b>[RE-VERIFY slide number]</b>. The deck embeds <code>http://localhost:8000/?embed=1</code> in an iframe with a <b>Live / Replay</b> switch top-right of the slide. Click inside the iframe only on dashboard buttons; the deck reclaims keyboard focus on its own, and arrow keys typed in the iframe are forwarded.</li>
+<li>Check band LIVE, helper Up, meters moving. Say the one-line framing: real boards, a prototype of the fallback idea.</li>
+<li>Press <b>Start</b>: about 52 ms, green, Jetson GPU rises, Pi CPU stays low. (30 s)</li>
+<li>Click <b>Local</b> for about 15 s: about 103 ms, Pi CPU high, GPU idle. Click <b>Remote</b>, back to 52 ms, then <b>Fallback</b>. (30 s)</li>
+<li><b>Load:</b> the rate stepper changes load. Do <b>not</b> run LOCAL at 12 req/s live; it collapses (that is the recorded contrast). Show it by Replay of <code>board-contrast-local-remote-20261127.jsonl</code> if time allows.</li>
+<li><b>Outage:</b> click <b>Kill</b> on the Jetson helper panel. Stamp: helper down; latency steps from about 52 to about 104 ms; every deadline still met (worst request 172 ms recorded). (60 s)</li>
+<li><b>Recovery:</b> click <b>Restart</b>. The helper needs about 6 s to warm up; remote returns about 5 s after it reports ready. Talk through the wait. (30 s)</li>
+<li>Close: no dedup, no bounded queue, no retry; the runtime slide that follows fixes that. Press <b>Stop</b>.</li>
+</ol>
+<p class="small">Recorded figures to quote: Local Tiny 103 ms median at 6 req/s; Remote 52 ms; Local at 12 req/s 1.44 s median with 1 of 60 on time; remote at 12 req/s 48 ms; kill transient 172 ms; first remote about 5 s after helper ready. Only 6 and 12 req/s were recorded; claim nothing else. Exact figures are in <code>demo/RUNBOOK.md</code>.</p>
+<h3>Fallback to recording (use early, do not wait)</h3>
+<ol>
+<li>Server running with <code>--mock</code> (or the live server; Replay works in both).</li>
+<li>On the deck demo slide click <b>Replay</b> in the switch: the iframe reloads with <code>mode=replay&amp;rec=board-helper-kill-20261127.jsonl</code> and loops the recording. <b>[RE-VERIFY]</b> the file named in <code>replay_param</code>. Click <b>Live</b> to return.</li>
+<li>Or in the dashboard: pick a file in the recording selector, speed 1x, optionally loop, press <b>Replay</b>; <b>Stop replay</b> leaves it. Recordings: <code>board-helper-kill-20261127.jsonl</code> (kill at about 30 s, restart at about 60 s), <code>board-steady-remote-60s-20261127.jsonl</code>, <code>board-contrast-local-remote-20261127.jsonl</code>, <code>deck-demo.jsonl</code>.</li>
+<li>Say plainly: "The boards are not responding, so this is the recording of the same demo; the band says REPLAY." The band label keeps it honest.</li>
+<li>Last resort if the server itself will not start: the MP4 screen recording of the replay (record it before the talk; none is in the repo).</li>
+</ol>
+<h3>Hotspot recovery (in general terms)</h3>
+<p>The laptop's Windows Mobile Hotspot is the network for the boards. If boards stop answering and the hotspot looks on but is dead: (1) turn the hotspot off and on in Windows Settings, Network, Mobile hotspot; (2) if that fails, restart it through the Windows tethering API from an elevated PowerShell (stop tethering, then start it again via the NetworkOperatorTetheringManager); (3) wait for both boards to rejoin, <code>ping</code> each (addresses in <code>env.local.sh</code>), then <code>bash scripts/demo_ctl.sh status</code>; if tunnels died run <code>bash scripts/demo_ctl.sh tunnels</code>, and if the helper is gone run <code>demo_ctl.sh up</code> again. <b>I found no script in the repo for step 2</b>; if you want it as a one-line command, ask the earlier session or write it down now and keep it in a private note. Also turn off hotspot power saving before the talk.</p>
+<p>Other known fixes: meters show <code>--</code> while band is LIVE means tunnel drop: <code>bash scripts/demo_ctl.sh tunnels</code> (if forwarding fails, kill the stale listener on port 9100 on the board, then repeat). Helper restart fails: look at <code>~/fleetmesh-demo/helper.err</code> on the Jetson. Never use the demo on a conference network if the hotspot is available.</p>
+
+<h2 id="s4">4. The simulation viewer</h2>
+<p>Served by the same deck server: <code>http://localhost:8080/sim-view/</code> (or open <code>sim-view/index.html</code> straight from disk, it works from file://). In the deck it is the simulation slide, embedded with <code>?embed=1</code>, with a <b>Run / Replay</b> switch; Replay restarts from t=0 and plays.</p>
+<h3>Screen in words</h3>
+<ul>
+<li>Header: <b>FleetMesh Sim</b> title and scenario buttons. A permanent <b>SIMULATION</b> stamp banner and a button <b>What is measured vs assumed</b> (opens a panel listing which inputs are MEASURED and which are ASSUMED, with run ids).</li>
+<li>Main area: vehicles moving, requests flowing to helper cards (cat stickers), queue and utilisation series, counters, foreground-miss metric tiles. <b>Compare</b> button puts a second policy side by side, synchronised.</li>
+<li>Footer: <b>Play/Pause</b>, <b>Restart</b>, timeline slider, clock (<code>t 0.0 s</code>), speed buttons (1, 2, 4, 8x). 1x is one simulated second per second.</li>
+</ul>
+<table>
+<tr><th>Control</th><th>Does</th></tr>
+<tr><td><kbd>Space</kbd></td><td>Play / pause</td></tr>
+<tr><td><kbd>Left</kbd> / <kbd>Right</kbd></td><td>Back / forward 2 s</td></tr>
+<tr><td><kbd>Home</kbd></td><td>Restart at 0</td></tr>
+<tr><td>URL <code>?scenario=</code></td><td><code>city-rush-hour</code> (default), <code>helper-failure-t60</code>, <code>link-degradation</code>, <code>lab-pair</code></td></tr>
+<tr><td>URL <code>?policy=</code>, <code>&amp;compare=</code></td><td>B0 to B5 (default B4); compare adds a second policy</td></tr>
+<tr><td>URL <code>&amp;t= &amp;speed= &amp;autoplay=1</code></td><td>Start time, speed, autoplay</td></tr>
+</table>
+<div class="warn"><b>Keys inside the embedded iframe:</b> the viewer's own keys (Space, arrows, Home) act on the viewer only when it has focus, but in the deck those same keys also move slides. In the deck, use the <b>Run/Replay</b> switch and the on-screen Play button rather than keys while on the simulation slide, and click the deck background afterwards so arrows advance slides again. <b>[RE-VERIFY]</b> that Space does not both play the sim and advance the deck.</div>
+<h3>What to say (1:45)</h3>
+<ol>
+<li>"Everything on this slide is simulated. It is calibrated with our measured service times but it is not a measurement." Point at the SIMULATION stamp.</li>
+<li>Start the default scenario (city rush hour). Show vehicles and queues building at the helpers.</li>
+<li>Switch to the helper-failure scenario or Compare two policies if time allows: show the foreground miss counter and the helper's utilisation.</li>
+<li>Say the limit: the foreground damage shown is an upper bound; seed 1 only; policies B0 to B5 compared in simulation only, board comparison not run. Click <b>What is measured vs assumed</b> if asked.</li>
+</ol>
+<p class="small">The data files are preloaded (about 4.5 MB); no server beyond the static one, no boards, no network. If the page shows an error box, reload; there is nothing to start.</p>
+
+<h2 id="s5">5. Pre-talk checklist</h2>
+<h3>Night before</h3>
+<ul class="ck">
+<li>Backup PDF of the deck saved (<kbd>Shift</kbd>+<kbd>P</kbd>, Save as PDF) on laptop and USB.</li>
+<li>MP4 screen recording of the Replay demo saved.</li>
+<li>Laptop charged; charger packed; display adapter packed.</li>
+</ul>
+<h3>T-30 min</h3>
+<ul class="ck">
+<li>Laptop on mains, sleep and hibernate off, notifications off (Focus assist), hotspot power saving off.</li>
+<li>Hotspot on, both boards powered, <code>ping</code> both from the laptop.</li>
+<li>Free ports: <code>netstat -ano | grep -E ":8000|:9100|:8080|:50051"</code> shows nothing stale.</li>
+<li>Start deck server (tab A), dashboard server from env-sourced shell (tab B), <code>demo_ctl.sh up</code> (tab C).</li>
+<li>Dashboard: band LIVE, helper Up, all five meters moving. Start at 6 req/s FALLBACK for 10 s: about 52 ms, 100% hit rate. Stop.</li>
+<li>One rehearsal Kill and Restart; confirm remote returns about 5 s after ready.</li>
+<li>Connect projector, Extend, set the same resolution it prefers (usually 1920x1080).</li>
+</ul>
+<h3>T-10 min</h3>
+<ul class="ck">
+<li>Open <code>http://localhost:8080/deck/</code> on the projector, <kbd>F</kbd> for fullscreen; <kbd>S</kbd> and drag presenter to the laptop.</li>
+<li>Presenter: press <b>Reset</b>; label shows Start; stamp ON PACE; no TEST CLOCK banner.</li>
+<li>Step to the demo slide: Live iframe loads; click Replay, confirm it plays; click Live. Step to the simulation slide, confirm it plays. Return to slide 1 (<kbd>Home</kbd>).</li>
+<li>Close other windows and tabs. Terminals with board addresses are not visible on the projector.</li>
+<li>Browser zoom 100%.</li>
+</ul>
+<h3>T-1 min</h3>
+<ul class="ck">
+<li>Slide 1 showing, presenter at 00:00, click the deck once so it has keyboard focus.</li>
+<li>Dashboard left in Stopped state (so Start is the first click).</li>
+<li>Water, clicker batteries, phone on silent.</li>
+</ul>
+
+<h2 id="s6">6. Failure playbook</h2>
+<table>
+<tr><th>Symptom</th><th>Do</th></tr>
+<tr><td>Boards offline (ssh timeout, helper does not start, band LIVE but meters <code>--</code>)</td><td>1. Do not debug on stage beyond one try. 2. <code>demo_ctl.sh tunnels</code> once. 3. If still dead, click Replay on the deck demo slide and say it is the recording. 4. Debug in Q&amp;A or after.</td></tr>
+<tr><td>Hotspot dropped</td><td>See section 3 hotspot recovery. If the talk has started, switch to Replay immediately.</td></tr>
+<tr><td>Dashboard blank or band DISCONNECTED/CONNECTING</td><td>Check the tab B server is alive (<code>curl localhost:8000/api/state</code>). Restart it (<code>"$V" server.py --mock --host 127.0.0.1</code> is enough for Replay), reload the slide (the iframe has a <b>Retry</b> button; the offline panel also has <b>Show replay</b>). Remember to press Start again after a restart.</td></tr>
+<tr><td>Deck says dashboard offline (cat panel with Retry / Show replay)</td><td>The 8000 server is not answering. Start it, press Retry. Or press Show replay.</td></tr>
+<tr><td>Dashboard shows MOCK</td><td>The mock toggle or the <code>--mock</code> flag is on. Click <b>Go live</b> in the Record panel or restart without <code>--mock</code>. If not live, do not call it live.</td></tr>
+<tr><td>Wrong slide / lost place</td><td>Type the number then <kbd>Enter</kbd> (e.g. <kbd>9</kbd> <kbd>Enter</kbd>), or <kbd>O</kbd> for the overview grid and click. Presenter follows automatically. Home/End for ends.</td></tr>
+<tr><td>Arrow keys do nothing</td><td>Focus is in the iframe or another window. Click the deck background. The deck also reclaims focus within about 0.4 s.</td></tr>
+<tr><td>Presenter and deck out of sync</td><td>Same browser, same origin (<code>localhost</code>, not <code>127.0.0.1</code>)? Reload presenter; or press Next then Prev.</td></tr>
+<tr><td>Pace stamp shows TEST CLOCK</td><td>You opened a <code>?pacetest</code> URL. Close it, press <kbd>S</kbd> from a plain deck URL.</td></tr>
+<tr><td>Projector resolution/aspect wrong, deck cropped or letterboxed</td><td><kbd>Win</kbd>+<kbd>P</kbd>, Extend; Settings, Display, set the projector to its native resolution; leave browser zoom at 100% (<kbd>Ctrl</kbd>+<kbd>0</kbd>); toggle <kbd>F</kbd>. The slide is a fixed 16:9 canvas that scales; black bars on a 4:3 projector are normal.</td></tr>
+<tr><td>Presenter window opened on the projector</td><td>Drag it to the laptop screen; Win+Shift+Arrow moves a window between screens.</td></tr>
+<tr><td>Pop-up blocked on <kbd>S</kbd></td><td>Allow pop-ups for localhost, or open <code>/deck/presenter.html</code> manually.</td></tr>
+<tr><td>Deck server dead / page will not load</td><td>Restart <code>python deck/serve.py</code>; last resort, the backup PDF.</td></tr>
+<tr><td>Running late</td><td>See section 7: drop optional slides, shorten the demo to Start, Kill, Restart.</td></tr>
+</table>
+
+<h2 id="s7">7. Timing cheat-sheet <span class="small">[RE-VERIFY against the rewritten deck]</span></h2>
+<p>From <code>final-structure.md</code> (slides by role, 15:00 talk). Clock is the planned start time.</p>
+<table>
+<tr><th>#</th><th>Role</th><th>Budget</th><th>Clock</th><th>Cue / what to operate</th></tr>
+<tr><td>1</td><td>Title and framing</td><td>0:25</td><td>0:00</td><td>Press <kbd>Home</kbd>, presenter at 00:00 (timer starts on first slide change).</td></tr>
+<tr><td>2</td><td>The problem</td><td>0:40</td><td>0:25</td><td></td></tr>
+<tr><td>3</td><td>Architecture and time budget</td><td>0:55</td><td>1:05</td><td></td></tr>
+<tr><td>4</td><td>Testbed and clock bound</td><td>0:50</td><td>2:00</td><td></td></tr>
+<tr><td>5</td><td>CPU vs CUDA</td><td>0:45</td><td>2:50</td><td></td></tr>
+<tr><td>6</td><td>Load and the knee</td><td>0:50</td><td>3:35</td><td></td></tr>
+<tr><td>7</td><td>Constrained link <i>(droppable)</i></td><td>0:35</td><td>4:25</td><td>First to cut if more than 60 s behind.</td></tr>
+<tr><td>8</td><td>Does borrowing hurt the helper?</td><td>0:55</td><td>5:00</td><td><b>Pre-demo:</b> at T 5:00 confirm dashboard server is up, band LIVE.</td></tr>
+<tr><td>9</td><td><b>Live demo</b></td><td>3:30</td><td>5:55</td><td>Start (0:30), Local then Remote then Fallback (0:30), Kill (1:00), Restart (0:30), Replay contrast (0:45, optional), closing line (0:15). Section 3.</td></tr>
+<tr><td>10</td><td>Runtime: failure semantics</td><td>0:55</td><td>9:25</td><td>Leave the dashboard on Stop.</td></tr>
+<tr><td>11</td><td>Testing the tests</td><td>0:50</td><td>10:20</td><td></td></tr>
+<tr><td>12</td><td>Six policies, one harness <i>(droppable)</i></td><td>0:35</td><td>11:10</td><td>Second to cut.</td></tr>
+<tr><td>13</td><td><b>Fleet simulation</b></td><td>1:45</td><td>11:45</td><td>Press the Run/Replay switch to play from t=0; scenarios and Compare as in section 4; say SIMULATED.</td></tr>
+<tr><td>14</td><td>Future work</td><td>0:40</td><td>13:30</td><td></td></tr>
+<tr><td>15</td><td>Takeaways, then Questions</td><td>0:25</td><td>14:10</td><td>Recap three numbers; 25 s reserve to 15:00. Q&amp;A runs to 20:00; the presenter's Q&amp;A countdown is on the band.</td></tr>
+</table>
+<p>The current deck has 14 slides, not 15, and demo and simulation budgets are 3:30 and 1:45 there too. Slide numbers for the jump key change if the order changes (the plan puts the demo after slide 8).</p>
+
+<h2 id="s8">8. After the deck fold: re-verify list</h2>
+<ul class="ck">
+<li>Slide count and order match <code>final-structure.md</code>; budgets add to 15:00 and Q&amp;A to 20:00 (open the presenter, step to the end).</li>
+<li>Demo slide: Live and Replay both load; <code>replay_param</code> names an existing file in <code>demo/recordings/</code>.</li>
+<li>Simulation slide: Run and Replay both play; keys do not conflict with the deck.</li>
+<li>Keys in section 2 still work (<kbd>F</kbd>, <kbd>S</kbd>, <kbd>O</kbd>, number jump, <kbd>R</kbd>).</li>
+<li>Presenter pace band: Reset, Start, Pause, stamp colours (use <code>?pacetest=20</code>, then close it).</li>
+<li>Backup PDF regenerated from the new deck; MP4 backup recorded.</li>
+<li>Full dry run with a stopwatch, one with the boards and one mock-only.</li>
+</ul>
+<p class="small">Not verified by me: clicks inside real browsers (I tested servers and the HTTP/API behaviour, and read the key handlers in <code>deck/js/engine.js</code>, <code>deck/presenter.html</code>, <code>demo/static/index.html</code>, <code>sim-view/app.js</code>); the live boards and the hotspot were not touched.</p>
+</body>
+</html>
