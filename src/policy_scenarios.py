@@ -137,7 +137,7 @@ def build_scenarios(seconds=DEFAULT_SECONDS):
         arm("P5a", "B5", seconds=s, helper=refusing,
             expect={"require": [req(event_type="placement", phase="fallback", decision="local"),
                                 req(event_type="placement", phase="initial", decision="remote")]}),
-        arm("P5b", "B5", seconds=s, requester={"deadline_ms": 200, "freshness_ms": 200},
+        arm("P5b", "B5", seconds=s, requester={"deadline_ms": 150, "freshness_ms": 150},
             expect={"require": [req(event_type="placement", phase="initial", decision="local")]}),
         arm("VS", "seq-nano", seconds=s, helper=refusing,
             expect={"require": [req(event_type="app_terminal", winner_model="nano",
