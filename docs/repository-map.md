@@ -39,6 +39,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `faults.py` | Gated fault-plan loader and hook queries (`allow=True` required). |
 | `fault_proxy.py` | Week 2 test-only userspace TCP proxy (`python -m fleetmesh.fault_proxy`): per-connection modes `pass`, `refuse`, `reset_after`, `blackhole`, `delay`; emits `fault` events. |
 | `dedup_probe.py` | Week 2 test-only timed probe of crafted helper attempts (`python -m fleetmesh.dedup_probe`): identity and payload mutations, cancel-after; emits `rpc_*` events. |
+| `trace_check.py` | Week 2 trace checker (`python -m fleetmesh.trace_check --pi --jetson [--proxy] --expect`): verifies Pi, helper and proxy traces against the contract, counts `unobserved_send`, writes `check.json`. |
 | `helper_admission.py` | Week 2 pure helper state machine: run gate, dedup ledger, result cache, bounded FIFO, admission, worker step, waiter send check, guard hooks. Driven by an injected clock and detector. Public transitions run under one lock. |
 
 ## Documents
