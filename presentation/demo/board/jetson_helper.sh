@@ -17,6 +17,8 @@ stop() {
 }
 start() {
   stop
+  stamp=$(date +%Y%m%dT%H%M%S)   # archive the previous helper log instead of truncating it
+  for f in helper.jsonl helper.err; do [ -s "$DEMO_DIR/$f" ] && mv "$DEMO_DIR/$f" "$DEMO_DIR/$f.$stamp"; done
   cd "$HANDOFF"
   setsid nohup "$VENV/bin/python" -B -m fleetmesh --root "$ASSETS" helper --site jetson --revision demo \
     --bind "$JETSON_IP" --port "$PORT" --pi-ip "$PI_IP" \

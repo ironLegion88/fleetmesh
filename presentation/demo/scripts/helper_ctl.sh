@@ -9,7 +9,7 @@ OPTS=(-o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o ServerAli
 [ -n "${DEMO_SSH_KEY:-}" ] && OPTS+=(-F NUL -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o IdentitiesOnly=yes -i "$DEMO_SSH_KEY")
 [ -n "${DEMO_SSH_BIND:-}" ] && OPTS+=(-b "$DEMO_SSH_BIND")
 [ -n "${JETSON_HOSTKEY_ALIAS:-}" ] && OPTS+=(-o "HostKeyAlias=$JETSON_HOSTKEY_ALIAS")
-CTL='bash $HOME/fleetmesh-demo/board/jetson_helper.sh'
+CTL="export JETSON_IP=${JETSON_LINK_IP:?} PI_IP=${PI_LINK_IP:?}; bash \$HOME/fleetmesh-demo/board/jetson_helper.sh"
 case "${1:-}" in
   kill)    "$SSH" "${OPTS[@]}" "$JETSON_SSH" "$CTL stop" ;;
   restart) "$SSH" "${OPTS[@]}" "$JETSON_SSH" "$CTL restart" ;;

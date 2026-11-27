@@ -1,7 +1,7 @@
-# Source from Git Bash on the laptop:  . scripts/env.sh     (no secrets here; key auth only)
-# Strict ssh over the management Wi-Fi hotspot, same pattern as the Week 1 drivers.
-export DEMO_SSH_BIN="${DEMO_SSH_BIN:-/c/Windows/System32/OpenSSH/ssh.exe}"
-export DEMO_SSH_KEY="${DEMO_SSH_KEY:-$USERPROFILE/.ssh/id_ed25519_fleetmesh.pub}"
-export DEMO_SSH_BIND="${DEMO_SSH_BIND:-192.168.137.1}"
-export JETSON_SSH="${JETSON_SSH:-fleetmesh@192.168.137.105}"; export JETSON_HOSTKEY_ALIAS="${JETSON_HOSTKEY_ALIAS:-192.168.0.103}"
-export PI_SSH="${PI_SSH:-fleetmesh@192.168.137.201}";         export PI_HOSTKEY_ALIAS="${PI_HOSTKEY_ALIAS:-192.168.0.101}"
+# Source from Git Bash on the laptop:  . scripts/env.sh     (no secrets and no addresses in this tracked file)
+# Real values live in scripts/env.local.sh (gitignored); scripts/env.example.sh shows the variables.
+HERE_ENV="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ -f "$HERE_ENV/env.local.sh" ]; then . "$HERE_ENV/env.local.sh"
+else echo "scripts/env.local.sh missing: copy scripts/env.example.sh and fill it in" >&2; return 1 2>/dev/null || exit 1; fi
+: "${DEMO_SSH_BIN:?}" "${DEMO_SSH_KEY:?}" "${DEMO_SSH_BIND:?}" "${JETSON_SSH:?}" "${PI_SSH:?}" "${JETSON_LINK_IP:?}" "${PI_LINK_IP:?}"
+export DEMO_SSH_BIN DEMO_SSH_KEY DEMO_SSH_BIND JETSON_SSH JETSON_HOSTKEY_ALIAS PI_SSH PI_HOSTKEY_ALIAS JETSON_LINK_IP PI_LINK_IP

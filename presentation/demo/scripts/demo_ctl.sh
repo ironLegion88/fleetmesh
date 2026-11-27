@@ -11,6 +11,7 @@ OPTS=(-F NUL -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=5 -o Se
       -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o IdentitiesOnly=yes -i "$DEMO_SSH_KEY" -b "$DEMO_SSH_BIND")
 target() { case $1 in pi) echo "$PI_SSH" "$PI_HOSTKEY_ALIAS";; jetson) echo "$JETSON_SSH" "$JETSON_HOSTKEY_ALIAS";; esac; }
 bs() { local site=$1; shift; read -r t a < <(target "$site"); timeout "${T:-90}" "$DEMO_SSH_BIN" "${OPTS[@]}" -o "HostKeyAlias=$a" "$t" "$@"; }
+LINK="export JETSON_IP=$JETSON_LINK_IP PI_IP=$PI_LINK_IP;"   # direct-link addresses for the board scripts, from env.local.sh
 killwin() { local pid=$1; [ -r "/proc/$pid/winpid" ] && taskkill //F //PID "$(cat /proc/$pid/winpid)" >/dev/null 2>&1; kill "$pid" 2>/dev/null; true; }
 
 deploy() {
@@ -30,11 +31,12 @@ tunnels() {
 }
 up() {
   tunnels
-  echo "--- jetson helper (warmup, waits for ready)"; T=150 bs jetson 'bash ~/fleetmesh-demo/board/jetson_helper.sh restart' || return 1
+  echo "--- jetson helper (warmup, waits for ready)"; T=150 bs jetson "$LINK bash ~/fleetmesh-demo/board/jetson_helper.sh restart" || return 1
   echo "--- jetson stats agent"
-  bs jetson 'cd ~/fleetmesh-demo && pkill -f "[s]tats_agent.py --role jetson"; setsid nohup bash board/jetson_agent.sh > agent.log 2>&1 < /dev/null & sleep 1; echo started'
+  bs jetson "$LINK"' cd ~/fleetmesh-demo && pkill -f "[s]tats_agent.py --role jetson"; setsid nohup bash board/jetson_agent.sh > agent.log 2>&1 < /dev/null & sleep 1; echo started'
   echo "--- pi requester + stats agent"
-  bs pi 'cd ~/fleetmesh-demo && pkill -f "[r]equester.py --root"; pkill -f "[s]tats_agent.py --role pi"; rm -f requester-events.jsonl
+  bs pi "$LINK"' cd ~/fleetmesh-demo && pkill -f "[r]equester.py --root"; pkill -f "[s]tats_agent.py --role pi"
+         [ -f requester-events.jsonl ] && mv requester-events.jsonl "requester-events.$(date +%Y%m%dT%H%M%S).jsonl"   # archive, never delete
          DEADLINE_MS=${DEADLINE_MS:-200} RATE=${RATE:-6} POLICY=${POLICY:-FALLBACK} setsid nohup bash board/pi_start.sh > pi.log 2>&1 < /dev/null & sleep 2; echo started'
   status
 }
@@ -44,7 +46,7 @@ status() {
 }
 down() {
   bs pi 'pkill -f "[r]equester.py --root"; pkill -f "[s]tats_agent.py --role pi"; pkill -f "[p]i_start.sh"; sleep 1; ps -eo pid,args | grep -E "[r]equester|[s]tats_agent" ; true'
-  bs jetson 'bash ~/fleetmesh-demo/board/jetson_helper.sh stop; pkill -f "[s]tats_agent.py --role jetson"; pkill -f "[j]etson_agent.sh"; pkill -x tegrastats; sleep 1; ps -eo pid,args | grep -E "[s]tats_agent|[t]egrastats|[f]leetmesh .*helper"; ss -ltn | grep ":50051 "; true'
+  bs jetson "$LINK"' bash ~/fleetmesh-demo/board/jetson_helper.sh stop; pkill -f "[s]tats_agent.py --role jetson"; pkill -f "[j]etson_agent.sh"; pkill -x tegrastats; sleep 1; ps -eo pid,args | grep -E "[s]tats_agent|[t]egrastats|[f]leetmesh .*helper"; ss -ltn | grep ":50051 "; true'
   for s in pi jetson; do [ -f "$RUN/tunnel-$s.pid" ] && killwin "$(cat "$RUN/tunnel-$s.pid")"; rm -f "$RUN/tunnel-$s.pid"; done
   echo "down: boards stopped, tunnels closed"
 }
