@@ -580,7 +580,7 @@ document.addEventListener('keydown', function (e) {
 });
 (function () {
   var cb = $('#calbtn'), cp = $('#calpanel'), c = window.CALIB;
-  var h = '<h2>Measured vs assumed</h2><p style="margin:0 0 6px">This is a <b>simulation</b>. Only the rows marked <span class="stamp measured sm">Measured</span> come from Week 1 runs; everything marked <span class="stamp fallback sm">Assumed</span> was chosen by the simulator author.</p>' +
+  var h = '<h2>Measured vs assumed</h2><p style="margin:0 0 6px">This is a <b>simulation</b>. Only the rows marked <span class="stamp measured sm">Measured</span> come from measured board runs; everything marked <span class="stamp fallback sm">Assumed</span> was chosen by the simulator author.</p>' +
     '<div class="runs">Run IDs: CPU <code>' + c.runs.CPU + '</code>; CUDA <code>' + c.runs.CUDA + '</code>; CLOCK <code>' + c.runs.CLOCK + '</code></div><h3><span class="stamp measured sm">Measured</span> service time, min / p50 / p95 / p99 / max</h3><table class="scrap"><tr><th>Quantity</th><th>Value</th><th>Source run</th></tr>';
   c.measured.forEach(function (r) { h += '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td><td>' + r[2] + '</td></tr>'; });
   h += '</table><h3>Derived from measured values</h3><ul>' + c.derived.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul><h3><span class="stamp fallback sm">Assumed</span> not measured</h3><ul>' + c.assumed.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul><p style="margin:10px 0 0;font-size:17px"><b>Caveats.</b> ' + c.caveat + ' Source: presentation/sim/CALIBRATION.md.</p>';

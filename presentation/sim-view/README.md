@@ -1,6 +1,6 @@
 # FleetMesh sim viewer
 
-Animated, replayable viewer for the fleet simulation. **SIMULATION calibrated from measured Week 1 numbers, not a measured result** (permanent SIMULATION stamp banner; expandable measured vs assumed panel, from `../sim/CALIBRATION.md`).
+Animated, replayable viewer for the fleet simulation. **SIMULATION calibrated from measured service times, not a measured result** (permanent SIMULATION stamp banner; expandable measured vs assumed panel, from `../sim/CALIBRATION.md`).
 
 ## Run
 Open `index.html` directly (file:// works: data are `<script>` modules, no fetch). Offline, no CDN, fonts in `fonts/`.
