@@ -4,7 +4,7 @@
 
 - `value`: number, or `null` while the experiment has not run. Null renders as a PENDING marker (the chart shows a hatched empty slot).
 - `unit`: shown after the number (`ms`, `x`, `%`, `pp`, `req/s`, `Mb/s`).
-- `label`: `MEASURED` (from saved evidence), `SIMULATED` (simulator output), `PLANNED` (a design target or not yet measured). Shown as a badge next to the number.
+- `label`: `MEASURED` (from saved evidence), `SIMULATED` (simulator output), `PLANNED` (a design target or not yet measured), `APPROVED` (an approved acceptance criterion). Shown as a badge next to the number.
 - `run_id`: evidence directory name under `runs/` (hover text and notes). May be null when the source doc records none.
 - `text`: what the number is. `pending`: why it is pending. `extra`: free-form p95/p99.
 - `load_curve.value` may be an array of `[offered_req_s, timely_pct]` pairs; the knee chart then draws it.

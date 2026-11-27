@@ -72,7 +72,7 @@
    "layout": "art",
    "title": "System|Architecture",
    "art": "architecture",
-   "caption": "The Pi chooses where to run (placement). The Jetson decides what to accept (admission). One outcome per request, committed before C = min(deadline, freshness).",
+   "caption": "The Pi chooses where to run (placement). The Jetson decides what to accept (admission). One outcome per request, committed before C = min(deadline D, freshness F).",
    "tags": [
     {
      "type": "implemented",
@@ -90,7 +90,7 @@
      "id": "week2-direct-ef30efa-20261127T025722Z; ...T030448Z; ...T031212Z; ...T032107Z"
     }
    ],
-   "notes": "[0:55, 1:05-2:00, max 128 words] This is the design. The Pi decides where each request runs. That is placement. The helper decides what to accept. That is admission. [click] Each observation gets exactly one outcome, committed strictly before a cutoff C, which is the earlier of the deadline and the freshness limit, on the Pi's own clock. The helper never reads the Pi's timestamps. It is sent the remaining budget and expires work on its own clock. The end of the budget holds a reserved local attempt plus a small handoff allowance, so the fallback always has time to run. All of this is implemented and was run on the boards."
+   "notes": "[0:55, 1:05-2:00, max 128 words] This is the design. The Pi decides where each request runs. That is placement. The helper decides what to accept. That is admission. [click] Each observation gets exactly one outcome, committed strictly before C, the earlier of the deadline and the freshness limit, on the Pi's own clock. The helper never reads the Pi's timestamps. It is sent the remaining budget and expires work on its own clock. Along the budget bar, the remote attempt must finish before the end, where a local reserve plus a small handoff allowance is held back, so if remote is too late the fallback still has time to run. All of this is implemented and was run on the boards."
   },
   {
    "id": "testbed",
@@ -134,11 +134,11 @@
      "id": "week1-clock-20261126T205355Z"
     }
    ],
-   "notes": "[0:50, 2:00-2:50, max 117 words] Now the testbed. The Pi 5 and the Orin Nano sit on an isolated direct cable, with the same JPEG bytes and the same pinned model on both. [click] To compare their clocks we fixed the method before the data. Our first error model was picked after we saw a result, so we disclosed it and dropped it. The drift-based model gives a two millisecond bound, and every later trial stayed between one and three milliseconds. It supports relative alignment only, not UTC, and no deadline uses wall time."
+   "notes": "[0:50, 2:00-2:50, max 116 words] Now the testbed. The Pi 5 and the Orin Nano sit on an isolated direct cable, with the same JPEG bytes and the same pinned model on both. [click] To compare their clocks we fixed the method before the data. Our first error model was picked after we saw a result, so we disclosed it and dropped it. The drift-based model gives a two millisecond bound, and every later trial stayed between one and three milliseconds. It supports relative alignment only, not UTC, and no deadline uses wall time."
   },
   {
    "id": "results",
-   "budget": 45,
+   "budget": 50,
    "layout": "bars",
    "title": "CPU vs|CUDA",
    "y": "Service time, p50 (ms, lower is better)",
@@ -169,7 +169,7 @@
    "aside": [
     {
      "big": "{{cuda_speedup|v}}",
-     "t": "CUDA vs six-thread CPU on the same Jetson"
+     "t": "CUDA vs six-thread CPU on the same Jetson (service time; end to end about 2x)"
     },
     {
      "big": "",
@@ -201,7 +201,7 @@
      "id": "week1-smoke-xprov-c0c22b3-20261126T214407Z"
     }
    ],
-   "notes": "[0:45, 2:50-3:35, max 105 words] Does the Jetson help? Only with its GPU. The Jetson CPU is a tie with the Pi: about 101 milliseconds against 104 for the same model. [click] On CUDA it takes 24.8 milliseconds, 4.1 times faster than six CPU threads, and all 2178 profiled nodes really ran on CUDA. Now decode and pre and post processing are about half the service time, so Amdahl's law limits what a faster model can add. One caveat: the CPU and CUDA profiles used different ONNX Runtime versions."
+   "notes": "[0:50, 2:50-3:40, max 116 words] Does the Jetson help? Only with its GPU. The Jetson CPU is a tie with the Pi: about 101 milliseconds against 104 for the same model. [click] On CUDA it takes 24.8 milliseconds, 4.1 times faster than six CPU threads, and all 2178 profiled nodes really ran on CUDA. Careful: 4.1 is a profiled service-time number. End to end it is about 2 times: the helper's worker p50 is about 47 milliseconds and the request about 52, against 104 on the Pi. Decode and pre and post processing are about half the service time, so Amdahl's law limits what a faster model adds. The CPU and CUDA profiles used different ONNX Runtime versions."
   },
   {
    "id": "knee",
@@ -211,15 +211,15 @@
    "x": "Offered rate (req/s)",
    "y": "Timely results (%)",
    "lead": "How many requests per second can one helper absorb before timely results fall off?",
-   "plan": "Overload shows as fast refusals, not queues or timeouts. Success: 99.9 % at 16.1/s, 97.3 % at 20/s, 50.3 % at 32.3/s.",
+   "plan": "With no waiting room configured, overload showed as fast refusals, not queues or timeouts. The runtime's 25-slot queue was not swept. Success: 99.9 % at 16.1/s, 97.3 % at 20/s, 50.3 % at 32.3/s.",
    "aside": [
     {
      "big": "{{load_capacity|v}}",
-     "t": "Served in full"
+     "t": "99.9 % timely at 16.1/s (4 refusals of 2,904 offers)"
     },
     {
      "big": "{{load_knee|v}}",
-     "t": "First refusals (97.3 %). The knee lies between 16 and 20."
+     "t": "97.3 % timely. The knee lies between 16.1 and 20/s."
     }
    ],
    "tags": [
@@ -228,18 +228,18 @@
      "text": "Measured"
     }
    ],
-   "limit": "helper alone, one worker, one session.",
+   "limit": "first-stage helper: one worker, no waiting room.",
    "ev": [
     {
      "k": "R-LOAD",
      "id": "week1-load-pilot-20261126T214615Z"
     }
    ],
-   "notes": "[0:50, 3:35-4:25, max 117 words] Next, how much can one helper take? Up to about 16 requests a second it answered everything. The knee is between 16 and 20. [click] At 20 a second it served 97 percent, and at 32 a second only half. But notice what overload looks like: fast refusals from the helper, not queues and not timeouts. A fast refusal leaves the Pi time to run locally. Latency even falls as load rises, from 52 to 39 milliseconds, probably because the GPU clock idles when requests are sparse. We did not isolate that."
+   "notes": "[0:50, 3:40-4:30, max 116 words] Next, how much can one helper take? At 16.1 requests a second it answered almost everything, 99.9 percent: four refusals out of 2,904 offers. The knee is between 16 and 20. [click] At 20 a second 97 percent, at 32 only half. With no waiting room configured, overload shows as fast refusals, not queues and not timeouts, and a fast refusal leaves the Pi time to run locally. The runtime's 25-slot queue was not swept. Median latency of the successes fell from 52 milliseconds at 4 a second to 39 at 20, probably the GPU clock idling when sparse. We did not isolate that."
   },
   {
    "id": "constrained",
-   "budget": 35,
+   "budget": 37,
    "layout": "bars",
    "title": "Constrained|Link",
    "droppable": true,
@@ -279,7 +279,7 @@
     },
     {
      "big": "",
-     "t": "The helper sees only OK attempts: the network is the bottleneck."
+     "t": "Helper logged only OK attempts, but the Pi logged RESOURCE_EXHAUSTED failures with no matching helper attempt (84, 693, 731, 714 per rate). Source not isolated."
     }
    ],
    "tags": [
@@ -288,14 +288,14 @@
      "text": "Measured"
     }
    ],
-   "limit": "one shaping configuration; 3.9/s is not a general 10 Mbit/s figure.",
+   "limit": "one shaping setting; not a general 10 Mbit/s figure.",
    "ev": [
     {
      "k": "R-CONS",
      "id": "week1-constrained-c0c22b3-20261127T010554Z"
     }
    ],
-   "notes": "[0:35, 4:25-5:00, max 82 words] Change the link and the bottleneck moves. With 10 megabits and 20 milliseconds added, completions flatten near 3.9 a second and success falls from 88 to 24 percent. [click] The helper only sees OK attempts, so this is the network, not helper admission. We quote 3.9 for this setup only. The arithmetic says about 8, and we cannot yet explain the gap."
+   "notes": "[0:37, 4:30-5:07, max 86 words] Change the link and the bottleneck moves. With 10 megabits and 20 milliseconds added, completions flatten near 3.9 a second and success falls from 88 to 24 percent. [click] The helper logged only OK attempts, but the Pi also logged RESOURCE_EXHAUSTED failures with no matching helper attempt, 84 to 731 per rate, and we did not isolate their source. So the network is the main suspect, not proven. We quote 3.9 for this setup only. The arithmetic says about 8, and we cannot explain the gap."
   },
   {
    "id": "foreground",
@@ -305,7 +305,7 @@
    "tsize": 112,
    "y": "Foreground deadline misses (%)",
    "ymax": 10,
-   "lead": "A separate 10/s foreground detector runs on the Jetson with a 100 ms deadline. Same schedule with and without 8/s and 16/s of borrowed work, 24 arms.",
+   "lead": "A 10/s foreground detector on the Jetson, 100 ms deadline. Same schedule with and without 8/s or 16/s borrowed work, 24 arms.",
    "series": [
     {
      "key": "fg_miss_alone",
@@ -338,7 +338,7 @@
      "text": "Measured"
     }
    ],
-   "limit": "100 ms deadline, 25 W; we have not found where borrowing hurts.",
+   "limit": "100 ms deadline, 25 W; no breaking point found.",
    "ev": [
     {
      "k": "R-PAIR",
@@ -349,7 +349,7 @@
      "id": "week1-paired-c0c22b3-20261127T014355Z (50 ms foreground)"
     }
    ],
-   "notes": "[0:55, 5:00-5:55, max 128 words] Does borrowing hurt the helper? We ran the Jetson's own foreground detector every 100 milliseconds, with a 100 millisecond deadline, with and without borrowed work. [click] Zero misses out of 300 in all 24 arms, so zero point zero percentage points, even though about 36 to 44 percent of borrowed GPU executions overlapped foreground ones. What it cost was tail latency: foreground p95 rose from 51 to 57 to 60 milliseconds. [click] A heavier foreground, every 50 milliseconds, still gave no steady-state misses, and the variable one moved by 0.11 points, inside the repeat spread. So at these loads, no effect detected. We have not found where it hurts."
+   "notes": "[0:55, 5:07-6:02, max 128 words] Does borrowing hurt the helper? We ran the Jetson's own foreground detector every 100 milliseconds, with a 100 millisecond deadline, with and without borrowed work. [click] Zero misses out of 300 in all 24 arms, so zero point zero percentage points, with 36 to 44 percent of borrowed executions overlapping foreground ones. The cost was tail latency: foreground p95 rose from 51 to 57 to 60 milliseconds. A caveat: the deadline is four times the 25 millisecond service time, so zero at light load is expected. [click] The heavier 50 millisecond foreground already misses about 2.6 percent in both arms, and borrowing moved it by 0.11 points, inside the repeat spread. No effect detected; we have not found where it hurts."
   },
   {
    "id": "live",
@@ -366,7 +366,7 @@
      "text": "Demo prototype, not the reviewed runtime"
     }
    ],
-   "notes": "[3:30, 5:55-9:25, max 490 words] 0:00 [switch to dashboard] Note the LIVE band and the PROTOTYPE stamp: this is a prototype of the fallback idea on the real boards, not the reviewed runtime. We offer six requests a second with a 200 millisecond deadline. In fallback mode the remote path takes about 52 milliseconds. 0:30 [click LOCAL] Forcing local, the Pi alone takes about 103 milliseconds. [click REMOTE] Back to remote. 1:00 [kill the helper] The latency steps to about 104 milliseconds, because the Pi is now running locally, and every deadline is still met. The worst request was 172 milliseconds. 2:00 [restart the helper] Remote returns about 5 seconds after the helper reports ready; the recording shows 5.3. 2:30 [switch to Replay, contrast recording] I never run this part live. At 12 requests a second the Pi alone is past full utilisation: a median of 1.44 seconds, and one request in 60 on time, while remote stays near 48 milliseconds. 3:15 What this is not: it has no dedup, no bounded queue and no retry. The next slide is the runtime that does. [click] If the boards fail, press Replay; the time does not change."
+   "notes": "[3:30, 6:02-9:32, max 490 words] 0:00 [switch to dashboard] Note the LIVE band and the PROTOTYPE stamp: this is a prototype of the fallback idea on the real boards, not the reviewed runtime. We offer six requests a second with a 200 millisecond deadline. In fallback mode the remote path takes about 52 milliseconds. 0:30 [click LOCAL] Forcing local, the Pi alone takes about 103 milliseconds. [click FALLBACK] Back to the fallback policy, remote again. 1:00 [kill the helper] The latency steps to about 104 milliseconds, because the Pi is now running locally, and every deadline is still met. The worst request was 172 milliseconds. 2:00 [restart the helper] Remote returns about 5 seconds after the helper reports ready; the recording shows 5.3. 2:30 [switch to Replay, contrast recording] I never run this part live. At 12 requests a second the Pi alone is past full utilisation: a median of 1.44 seconds, and one request in 60 on time, while remote stays near 48 milliseconds. 3:15 What this is not: it has no dedup, no bounded queue and no retry. The next slide is the runtime that does. [click] If the boards fail, press Replay; the time does not change."
   },
   {
    "id": "runtime",
@@ -416,7 +416,7 @@
      "id": "week2-direct-ef30efa-20261127T025722Z; ...T030448Z; ...T031212Z; ...T032107Z"
     }
    ],
-   "notes": "[0:55, 9:25-10:20, max 128 words] This is the runtime the demo skipped. Every failure path is explicit. [click] Admission is bounded, and the helper expires work on its own clock. There is one retry, only on UNAVAILABLE, and only if the budget allows. A timeout never retries, because it does not prove inference stopped. A duplicate request attaches to running work or replays a stored result, so one key causes at most one borrowed dispatch. On the boards, a reset after admission attached on attempt two in about 370 milliseconds, a replay took about 5, and a late result failed at 602 against a 600 millisecond deadline."
+   "notes": "[0:55, 9:32-10:27, max 128 words] This is the runtime the demo skipped. Every failure path is explicit. [click] Admission is bounded, and the helper expires work on its own clock. There is one retry, only on UNAVAILABLE, and only if the budget allows. A timeout never retries, because it does not prove inference stopped. A duplicate request attaches to running work or replays a stored result, so one key causes at most one borrowed dispatch. On the boards, a reset after admission attached on attempt two in about 370 milliseconds, a replay took about 5, and a late result failed at 602 against a 600 millisecond deadline."
   },
   {
    "id": "testing",
@@ -464,7 +464,7 @@
      "id": "reproduce-20261127T044414Z (299 PASS)"
     }
    ],
-   "notes": "[0:50, 10:20-11:10, max 117 words] How do we know this holds? All 31 catalog scenarios passed on the boards under fault injection, and the 43-run schedule is complete. [click] We also tested the tests. Mutation testing killed 84 of 86 seeded bugs; one survivor is equivalent and one cannot be tested on Windows. Independent review found real defects first, such as work admitted after it had expired. A reproduction tool recomputed 299 numbers from raw traces and found five documentation errors, which we fixed. Three per-value checks are breached by scenario design. We accepted that, and we disclose it."
+   "notes": "[0:50, 10:27-11:17, max 116 words] How do we know this holds? All 31 catalog scenarios passed on the boards under fault injection, and the 43-run schedule is complete. [click] We also tested the tests. Mutation testing killed 84 of 86 seeded bugs; one survivor is equivalent and one cannot be tested on Windows. Independent review found real defects first, such as work admitted after it had expired. A reproduction tool recomputed 299 numbers from raw traces and found five documentation errors, which we fixed. Three per-value checks are breached by scenario design. We accepted that, and we disclose it."
   },
   {
    "id": "policies",
@@ -530,11 +530,11 @@
      "id": "week3-workstation-e0be2ca-20261127T042129Z (harness exercised, not a result)"
     }
    ],
-   "notes": "[0:35, 11:10-11:45, max 82 words] We also built six scheduling policies, B0 to B5, on top of this runtime, with a route-cost estimator, helper guards and a resumable board harness. [click] They are implemented and tested on a workstation with a fake service model. The board comparison has not run, so I will not name a best policy. The workstation curves only show that the harness works."
+   "notes": "[0:35, 11:17-11:52, max 81 words] We also built six scheduling policies, B0 to B5, on top of this runtime, with a route-cost estimator, helper guards and a resumable board harness. [click] They are implemented and tested on a workstation with a fake service model. The board comparison has not run, so I will not name a best policy. The workstation curves only show that the harness works."
   },
   {
    "id": "sim",
-   "budget": 105,
+   "budget": 98,
    "layout": "scene",
    "title": "Fleet Simulation",
    "scene": "sim",
@@ -548,7 +548,7 @@
      "text": "Simulation, not measured"
     }
    ],
-   "notes": "[1:45, 11:45-13:30, max 245 words] 0:00 [switch to simulation] Everything here is simulated: 40 vehicles and 5 helpers, calibrated from our measured service times. [open the measured-versus-assumed panel, 10 seconds] Service times and the 0.29 millisecond link are measured. Everything else is assumed. 0:20 [replay city rush hour, B5 then B4] At rush hour, local-only is timely 84 percent of the time and remote-only collapses to 38, because it saturates the helpers. B5, remote first, reaches 98.7 percent, but its simulated foreground damage is 94 points. B4, informed admission, gets 97.2 percent at about 2 points. 1:00 [helper failure at t equals 60] When two helpers fail, remote-only stays near 35 percent, while the admission-aware policies stay above 99. 1:25 [caveat card] One caveat. That foreground damage is an upper bound that rests on an assumption: the model puts borrowed and foreground work in one shared queue. Our measured pairs ran them concurrently, with 0.0 points at 8 and 16 a second, so the simulation is contradicted at light load. Where we can check it, the lab-pair scenario agrees with the boards: every remote policy reaches 100 percent at 0 points."
+   "notes": "[1:38, 11:52-13:30, max 228 words] 0:00 [switch to simulation] Everything here is simulated: 40 vehicles and 5 helpers, calibrated from our measured service times. [open the measured-versus-assumed panel, 10 seconds] Service times and the 0.29 millisecond link are measured. Everything else is assumed. 0:20 [replay city rush hour, B5 then B4] At rush hour, local-only is timely 84 percent of the time and remote-only collapses to 38, because it saturates the helpers. B5, remote first, reaches 98.7 percent, but its simulated foreground damage is 94 points. B4, informed admission, gets 97.2 percent at about 2 points. 1:00 [helper failure at t equals 60] When two helpers fail, remote-only stays near 35 percent, while the admission-aware policies stay above 99. 1:25 [caveat card] One caveat. That foreground damage is an upper bound that rests on an assumption: the model puts borrowed and foreground work in one shared queue. Our measured pairs ran them concurrently, with 0.0 points at 8 and 16 a second, so the simulation is contradicted at light load. Where we can check it, the lab-pair scenario agrees with the boards: every remote policy reaches 100 percent at 0 points."
   },
   {
    "id": "future",
@@ -574,7 +574,7 @@
     },
     {
      "h": "Smaller fallback",
-     "t": "A parallel race, and a smaller model on the Pi."
+     "t": "A parallel race, and a smaller model on the Pi. Nano runs 50.9 ms locally; its accuracy cost is not measured."
     },
     {
      "h": "Wi-Fi",
@@ -587,7 +587,7 @@
      "text": "Planned"
     }
    ],
-   "notes": "[0:40, 13:30-14:10, max 93 words] What is left, once. First, the held-out board comparison of the six policies. Second, tighter foreground regimes, to find where borrowing finally hurts. Third, TensorRT. Fourth, policy experiments on the constrained link. Fifth, a parallel race and a smaller-model fallback on the Pi. And sixth, a Wi-Fi comparison. If I could do one first, it would be the tighter foreground, because it turns today's null result into a measured trade-off."
+   "notes": "[0:40, 13:30-14:10, max 93 words] What is left, once. First, the held-out board comparison of the six policies. Second, tighter foreground regimes, to find where borrowing finally hurts. Third, TensorRT. Fourth, policy experiments on the constrained link. Fifth, a parallel race and a smaller-model fallback: Nano runs 50.9 milliseconds on the Pi, but we have not measured its accuracy cost. And sixth, Wi-Fi. If I did one first, it would be the tighter foreground, because it turns today's null result into a measured trade-off."
   },
   {
    "id": "questions",
@@ -615,7 +615,7 @@
      "text": "Measured"
     }
    ],
-   "notes": "[0:50, 14:10-15:00, max 117 words] Three numbers to take away. [click] 4.1 times: only the accelerator makes borrowing pay. 0.0 points: at the tested loads, borrowing costs tail latency, not deadline misses, and overload fails fast. And 31 of 31 scenarios on the boards, with 299 checks recomputed from raw traces: the failure behaviour holds on hardware, and every number can be rebuilt. [click] Thank you. Questions. (25 s of script plus 25 s reserve.)"
+   "notes": "[0:50, 14:10-15:00, max 116 words] Three numbers to take away. [click] 4.1 times in service time, about 2 end to end: only the accelerator makes borrowing pay. 0.0 points at the tested loads: borrowing costs tail latency, not misses, and with no waiting room configured overload fails fast. 31 of 31 scenarios on the boards, 299 checks recomputed from raw traces. [click] Thank you. Questions."
   }
  ]
 }

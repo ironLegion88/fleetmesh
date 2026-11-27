@@ -1,6 +1,6 @@
 {
   "schema": "fleetmesh-results/1",
-  "about": "Single source of numbers for the deck. See README.md in this folder. label is MEASURED, SIMULATED or PLANNED. A null value renders as PENDING. Tooltips show the evidence label and the full run ID; the run-series prefixes are directory names, not a schedule.",
+  "about": "Single source of numbers for the deck. See README.md in this folder. label is MEASURED, SIMULATED, PLANNED or APPROVED (an approved criterion). A null value renders as PENDING. Tooltips show the evidence label and the full run ID; the run-series prefixes are directory names, not a schedule.",
   "values": {
     "pi_nano_p50": {
       "value": 50.9,
@@ -70,23 +70,23 @@
     "clock_limit": {
       "value": 5,
       "unit": "ms",
-      "label": "PLANNED",
+      "label": "APPROVED",
       "run_id": null,
-      "text": "Approved acceptance bound for clock alignment"
+      "text": "Approved acceptance criterion for clock alignment (a criterion, not a plan)"
     },
     "link_rate": {
       "value": 1000,
       "unit": "Mb/s",
       "label": "MEASURED",
-      "run_id": null,
-      "text": "Direct Pi to Jetson link after CAT6A swap (decisions doc, 27 Nov; run ID not recorded there)"
+      "run_id": "R-CLK0",
+      "text": "Direct Pi to Jetson link after CAT6A swap (decisions doc, 27 Nov; cite R-CLK0)"
     },
     "link_rtt": {
       "value": 0.29,
       "unit": "ms",
       "label": "MEASURED",
-      "run_id": null,
-      "text": "ICMP round trip on the direct link, about (decisions doc, 27 Nov; run ID not recorded there)"
+      "run_id": "R-CLK0",
+      "text": "ICMP round trip on the direct link, about (decisions doc, 27 Nov; cite R-CLK0)"
     },
     "demo_local_p50": {
       "value": 103,
@@ -131,14 +131,14 @@
       "unit": "req/s",
       "label": "MEASURED",
       "run_id": "week1-load-pilot-20261126T214615Z",
-      "text": "R-LOAD: highest swept rate served in full (99.9 % at 16.1/s)"
+      "text": "R-LOAD: highest swept rate with success of 99.9 % (4 RESOURCE_EXHAUSTED refusals of 2,904 offers at 16.1/s)"
     },
     "load_knee": {
       "value": 20,
       "unit": "req/s",
       "label": "MEASURED",
       "run_id": "week1-load-pilot-20261126T214615Z",
-      "text": "R-LOAD: first swept rate with refusals (97.3 % at 20/s). The knee lies between 16.1 and 20/s"
+      "text": "R-LOAD: swept rate with 97.3 % success. The knee lies between 16.1 and 20/s; refusals already began at 16.1/s"
     },
     "load_curve": {
       "value": [
