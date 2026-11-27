@@ -144,10 +144,29 @@ def helper(args, emit):
     from .runtime_config import load_config
     from .telemetry import TraceWriter
 
+    from .guards import FixedAllowanceGuard, ForegroundGuard, ForegroundStateReceiver
+    from .policy_config import load_policy_config
+
     config = load_config(args.config)
     fake = args.detector == "fake"
     if (fake or args.fault_plan is not None) and not args.allow_fault_injection:
         raise ValueError("--detector fake and --fault-plan require --allow-fault-injection")
+    if (args.fake_device is not None or args.fake_jitter_ms) and not fake:
+        raise ValueError("--fake-device and --fake-jitter-ms need --detector fake")
+    policy_config = guard = receiver = None
+    if args.guard != "common" or args.policy_config is not None:
+        if args.policy_config is None:
+            raise ValueError("--guard fixed-allowance and foreground need --policy-config")
+        policy_config = load_policy_config(args.policy_config)
+    if args.guard == "fixed-allowance":
+        b3 = policy_config.b3
+        guard = FixedAllowanceGuard(window_ns=b3.window_ns, estimate_ns=b3.service_estimate_ns,
+                                    allowance_ns=b3.allowance_ns)
+    elif args.guard == "foreground":
+        b4 = policy_config.b4
+        receiver = ForegroundStateReceiver(policy_config.foreground.state_port, clock_domain()["boot_id"])
+        guard = ForegroundGuard(receiver, estimate_ns=b4.service_estimate_ns, margin_ns=b4.margin_ns,
+                                stale_ns=b4.stale_ns, foreground_service_ns=b4.foreground_service_estimate_ns)
     if (args.warmup is None) != (args.warmup_dataset is None):
         raise ValueError("supply both --warmup and --warmup-dataset for helper warmup")
     if args.stop_file is not None and args.stop_file.exists():
@@ -157,7 +176,11 @@ def helper(args, emit):
     gate = RunGate(bytes.fromhex(args.run_id), args.closed_runs_file)
     if fake:
         from .fake_detector import FakeDetector
-        detector = FakeDetector(service_ms=args.fake_service_ms)
+        device = None
+        if args.fake_device is not None:
+            host, _, port = args.fake_device.rpartition(":")
+            device = (host, int(port))
+        detector = FakeDetector(service_ms=args.fake_service_ms, jitter_ms=args.fake_jitter_ms, device=device)
     else:
         from .detector import Detector, ModelOptions
         detector = Detector("tiny", args.root, ModelOptions(limits.provider, limits.intra_op_threads))
@@ -179,8 +202,13 @@ def helper(args, emit):
     def on_sigterm(_signum, _frame):
         raise KeyboardInterrupt
 
-    server = serve(detector, args.bind, args.port, args.pi_ip, limits, shared, gate, trace.emit, faults)
-    trace.emit("run_start", revision=args.revision, site=args.site, hostname=platform.node(),
+    if receiver is not None:
+        receiver.start()
+    server = serve(detector, args.bind, args.port, args.pi_ip, limits, shared, gate, trace.emit, faults,
+                   guard=guard, receiver=receiver)
+    week3 = {} if policy_config is None else dict(policy_config_sha256=policy_config.config_sha256,
+                                                  policy_settings_status=policy_config.status)
+    trace.emit("run_start", revision=args.revision, site=args.site, hostname=platform.node(), guard=args.guard, **week3,
                boot_id=clock_domain()["boot_id"], process_id=os.getpid(), role="helper", mode="helper",
                config_sha256=config.config_sha256, settings_status=config.status, limits=count_limits,
                model_manifest_sha256=environment["manifest_sha256"], weights_sha256=environment["weights_sha256"],
@@ -243,42 +271,73 @@ def requester_command(args, emit):
     from .runtime_config import load_config
     from .telemetry import TraceWriter
 
+    from .policy import make_policy
+    from .policy_config import load_policy_config
+
     config = load_config(args.config)
     fake = args.detector == "fake"
     if (fake or args.fault_plan is not None) and not args.allow_fault_injection:
         raise ValueError("--detector fake and --fault-plan require --allow-fault-injection")
+    if (args.start_delay_ms is None) == (args.start_at_unix_ns is None):
+        raise ValueError("supply exactly one of --start-delay-ms and --start-at-unix-ns")
+    policy = policy_config = None
+    if args.policy is not None:
+        if args.policy_config is None:
+            raise ValueError("--policy requires --policy-config")
+        policy, policy_config = make_policy(args.policy), load_policy_config(args.policy_config)
+    elif args.policy_config is not None:
+        raise ValueError("--policy-config is only used with --policy")
     shared, settings = config.shared, config.requester
+    nano = policy is not None and policy.local_model == "nano"
+    local_detector = None
     if fake:
-        from .fake_detector import FakeDetector
+        from .fake_detector import NANO_MANIFEST_DIGEST, FakeDetector
         detector = FakeDetector(service_ms=args.fake_service_ms)
+        if nano:
+            local_detector = FakeDetector(service_ms=args.fake_service_ms, manifest_digest=NANO_MANIFEST_DIGEST)
     else:
         from .detector import Detector, ModelOptions
-        detector = Detector("tiny", args.root, ModelOptions(("CPUExecutionProvider",),
-                                                            settings.local_intra_op_threads))
+        options = ModelOptions(("CPUExecutionProvider",), settings.local_intra_op_threads)
+        detector = Detector("nano" if nano else "tiny", args.root, options)
+        if nano:
+            local_detector = detector
+    lane_detector = local_detector or detector
     if args.warmup is not None and not fake:
         _, items = observations(args.dataset, args.root)
         entry, path = items[0]
         jpeg = load_jpeg(entry, path, shared.max_jpeg_bytes)
         for _ in range(args.warmup):
-            detector.infer(jpeg, shared.max_pixels)
-    environment = detector.environment()
-    manifest_digest = bytes.fromhex(environment["manifest_sha256"])
+            lane_detector.infer(jpeg, shared.max_pixels)
+    environment = lane_detector.environment()
+    if nano and not fake:       # remote requests carry the Tiny identity the helper serves
+        tiny_manifest, tiny_digest, _, _ = model_paths("tiny", args.root)
+        remote_manifest_hex, remote_weights = tiny_digest.hex(), tiny_manifest["weights"]["sha256"]
+    else:                       # the remote identity is the Tiny detector's (the fake Tiny when --detector fake)
+        remote_environment = detector.environment()
+        remote_manifest_hex, remote_weights = remote_environment["manifest_sha256"], remote_environment["weights_sha256"]
+    manifest_digest = bytes.fromhex(remote_manifest_hex)
+    local_manifest_hex = environment["manifest_sha256"]
     plan = parse_plan(args.fault_plan.read_bytes(), allow=True) if args.fault_plan is not None else None
     trace = TraceWriter("pi", args.run_id, sys.stdout, monotonic_ns)
     faults = FaultInjector(plan, "pi", trace.emit) if plan is not None else None
-    args.start_at_unix_ns = None
     args.model_name = args.detector
     limits = {name: getattr(settings, name) for name in (
         "inflight_cap", "local_workers", "local_intra_op_threads", "local_max_pending")}
     limits.update({name: getattr(settings, name) for name in settings.__dataclass_fields__ if name.endswith("_ns")})
     limits.update(max_jpeg_bytes=shared.max_jpeg_bytes, max_pixels=shared.max_pixels)
+    week3 = {}
+    if policy is not None:
+        limits["policy"] = {**vars(policy_config.estimator), **vars(policy_config.variants)}
+        week3 = dict(policy=policy.name, rule=policy.rule, guard=policy.guard, local_model=policy.local_model,
+                     policy_config_sha256=policy_config.config_sha256, policy_settings_status=policy_config.status)
 
     def start(fields):
         trace.emit("run_start", revision=args.revision, site=args.site, hostname=platform.node(),
-                   boot_id=clock_domain()["boot_id"], process_id=os.getpid(), role="requester", mode=args.mode,
+                   boot_id=clock_domain()["boot_id"], process_id=os.getpid(), role="requester",
+                   mode=args.mode or "policy",
                    config_sha256=config.config_sha256, settings_status=config.status, limits=limits,
-                   model_manifest_sha256=environment["manifest_sha256"],
-                   weights_sha256=environment["weights_sha256"], ort_version=environment["onnxruntime_version"],
+                   model_manifest_sha256=remote_manifest_hex, **week3,
+                   weights_sha256=remote_weights, ort_version=environment["onnxruntime_version"],
                    session_providers=environment["session_providers"], detector_kind=args.detector,
                    transport_path=args.transport_path,
                    fault_plan_sha256=None if plan is None else plan.sha256, wall_unix_ns=time_ns(),
@@ -286,7 +345,9 @@ def requester_command(args, emit):
 
     outcome, counters = run_requester(config=config, mode=args.mode, args=args, detector=detector,
                                       manifest_digest=manifest_digest, run_hex=args.run_id, trace=trace,
-                                      faults=faults, target=args.target_ip, port=args.port, start=start)
+                                      faults=faults, target=args.target_ip, port=args.port, start=start,
+                                      policy=policy, policy_config=policy_config, local_detector=local_detector,
+                                      local_manifest_sha256=local_manifest_hex)
     trace.emit("run_end", outcome=outcome, reason=None if outcome == "completed" else "DRAIN_TIMEOUT",
                counters=counters)
     return int(outcome != "completed")
@@ -390,6 +451,11 @@ def main():
     service.add_argument("--port", type=positive_int, required=True)
     service.add_argument("--detector", choices=("tiny", "fake"), default="tiny")
     service.add_argument("--fake-service-ms", type=int, default=0, help="fake detector service time (test-only)")
+    service.add_argument("--fake-jitter-ms", type=int, default=0, help="deterministic per-JPEG fake extra (test-only)")
+    service.add_argument("--fake-device", help="HOST:PORT of a shared fake device (test-only)")
+    service.add_argument("--guard", choices=("common", "fixed-allowance", "foreground"), default="common",
+                         help="Week 3 helper admission guard (B3 fixed-allowance, B4 foreground)")
+    service.add_argument("--policy-config", type=Path, help="Week 3 policy settings JSON (guards read it)")
     service.add_argument("--fault-plan", type=Path)
     service.add_argument("--allow-fault-injection", action="store_true")
     service.add_argument("--transport-path", choices=("direct", "fault-proxy", "loopback"), default="direct")
@@ -410,7 +476,12 @@ def main():
     pi.add_argument("--site", choices=("pi", "jetson", "workstation"), required=True)
     pi.add_argument("--revision", required=True)
     pi.add_argument("--config", type=Path, required=True)
-    pi.add_argument("--mode", choices=("local", "remote", "remote-fallback"), required=True)
+    route = pi.add_mutually_exclusive_group(required=True)
+    route.add_argument("--mode", choices=("local", "remote", "remote-fallback"))
+    route.add_argument("--policy", choices=("B0", "B1", "B2", "B3", "B4", "B5", "seq-nano", "par-nano"),
+                       help="Week 3 placement policy (needs --policy-config)")
+    pi.add_argument("--policy-config", type=Path, help="Week 3 policy settings JSON")
+    pi.add_argument("--start-at-unix-ns", type=positive_int, help="shared wall-clock start anchor")
     pi.add_argument("--dataset", type=Path, required=True)
     pi.add_argument("--schedule", type=Path, required=True)
     pi.add_argument("--run-id", type=hex_run_id, required=True)
@@ -422,7 +493,7 @@ def main():
     pi.add_argument("--fault-plan", type=Path)
     pi.add_argument("--allow-fault-injection", action="store_true")
     pi.add_argument("--transport-path", choices=("direct", "fault-proxy", "loopback"), default="direct")
-    pi.add_argument("--start-delay-ms", type=positive_int, required=True)
+    pi.add_argument("--start-delay-ms", type=positive_int, help="local start delay (or use --start-at-unix-ns)")
     pi.add_argument("--drain-timeout-ms", type=positive_int, default=60000)
     pi.set_defaults(action=requester_command)
     match = commands.add_parser("compare", help="check ordered matched Tiny smoke results")

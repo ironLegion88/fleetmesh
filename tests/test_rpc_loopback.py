@@ -20,6 +20,7 @@ from fleetmesh import inference_pb2 as wire
 from fleetmesh import inference_pb2_grpc as binding
 from fleetmesh.fake_detector import MANIFEST_DIGEST, FakeDetector
 from fleetmesh.faults import FaultInjector, parse_plan
+from fleetmesh.guards import FixedAllowanceGuard, ForegroundGuard, ForegroundStateReceiver
 from fleetmesh.helper_admission import RunGate
 from fleetmesh.rpc import call_attempt, new_identity, open_channel, serve, unary_inference, validate_response
 from fleetmesh.runtime_config import HelperConfig, SharedConfig
@@ -51,7 +52,8 @@ def helper_config(**overrides):
 
 
 class Rig:
-    def __init__(self, test, *, service_ms=0, shared=None, pi_ip=PI, plan=None, **overrides):
+    def __init__(self, test, *, service_ms=0, shared=None, pi_ip=PI, plan=None, guard=None, receiver=None,
+                 **overrides):
         self.events, self.lock = [], threading.Lock()
         self.detector = FakeDetector(service_ms=service_ms)
         self.tmp = tempfile.TemporaryDirectory()
@@ -61,7 +63,7 @@ class Rig:
         self.gate = RunGate(RUN.bytes, Path(self.tmp.name) / "closed.txt")
         faults = FaultInjector(parse_plan(json.dumps(plan).encode(), allow=True), "helper", self.emit) if plan else None
         self.server = serve(self.detector, PI, self.port, pi_ip, helper_config(**overrides), self.shared, self.gate,
-                            self.emit, faults)
+                            self.emit, faults, guard=guard, receiver=receiver)
         self.channel = open_channel(PI, self.port, self.shared.max_jpeg_bytes)
         test.addCleanup(self.close)
 
@@ -541,6 +543,41 @@ CONFIG = {
                "cache_max_entries": 4, "cache_max_bytes": 100000, "max_detections": 100, "max_rpc_remaining_ms": 60000},
     "shared": {"max_jpeg_bytes": 100000, "max_pixels": 10000},
 }
+
+
+class GuardWireTests(unittest.TestCase):
+    def test_fixed_allowance_refusal_maps_to_resource_exhausted_with_detail(self):
+        guard = FixedAllowanceGuard(window_ns=S, estimate_ns=40_000_000, allowance_ns=0)
+        rig = Rig(self, guard=guard)
+        attempt = rig.call(1)
+        self.assertEqual((attempt.outcome.status, attempt.outcome.status_source, attempt.outcome.failure_reason),
+                         ("RESOURCE_EXHAUSTED", "application", "FIXED_ALLOWANCE"))
+        self.assertEqual(attempt.outcome.detail_flags, ())
+        self.assertEqual((rig.events_of("dispatch"), rig.detector.calls), ([], 0))     # refused work never runs
+        (refusal,) = rig.events_of("guard", action="refuse")
+        self.assertEqual((refusal["guard"], refusal["reason"], refusal["allowance_ns"], refusal["usage_ns"]),
+                         ("fixed-allowance", "FIXED_ALLOWANCE", 0, 0))
+        self.assertEqual(rig.events_of("admission", action="refuse")[0]["failure_reason"], "FIXED_ALLOWANCE")
+
+    def test_foreground_guard_without_publisher_refuses_stale(self):
+        receiver = ForegroundStateReceiver(0, "boot")             # never started: no snapshot ever arrives
+        guard = ForegroundGuard(receiver, estimate_ns=40_000_000, margin_ns=0, stale_ns=80_000_000,
+                                foreground_service_ns=30_000_000)
+        rig = Rig(self, guard=guard, receiver=receiver)
+        attempt = rig.call(1)
+        self.assertEqual((attempt.outcome.status, attempt.outcome.status_source, attempt.outcome.failure_reason),
+                         ("RESOURCE_EXHAUSTED", "application", "STALE_FOREGROUND_STATE"))
+        self.assertEqual((rig.events_of("dispatch"), rig.detector.calls), ([], 0))
+        self.assertEqual(rig.events_of("guard", action="refuse")[0]["reason"], "STALE_FOREGROUND_STATE")
+
+    def test_allowed_work_traces_guard_actions_through_dispatch_and_charge(self):
+        guard = FixedAllowanceGuard(window_ns=S, estimate_ns=40_000_000, allowance_ns=10 * S)
+        rig = Rig(self, guard=guard)
+        self.assertEqual(rig.call(1).outcome.status, "OK")
+        actions = [f["action"] for f in rig.events_of("guard")]
+        self.assertEqual(actions, ["reserve", "recheck", "dispatch", "charge"])
+        self.assertEqual(rig.events_of("dispatch")[0]["guard"], "fixed-allowance")
+        self.assertGreaterEqual(rig.events_of("guard", action="charge")[0]["service_ns"], 0)
 
 
 class HelperCliTests(unittest.TestCase):

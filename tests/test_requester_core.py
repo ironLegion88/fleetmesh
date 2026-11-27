@@ -1,10 +1,12 @@
 import json
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 from fleetmesh.faults import FaultInjector, parse_plan
-from fleetmesh.requester_core import Candidate, Observation, Requester, RoutePolicy
+from fleetmesh.policy import ReplyTimingTracker, RouteCostEstimator, make_policy
+from fleetmesh.requester_core import Candidate, LocalLane, Observation, Requester, RoutePolicy
 from fleetmesh.runtime_config import RequesterConfig
 from fleetmesh.wire_status import AttemptOutcome
 
@@ -496,6 +498,269 @@ class FaultHookTests(unittest.TestCase):
                           allow=True)
         env = Env("local", faults=FaultInjector(plan, "pi"))
         self.assertEqual(env.terminal(env.run(env.obs(0))), "LATE_DEADLINE")
+
+
+NANO_HEX, TINY_HEX = "ab" * 32, "cd" * 32
+
+
+class FakeHandle:
+    """A cancellable attempt. `during` runs while the call is in flight, as another thread would."""
+
+    def __init__(self, env, k, timeout, validity, wfr):
+        self.env, self.cancel_requested = env, False
+        env.calls.append(dict(k=k, timeout=timeout, validity=validity, wfr=wfr, start=env.now - env.base))
+
+    def cancel(self):
+        self.cancel_requested = True
+
+    def result(self):
+        env = self.env
+        if env.during:
+            env.during()
+        start = env.now
+        if self.cancel_requested:
+            return SimpleNamespace(outcome=AttemptOutcome("CANCELLED", "library"), response=None, start_ns=start,
+                                   end_ns=env.now, request_proto_bytes=10, response_proto_bytes=None)
+        (code, source, reason), duration, *payload = env.script.pop(0)
+        env.now += duration
+        return SimpleNamespace(outcome=AttemptOutcome(code, source, reason),
+                               response=(payload[0] if payload else ["det"]) if code == "OK" else None,
+                               start_ns=start, end_ns=env.now, request_proto_bytes=10, response_proto_bytes=5)
+
+
+class PolicyEnv(Env):
+    """Env with a Week 3 policy, estimator and a transport offering a cancellable `start_attempt`."""
+
+    def __init__(self, policy, base=0, state="READY", local_service=100, **overrides):
+        self.base, self.now = base, base
+        self.events, self.calls, self.script, self.executed = [], [], [], []
+        self.exec_duration, self.exec_error, self.during, self.state = 10, False, None, state
+        self.config = RequesterConfig(**{**CONFIG, **overrides})
+        self.estimator = RouteCostEstimator(ReplyTimingTracker(5, 1, 1000, 10_000), local_service_ns=local_service,
+                                            validation_ns=self.config.validation_estimate_ns,
+                                            local_workers=self.config.local_workers,
+                                            remote_attempt_estimate_ns=self.config.remote_attempt_estimate_ns)
+        self.policy = make_policy(policy)
+        transport = SimpleNamespace(attempt=self.attempt, request_size=self.request_size,
+                                    channel_state=lambda: self.state,
+                                    start_attempt=lambda obs, k, *, timeout_ns, remaining_validity_ns,
+                                    wait_for_ready: FakeHandle(self, k, timeout_ns, remaining_validity_ns,
+                                                               wait_for_ready))
+        self.req = Requester(self.config, policy, clock=lambda: self.now, emit=self.emit, transport=transport,
+                             validate=self.validate, executor=self.execute, sleep=self.sleep, policy=self.policy,
+                             estimator=self.estimator, local_model_name=self.policy.local_model,
+                             remote_manifest_sha256=TINY_HEX,
+                             local_manifest_sha256=NANO_HEX if self.policy.local_model == "nano" else TINY_HEX)
+
+
+class PolicyPlacementTests(unittest.TestCase):
+    def test_initial_placement_carries_estimates_eligible_and_excluded(self):
+        env = PolicyEnv("B2")
+        env.run(env.obs())
+        (initial,) = env.event("placement", phase="initial")
+        self.assertEqual((initial["policy"], initial["decision"], initial["estimate_source"]), ("B2", "local", "missing"))
+        self.assertEqual((initial["local_estimate_ns"], initial["remote_estimate_ns"]), (110, 210))
+        self.assertEqual((initial["eligible"], initial["excluded"], initial["feedback_samples"]),
+                         (["local", "remote"], {}, 0))
+        self.assertIsNone(initial["estimate_age_ns"])      # absent when missing (the writer drops None)
+        env = PolicyEnv("B3", state="SHUTDOWN")
+        env.run(env.obs())
+        (initial,) = env.event("placement", phase="initial")
+        self.assertEqual((initial["decision"], initial["eligible"], initial["excluded"]),
+                         ("local", ["local"], {"remote": "REMOTE_UNAVAILABLE"}))
+
+    def test_rpc_end_feeds_tracker_only_on_ok(self):
+        env = PolicyEnv("B1")
+        env.script = [(status("RESOURCE_EXHAUSTED"), 5), (status("INTERNAL"), 6), (OK, 40)]
+        env.run(env.obs(0))
+        env.run(env.obs(1))
+        self.assertEqual(env.estimator.tracker.snapshot(env.now)[1], "missing")
+        env.run(env.obs(2))
+        reply, source, _, samples = env.estimator.tracker.snapshot(env.now)
+        self.assertEqual((reply, source, samples), (40, "recent", 1))
+
+    def test_local_first_choice_is_terminal_for_b2_to_b5(self):
+        for name in ("B2", "B3", "B4", "B5"):
+            env = PolicyEnv(name, state="SHUTDOWN" if name == "B5" else "READY")
+            env.exec_error = True
+            obs = env.run(env.obs())
+            self.assertEqual(env.event("placement", phase="initial")[0]["decision"], "local", name)
+            self.assertEqual((env.terminal(obs), len(env.calls), len(env.event("rpc_start"))),
+                             ("LOCAL_EXECUTION_FAILED", 0, 0), name)
+            env.assert_one_terminal_per_offer(self)
+
+    def test_no_feasible_route_emits_one_terminal(self):
+        for name in ("B2", "B3", "B4", "B5", "par-nano"):
+            env = PolicyEnv(name, state="SHUTDOWN")
+            env.at(1000)                                        # t >= C: local is past the cutoff too
+            obs = env.run(env.obs())
+            self.assertEqual(env.terminal(obs), "NO_FEASIBLE_ROUTE", name)
+            (skip,) = env.event("placement", decision="skip")
+            self.assertEqual((skip["phase"], skip["reason"], skip["eligible"]), ("initial", "NO_FEASIBLE_ROUTE", []))
+            self.assertEqual(len(env.event("app_terminal")), 1)
+            self.assertEqual((len(env.calls), len(env.executed)), (0, 0))
+        env = PolicyEnv("B3")                                   # both routes screened out by their estimates
+        env.at(900)
+        self.assertEqual(env.terminal(env.run(env.obs())), "NO_FEASIBLE_ROUTE")
+        self.assertEqual(env.event("placement")[0]["excluded"],
+                         {"local": "LOCAL_ESTIMATE_LATE", "remote": "REMOTE_ESTIMATE_LATE"})
+
+    def test_seq_nano_reserve_uses_nano_estimate_and_records_manifest(self):
+        env = PolicyEnv("seq-nano", local_service=50)
+        env.script = [(status("RESOURCE_EXHAUSTED"), 5)]
+        obs = env.run(env.obs())
+        (initial,) = env.event("placement", phase="initial")
+        self.assertEqual((initial["decision"], initial["reserve_ns"]), ("remote", 50 + 10 + 20))   # nano + handoff
+        self.assertEqual(env.calls[0]["timeout"], 1000 - 80)
+        (terminal,) = env.event("app_terminal")
+        self.assertEqual((terminal["reason"], terminal["winner_route"], terminal["winner_model"]),
+                         ("SUCCESS", "local", "nano"))
+        self.assertEqual(terminal["winner_model_manifest_sha256"], NANO_HEX)
+        self.assertEqual(env.event("dispatch")[0]["model"], "nano")
+        self.assertEqual(env.event("work_end")[0]["model"], "nano")
+        self.assertTrue(env.req.policy.fallback_allowed and obs.fallback_used)
+
+    def test_remote_winner_records_the_remote_manifest(self):
+        env = PolicyEnv("B1")
+        env.script = [(OK, 10)]
+        env.run(env.obs())
+        self.assertEqual(env.event("app_terminal")[0]["winner_model_manifest_sha256"], TINY_HEX)
+
+
+class ParallelTests(unittest.TestCase):
+    def test_parallel_local_wins_and_cancels_rpc_without_retry(self):
+        env = PolicyEnv("par-nano", local_service=50)
+        env.during = lambda: env.req.step_local()                 # the local worker finishes while the RPC runs
+        obs = env.obs()
+        env.req.offer(obs)
+        env.req.handle(obs)
+        (initial,) = env.event("placement", phase="initial")
+        self.assertEqual((initial["decision"], initial["eligible"]), ("parallel", ["local", "remote"]))
+        (terminal,) = env.event("app_terminal")
+        self.assertEqual((terminal["reason"], terminal["winner_route"], terminal["winner_model"]),
+                         ("SUCCESS", "local", "nano"))
+        (end,) = env.event("rpc_end")
+        self.assertEqual((end["status"], end["status_source"], end["requester_cancelled"]), ("CANCELLED", "library", True))
+        self.assertEqual(len(env.event("rpc_start")), 1)          # a cancel never retries
+        self.assertFalse(terminal["retry_used"])
+        self.assertEqual(env.event("placement", phase="parallel", decision="local")[0]["reserve_ns"], 0)
+        env.assert_one_terminal_per_offer(self)
+
+    def test_parallel_remote_wins_and_withdraws_queued_local(self):
+        env = PolicyEnv("par-nano")
+        env.script = [(OK, 20)]
+        obs = env.obs()
+        env.req.offer(obs)
+        env.req.handle(obs)
+        (terminal,) = env.event("app_terminal")
+        self.assertEqual((terminal["reason"], terminal["winner_route"], terminal["winner_model"]),
+                         ("SUCCESS", "remote", "tiny"))
+        (withdraw,) = env.event("queue", action="withdraw")
+        self.assertEqual((withdraw["pending"], withdraw["active"]), (0, 0))
+        self.assertFalse(env.req.step_local())
+        self.assertEqual(env.executed, [])
+        self.assertEqual(env.event("rpc_end")[0]["requester_cancelled"], False)
+
+    def test_parallel_remote_wins_while_local_runs_local_is_trace_only(self):
+        env = PolicyEnv("par-nano", local_service=50)
+        env.script = [(OK, 20)]
+        started, release = threading.Event(), threading.Event()
+        inner = env.execute
+
+        def blocking(obs):
+            started.set()
+            self.assertTrue(release.wait(5))
+            return inner(obs)
+
+        env.req.executor = blocking
+        env.during = lambda: self.assertTrue(started.wait(5))     # the remote reply lands once local is running
+        ready = threading.Semaphore(0)
+        env.req.on_local_ready = ready.release
+        worker = threading.Thread(target=lambda: (ready.acquire(), env.req.step_local()))
+        worker.start()
+        obs = env.obs()
+        env.req.offer(obs)
+        env.req.handle(obs)
+        self.assertEqual(env.event("app_terminal")[0]["winner_route"], "remote")
+        self.assertEqual(env.event("queue", action="withdraw"), [])    # already running: not withdrawn
+        release.set()
+        worker.join(5)
+        (local,) = env.event("result_validation", route="local")
+        self.assertEqual((local["outcome"], local["committed"]), ("valid", False))
+        self.assertEqual(len(env.event("work_end")), 1)
+        self.assertEqual(len(env.event("app_terminal")), 1)
+        self.assertEqual(env.req.lane.counts(), (0, 0))
+
+    def test_parallel_remote_refusal_leaves_local_running(self):
+        env = PolicyEnv("par-nano", local_service=50)
+        env.script = [(status("RESOURCE_EXHAUSTED"), 5)]
+        obs = env.obs()
+        env.req.offer(obs)
+        env.req.handle(obs)
+        self.assertFalse(obs.done)
+        self.assertEqual(env.req.lane.counts(), (1, 0))
+        self.assertEqual(env.event("rpc_end")[0]["status"], "RESOURCE_EXHAUSTED")
+        env.req.step_local()
+        (terminal,) = env.event("app_terminal")
+        self.assertEqual((terminal["reason"], terminal["winner_route"]), ("SUCCESS", "local"))
+        self.assertEqual(terminal["last_remote_status"], "RESOURCE_EXHAUSTED")
+
+    def test_parallel_both_fail_gives_all_routes_failed_once(self):
+        for local_first in (False, True):
+            env = PolicyEnv("par-nano", local_service=50)
+            env.exec_error = True
+            env.script = [(status("RESOURCE_EXHAUSTED"), 5)]
+            if local_first:
+                env.during = lambda: env.req.step_local()
+            obs = env.obs()
+            env.req.offer(obs)
+            env.req.handle(obs)
+            while env.req.step_local():
+                pass
+            self.assertEqual(env.terminal(obs), "ALL_ROUTES_FAILED", local_first)
+            self.assertEqual(len(env.event("app_terminal")), 1)
+            env.assert_one_terminal_per_offer(self)
+        env = PolicyEnv("par-nano", state="SHUTDOWN", local_service=50)      # only the local branch exists
+        env.exec_error = True
+        self.assertEqual(env.terminal(env.run(env.obs())), "ALL_ROUTES_FAILED")
+
+    def test_withdraw_races_pop_without_slot_leak(self):
+        lane = LocalLane(workers=2, max_pending=200)
+        items = [object() for _ in range(200)]
+        for item in items:
+            self.assertTrue(lane.offer(item))
+        popped, withdrawn = [], []
+
+        def popper():
+            while True:
+                item = lane.pop()
+                if item is None:
+                    return
+                popped.append(item)
+                lane.done()
+
+        thread = threading.Thread(target=popper)
+        thread.start()
+        for item in items:
+            if lane.withdraw(item):
+                withdrawn.append(item)
+        thread.join(5)
+        self.assertEqual(len(popped) + len(withdrawn), 200)
+        self.assertEqual(len({id(i) for i in popped + withdrawn}), 200)           # each item exactly once
+        self.assertEqual(lane.counts(), (0, 0))
+        self.assertTrue(lane.has_capacity and lane.wait_idle(0))
+        self.assertFalse(lane.withdraw(items[0]))
+
+    def test_drain_waits_for_losing_local_work(self):
+        env = PolicyEnv("par-nano")
+        env.req.lane.offer(object())
+        env.req.lane.pop()                                       # a losing local item is still running
+        self.assertEqual(env.req.in_flight, 0)
+        self.assertFalse(env.req.drain(0.05))
+        timer = threading.Timer(0.05, env.req.lane.done)
+        timer.start()
+        self.assertTrue(env.req.drain(5))
+        timer.join()
 
 
 if __name__ == "__main__":

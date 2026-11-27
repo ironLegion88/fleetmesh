@@ -579,7 +579,7 @@ class PreflightFactsTests(unittest.TestCase):
 class RequesterWarmupTests(unittest.TestCase):
     """The Pi requester warms its local model before the schedule (F12a's fallback must not be cold)."""
 
-    def run_command(self, warmup, detector="tiny"):
+    def run_command(self, warmup, detector="tiny", **overrides):
         import argparse
         from fleetmesh import __main__ as entry
         infers = []
@@ -605,7 +605,9 @@ class RequesterWarmupTests(unittest.TestCase):
                 site="pi", revision="r", config=config, mode="local", dataset=Path("d.json"), schedule=Path("s.json"),
                 run_id=RUN, target_ip="127.0.0.1", port=1, detector=detector, fake_service_ms=0, warmup=warmup,
                 fault_plan=None, allow_fault_injection=detector == "fake", transport_path="direct",
-                start_delay_ms=1, drain_timeout_ms=1, root=Path(tmp))
+                start_delay_ms=1, start_at_unix_ns=None, policy=None, policy_config=None, drain_timeout_ms=1,
+                root=Path(tmp))
+            vars(args).update(overrides)
             patches = [mock.patch.object(entry, "observations", lambda *a: (None, [({"id": 1}, "p")])),
                        mock.patch.object(entry, "load_jpeg", lambda *a: b"jpeg"),
                        mock.patch("fleetmesh.detector.Detector", Detector),
@@ -622,6 +624,13 @@ class RequesterWarmupTests(unittest.TestCase):
 
     def test_the_fake_detector_is_never_warmed(self):
         self.assertEqual(self.run_command(3, detector="fake"), [])
+
+    def test_the_start_delay_and_the_shared_anchor_are_exclusive(self):
+        with self.assertRaises(ValueError):
+            self.run_command(3, start_at_unix_ns=5)
+        with self.assertRaises(ValueError):
+            self.run_command(3, start_delay_ms=None)
+        self.assertEqual(len(self.run_command(3, start_delay_ms=None, start_at_unix_ns=5)), 3)
 
 
 class KillStandInTests(unittest.TestCase):

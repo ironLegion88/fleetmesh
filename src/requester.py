@@ -14,8 +14,9 @@ import grpc
 
 from .faults import deterministic_request_id
 from .profiling import load_jobs, sleep_until, start_anchor
+from .policy import make_estimator
 from .requester_core import Requester
-from .rpc import call_attempt, new_identity, open_channel, request_proto_size, validate_response
+from .rpc import call_attempt, new_identity, open_channel, request_proto_size, start_attempt, validate_response
 
 
 class RpcTransport:
@@ -47,20 +48,38 @@ class RpcTransport:
         return call_attempt(self.channel, obs.jpeg, self.identity(obs, k), timeout_ns=timeout_ns,
                             remaining_validity_ns=remaining_validity_ns, wait_for_ready=wait_for_ready)
 
+    def start_attempt(self, obs, k, *, timeout_ns, remaining_validity_ns, wait_for_ready):
+        """A cancellable attempt for the parallel variant."""
+        return start_attempt(self.channel, obs.jpeg, self.identity(obs, k), timeout_ns=timeout_ns,
+                             remaining_validity_ns=remaining_validity_ns, wait_for_ready=wait_for_ready)
+
     def validate(self, response, obs, k):
         return validate_response(response, self.identity(obs, k), self.class_count, self.max_detections)
 
 
-def run_requester(*, config, mode, args, detector, manifest_digest, run_hex, trace, faults, target, port, start):
+def policy_estimator(policy, policy_config, settings):
+    """The route-cost estimator for a policy: the Nano variants price the local lane at the Nano estimate."""
+    nano = policy.local_model == "nano"
+    return make_estimator(policy_config.estimator, settings,
+                          policy_config.variants.nano_service_estimate_ns if nano
+                          else settings.local_service_estimate_ns)
+
+
+def run_requester(*, config, mode, args, detector, manifest_digest, run_hex, trace, faults, target, port, start,
+                  policy=None, policy_config=None, local_detector=None, local_manifest_sha256=None):
     """Replay the schedule and return (outcome, counters). `args` carries dataset, schedule, root and the anchor.
-    `start(fields)` receives the run-specific `run_start` fields and must emit the event."""
+    `start(fields)` receives the run-specific `run_start` fields and must emit the event.
+    Week 3: `policy` (policy.py) replaces the fixed `mode`; `detector` carries the remote (Tiny) identity and
+    `local_detector` the local lane (Tiny or Nano)."""
     settings, shared, helper = config.requester, config.shared, config.helper
     run_id = uuid.UUID(hex=run_hex)
     args.max_jpeg_bytes = shared.max_jpeg_bytes
     dataset_digest, schedule_digest, jobs, jpegs = load_jobs(args)
     channel = transport = None
     channel_ready = None
-    if mode != "local":
+    uses_remote = policy.name != "B0" if policy else mode != "local"
+    uses_local = policy.name != "B1" if policy else mode != "remote"
+    if uses_remote:
         channel = open_channel(target, port, shared.max_jpeg_bytes, settings.reconnect_backoff_ns // 1_000_000)
         try:
             grpc.channel_ready_future(channel).result(timeout=settings.connect_timeout_ns / 1e9)
@@ -69,17 +88,25 @@ def run_requester(*, config, mode, args, detector, manifest_digest, run_hex, tra
             channel_ready = False
         transport = RpcTransport(channel, run_id, manifest_digest, len(detector.labels), helper.max_detections)
 
+    lane_detector = local_detector or detector
+
     def execute(obs):
-        detections, _ = detector.infer(obs.jpeg, shared.max_pixels)
+        detections, _ = lane_detector.infer(obs.jpeg, shared.max_pixels)
         return detections
 
     ready = threading.Semaphore(0)
     stopping = threading.Event()
+    extra = {}
+    if policy is not None:
+        nano = policy.local_model == "nano"
+        extra = dict(policy=policy, local_model_name="nano" if nano else None,
+                     estimator=policy_estimator(policy, policy_config, settings),
+                     remote_manifest_sha256=manifest_digest.hex(), local_manifest_sha256=local_manifest_sha256)
     requester = Requester(
         settings, mode, clock=monotonic_ns, emit=trace.emit, transport=transport,
         validate=None if transport is None else transport.validate, executor=execute,
         sleep=lambda ns: sleep(ns / 1e9), faults=faults, model_name=args.model_name,
-        on_local_ready=ready.release)
+        on_local_ready=ready.release, **extra)
 
     def local_worker():
         while True:
@@ -96,10 +123,10 @@ def run_requester(*, config, mode, args, detector, manifest_digest, run_hex, tra
             requester.handle(obs)
         except Exception:
             logging.exception("requester route error")
-            requester.fail(obs, "LOCAL_EXECUTION_FAILED" if mode == "local" else "REMOTE_FAILED")
+            requester.fail(obs, "LOCAL_EXECUTION_FAILED" if not uses_remote else "REMOTE_FAILED")
 
     workers = [threading.Thread(target=local_worker, daemon=True, name=f"local-{index}")
-               for index in range(settings.local_workers if mode != "remote" else 0)]
+               for index in range(settings.local_workers if uses_local else 0)]
     for thread in workers:
         thread.start()
     anchor, _ = start_anchor(args)
@@ -116,7 +143,7 @@ def run_requester(*, config, mode, args, detector, manifest_digest, run_hex, tra
                     jpeg=jpegs[job["observation_id"]], release_ns=release)
                 if requester.offer(obs, job["jpeg_sha256"]):
                     pool.submit(route, obs)
-            if not requester.wait_idle(args.drain_timeout_ms / 1000):
+            if not requester.drain(args.drain_timeout_ms / 1000):
                 outcome = "disrupted"
     finally:
         stopping.set()

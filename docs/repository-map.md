@@ -9,7 +9,7 @@ A quick orientation for people and agents. Read this before searching the tree. 
 | `src/` | Implementation, installed as the `fleetmesh` package (`package-dir` in `pyproject.toml`). |
 | `manifests/` | Pinned JSON for models, labels and the COCO smoke subset. Packaged as `fleetmesh.manifests`. |
 | `tests/` | Workstation unit tests (`python -m unittest discover tests`). |
-| `configs/` | Run configuration templates. `week2-test-profile.template.json` is all nulls until the owner approves a profile. |
+| `configs/` | Run configuration templates. `week2-test-profile.template.json`, `week3-policy.template.json` and `week3-board-plan.template.json` are all nulls until the owner approves a profile. |
 | `docs/` | Public guides and the Checkpoint 1 documents. |
 | `runs/` | Local evidence, one directory per run ID. Ignored by Git. |
 | `artifacts/` | Downloaded model and dataset files. Ignored by Git. |
@@ -21,12 +21,23 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 
 | Module | Role |
 | --- | --- |
-| `__main__.py` | CLI entry (`python -m fleetmesh`). Subcommands: `fetch`, `local`, `provider-probe`, `helper` (Week 2: `--config`, `--run-id`, `--closed-runs-file`, optional fault plan), `requester` (Week 2), `remote`, `compare`. |
+| `__main__.py` | CLI entry (`python -m fleetmesh`). Subcommands: `fetch`, `local`, `provider-probe`, `helper` (Week 2: `--config`, `--run-id`, `--closed-runs-file`, optional fault plan; Week 3: `--guard`, `--policy-config`), `requester` (Week 2 `--mode`, or Week 3 `--policy` with `--policy-config` and `--start-at-unix-ns`), `remote`, `compare`. |
 | `detector.py` | Shared YOLOX ONNX Runtime path: JPEG decode, preprocessing, inference, score bounds and clipping, NMS. Used by requester and helper. |
 | `rpc.py` | Unary gRPC transport: identity, response validation, the helper `InferenceService` (entry pipeline, ingress counter, worker threads, waiters, drain) around the coordinator, `serve`, and the client `call_attempt`. |
-| `requester_core.py` | Week 2 Pi requester state machine: `Observation` (R, D, F, C, single commit), `LocalLane`, reserve, retry gate, fallback, fixed `RoutePolicy`, terminal reasons. Injected clock, transport, validator and local executor. |
+| `requester_core.py` | Week 2 Pi requester state machine (Week 3 adds the policy call, parallel branches, withdraw and the lane drain): `Observation` (R, D, F, C, single commit), `LocalLane`, reserve, retry gate, fallback, fixed `RoutePolicy`, terminal reasons. Injected clock, transport, validator and local executor. |
 | `requester.py` | Week 2 requester runtime: run channel `RpcTransport`, in-flight pool, local worker threads, schedule release, trace (`python -m fleetmesh requester`). |
-| `fake_detector.py` | Deterministic weight-free detector for workstation loopback tests (`helper --detector fake`, needs `--allow-fault-injection`). |
+| `policy.py` | Week 3 Pi policy engine: `ReplyTimingTracker`, `RouteCostEstimator`, `RouteView`/`Placement`, policies B0 to B5 and the separate `seq-nano` and `par-nano` variants. |
+| `policy_config.py` | Week 3 strict loader for the policy settings file (`configs/week3-policy.template.json`, all nulls). Placeholders only, nothing frozen. |
+| `guards.py` | Week 3 helper guards: `TrackingGuard`, B3 `FixedAllowanceGuard`, B4 `ForegroundGuard` and the `ForegroundStateReceiver` (loopback UDP). Run under the coordinator lock. |
+| `foreground.py` | Week 3 Jetson foreground stream (`python -m fleetmesh.foreground`): pure core (schedule, admission, Week 1 miss rule, snapshots) plus the threaded runtime, state publisher and CLI. Separate process, schema-v1 `foreground_*` events. |
+| `fake_device.py` | Week 3 workstation fake-service model (`python -m fleetmesh.fake_device`): a shared FIFO device so fake borrowed and foreground work contend. Test-only, never a result. |
+| `fake_detector.py` | Deterministic weight-free detector for workstation loopback tests (`helper --detector fake`, needs `--allow-fault-injection`). Week 3 adds a Nano manifest identity, deterministic per-JPEG jitter and a shared fake device. |
+| `policy_scenarios.py` | Week 3 workstation scenario catalog as data: fixture runtime and policy profiles, fake service times, schedules, P0 to P5, VS, VP1 to VP3, the C1 allowance grid and the C2 guard-check pairs. Test-only values, never settings. |
+| `policy_check.py` | Week 3 trace invariants (`python -m fleetmesh.policy_check`): runs the Week 2 `trace_check` and adds policy, guard, parallel and foreground rules. |
+| `evaluation.py` | Week 3 evaluation harness (`python -m fleetmesh.evaluation`): `score`, `summarize`, `foreground`, `pair`, `sweep`, `split`, `manifest`, `quality` (C4 gated on an approved split). Rates over all offered, paired foreground deltas, no selection. |
+| `policy_boards.py` | Week 3 resumable board driver behind `policy_runs boards`: plan and deployment handling, preflight (exit 3), per-arm clock rules, budget gate (exit 4), resume with `-a1` repeats, and a loopback stand-in. Written, not run on the boards. |
+| `policy_runs.py` | Week 3 workstation driver (`python -m fleetmesh.policy_runs workstation`): per-arm processes (fake device, helper, foreground, requester), checker, C1 sweep and C2 guard check, labelled harness exercised. |
+| `reproduce.py` | Evidence reproduction (`python -m fleetmesh.reproduce`): recomputes every headline claim from the raw traces in `runs/`, compares it with the quoted numbers (PASS or MISMATCH), writes `reproduction.json` and `.md`, exits non-zero on a mismatch or missing evidence. See `docs/reproducibility.md`. |
 | `inference.proto` | Wire contract. Matches `docs/checkpoint-1/architecture-and-contracts.md`. |
 | `artifacts.py` | Manifest loading, SHA-256 checks, download and materialize of models and COCO inputs. |
 | `profiling.py` | Week 1 profiling CLI (`python -m fleetmesh.profiling`). Subcommands: `select`, `schedule`, `model`, `foreground`, `remote`, `summarize`, `pair`. A Week 1 tool: it needs the Week 1 helper revision (`c0c22b3`), not the Week 2 helper. |
@@ -42,13 +53,14 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `trace_check.py` | Week 2 trace checker (`python -m fleetmesh.trace_check --pi --jetson [--proxy] --expect`): verifies Pi, helper and proxy traces against the contract, counts `unobserved_send`, writes `check.json`. |
 | `acceptance.py` | Week 2 drivers (`python -m fleetmesh.acceptance`): `workstation` (build check, unit tests, loopback scenarios, checker) and `boards` (ssh suite with a live-helper preflight and a default CORE set; not yet run on hardware), plus the `reconnect-probe` and `overshoot-probe` preflight probes. |
 | `acceptance_scenarios.py` | Week 2 scenario catalog as data: config overrides, fault plans, proxy and probe scripts, schedules, expectations, board IDs and repeats. |
-| `helper_admission.py` | Week 2 pure helper state machine: run gate, dedup ledger, result cache, bounded FIFO, admission, worker step, waiter send check, guard hooks. Driven by an injected clock and detector. Public transitions run under one lock. |
+| `helper_admission.py` | Week 2 pure helper state machine: run gate, dedup ledger, result cache, bounded FIFO, admission, worker step, waiter send check, guard hooks. Driven by an injected clock and detector. Public transitions run under one lock. Week 3 guards get the in-lock time, `on_dispatch` and `guard` trace events. |
 
 ## Documents
 
 | Document | Use it for |
 | --- | --- |
 | `docs/runtime-acceptance.md` | Running and reading the Week 2 trace checker, fault tools and the workstation and board acceptance drivers. |
+| `docs/policy-evaluation.md` | Running and reading the Week 3 policy harness, the sweep and guard check, the metrics and what is not run. |
 | `docs/testbed-setup.md` | Board preparation, static Ethernet, helper restriction, artifact checks, matched smoke, provider proof. |
 | `docs/performance-profiling.md` | Deployment record, clock alignment, input pinning, warm service profiling, remote load replay, paired foreground trials. |
 | `docs/checkpoint-1/specification.md` | Scope, requirements, acceptance evidence. |
@@ -62,6 +74,7 @@ python -m pip install -r requirements-cpu.txt   # CPU environment
 python -m pip install -e .                      # builds gRPC stubs
 python -m unittest discover tests               # workstation tests
 python -m fleetmesh.acceptance workstation      # Week 2 workstation acceptance run (writes runs/)
+python -m fleetmesh.policy_runs workstation     # Week 3 policy harness run (fake-service model, writes runs/)
 python -m fleetmesh --help
 python -m fleetmesh.profiling --help
 ```

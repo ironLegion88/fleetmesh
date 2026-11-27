@@ -94,8 +94,10 @@ class InferenceService(binding.InferenceServiceServicer):
     `faults` an optional helper-side FaultInjector. The coordinator holds all state under its lock.
     """
 
-    def __init__(self, detector, pi_ip, helper, shared, gate, emit, faults=None, clock=monotonic_ns, guard=None):
+    def __init__(self, detector, pi_ip, helper, shared, gate, emit, faults=None, clock=monotonic_ns, guard=None,
+                 receiver=None):
         self.detector, self.helper, self.shared = detector, helper, shared
+        self.receiver = receiver            # optional foreground state receiver, stopped at shutdown
         self.pi_ip = str(ipaddress.IPv4Address(pi_ip))
         self.emit, self.faults, self.clock = emit, faults, clock
         self.gate = gate
@@ -134,6 +136,8 @@ class InferenceService(binding.InferenceServiceServicer):
         return True
 
     def shutdown(self):
+        if self.receiver is not None:
+            self.receiver.stop()
         self._stop.set()
         for _ in self._threads:
             self._tokens.release()
@@ -357,7 +361,7 @@ class HelperServer:
         return self.server.wait_for_termination(timeout)
 
 
-def serve(detector, address, port, pi_ip, helper, shared, gate, emit, faults=None, guard=None):
+def serve(detector, address, port, pi_ip, helper, shared, gate, emit, faults=None, guard=None, receiver=None):
     target = endpoint(address, port)
     endpoint(pi_ip, port)
     if address == pi_ip and not ipaddress.IPv4Address(address).is_loopback:
@@ -368,7 +372,7 @@ def serve(detector, address, port, pi_ip, helper, shared, gate, emit, faults=Non
     server = grpc.server(ThreadPoolExecutor(max_workers=handlers),
                          options=(*transport_options(shared.max_jpeg_bytes), ("grpc.so_reuseport", 0)),
                          maximum_concurrent_rpcs=handlers)
-    service = InferenceService(detector, pi_ip, helper, shared, gate, emit, faults, guard=guard)
+    service = InferenceService(detector, pi_ip, helper, shared, gate, emit, faults, guard=guard, receiver=receiver)
     binding.add_InferenceServiceServicer_to_server(service, server)
     server.add_insecure_port(target)
     service.start()
@@ -404,6 +408,15 @@ def request_proto_size(jpeg, identity, remaining_validity_ns):
     return wire.InferRequest(identity=identity, jpeg=jpeg, remaining_validity_ns=remaining_validity_ns).ByteSize()
 
 
+def _ok_attempt(response, start, end, size):
+    disposition = origin = None
+    if response.HasField("disposition") and response.disposition in DISPOSITIONS:
+        disposition = wire.WorkDisposition.Name(response.disposition)
+    if response.HasField("origin_attempt_number"):
+        origin = response.origin_attempt_number
+    return Attempt(AttemptOutcome.ok(), response, start, end, size, response.ByteSize(), disposition, origin)
+
+
 def call_attempt(channel_or_stub, jpeg, identity, *, timeout_ns, remaining_validity_ns, wait_for_ready=False,
                  clock=monotonic_ns):
     """Send one attempt and classify the result. The caller validates an OK response and applies retry policy."""
@@ -416,13 +429,41 @@ def call_attempt(channel_or_stub, jpeg, identity, *, timeout_ns, remaining_valid
         response = stub.Infer(request, timeout=timeout_ns / 1e9, wait_for_ready=wait_for_ready)
     except grpc.RpcError as exc:
         return Attempt(classify_rpc_error(exc, identity), None, start, clock(), size)
-    end = clock()
-    disposition = origin = None
-    if response.HasField("disposition") and response.disposition in DISPOSITIONS:
-        disposition = wire.WorkDisposition.Name(response.disposition)
-    if response.HasField("origin_attempt_number"):
-        origin = response.origin_attempt_number
-    return Attempt(AttemptOutcome.ok(), response, start, end, size, response.ByteSize(), disposition, origin)
+    return _ok_attempt(response, start, clock(), size)
+
+
+class AttemptHandle:
+    """A started attempt that the requester may cancel (Week 3 parallel variant). `result()` blocks until the
+    call ends and returns the same classified `Attempt` as `call_attempt`. A client cancel classifies as
+    CANCELLED from source `library`; `cancel_requested` tells the requester the cancel was its own."""
+
+    def __init__(self, future, identity, size, start, clock):
+        self._future, self._identity, self._size, self._start, self._clock = future, identity, size, start, clock
+        self.cancel_requested = False
+
+    def cancel(self):
+        self.cancel_requested = True
+        self._future.cancel()
+
+    def result(self):
+        try:
+            response = self._future.result()
+        except (grpc.RpcError, grpc.FutureCancelledError) as exc:
+            error = exc if isinstance(exc, grpc.RpcError) else self._future   # a cancelled future is an RpcError
+            return Attempt(classify_rpc_error(error, self._identity), None, self._start, self._clock(), self._size)
+        return _ok_attempt(response, self._start, self._clock(), self._size)
+
+
+def start_attempt(channel_or_stub, jpeg, identity, *, timeout_ns, remaining_validity_ns, wait_for_ready=False,
+                  clock=monotonic_ns):
+    """Start one attempt and return a cancellable handle. `call_attempt` remains for non-cancelling callers."""
+    stub = (binding.InferenceServiceStub(channel_or_stub) if hasattr(channel_or_stub, "unary_unary")
+            else channel_or_stub)
+    request = wire.InferRequest(identity=identity, jpeg=jpeg, remaining_validity_ns=remaining_validity_ns)
+    size = request.ByteSize()
+    start = clock()
+    future = stub.Infer.future(request, timeout=timeout_ns / 1e9, wait_for_ready=wait_for_ready)
+    return AttemptHandle(future, identity, size, start, clock)
 
 
 def unary_inference(stub, jpeg, identity, timeout_ns, class_count):

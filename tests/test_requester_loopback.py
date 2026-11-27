@@ -10,12 +10,13 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import uuid
 
 from PIL import Image
 
-from fleetmesh.fake_detector import FakeDetector
+from fleetmesh.fake_detector import NANO_MANIFEST_DIGEST, FakeDetector
 from fleetmesh.faults import FaultInjector, deterministic_request_id, parse_plan
 from fleetmesh.helper_admission import RunGate
 from fleetmesh.rpc import serve
@@ -33,6 +34,17 @@ CONFIG = {
                "ingress_limit": 8, "ingress_headroom": 2, "waiter_limit": 2, "dedup_max_keys": 64,
                "cache_max_entries": 8, "cache_max_bytes": 100000, "max_detections": 100, "max_rpc_remaining_ms": 60000},
     "shared": {"max_jpeg_bytes": 100000, "max_pixels": 10000},
+}
+
+
+POLICY_CONFIG = {
+    "status": "test-provisional",
+    "estimator": {"feedback_window": 3, "feedback_min_samples": 1, "feedback_quantile_permille": 1000,
+                  "feedback_stale_ms": 60000},
+    "variants": {"nano_service_estimate_ms": 30},
+    "b3": {"window_ms": 1000, "service_estimate_ms": 40, "allowance_ms": 200},
+    "b4": {"service_estimate_ms": 40, "stale_ms": 80, "foreground_service_estimate_ms": 30, "margin_ms": 5},
+    "foreground": {"deadline_ms": 100, "publish_interval_ms": 25, "in_flight_cap": 2, "state_port": 47600},
 }
 
 
@@ -94,16 +106,17 @@ class RequesterLoopbackTests(unittest.TestCase):
         return server
 
     def run_requester(self, mode, offsets_ms=(0, 30, 60), config=None, port=None, timeout=90, plan=None,
-                      run_hex=RUN_HEX):
+                      run_hex=RUN_HEX, policy=None, policy_config=None, extra=()):
         work = Workspace(Path(self.tmp.name), offsets_ms) if not hasattr(self, "work") else self.work
         self.work = work
         cfg = Path(self.tmp.name) / "config.json"
         cfg.write_text(json.dumps(config or CONFIG))
         command = [sys.executable, "-m", "fleetmesh", "--root", str(work.root), "requester", "--site", "workstation",
-                   "--revision", "test", "--config", str(cfg), "--mode", mode, "--dataset", str(work.dataset),
+                   "--revision", "test", "--config", str(cfg), *self.route_args(mode, policy, policy_config), "--dataset", str(work.dataset),
                    "--schedule", str(work.schedule), "--run-id", run_hex, "--target-ip", PI, "--port",
                    str(port or free_port()), "--detector", "fake", "--allow-fault-injection",
                    "--transport-path", "loopback", "--start-delay-ms", "400"]
+        command += list(extra)
         if plan:
             path = Path(self.tmp.name) / "pi-plan.json"
             path.write_text(json.dumps(plan))
@@ -120,6 +133,13 @@ class RequesterLoopbackTests(unittest.TestCase):
         self.assertEqual(len(set(offers)), len(offers))
         self.assertEqual(rows[-1]["outcome"], "completed")
         return rows, {t["request_id"]: t for t in terminals}
+
+    def route_args(self, mode, policy, policy_config):
+        if policy is None:
+            return ["--mode", mode]
+        path = Path(self.tmp.name) / "policy.json"
+        path.write_text(json.dumps(policy_config or POLICY_CONFIG))
+        return ["--policy", policy, "--policy-config", str(path)]
 
     def test_success_in_each_mode(self):
         wire_ids = set()
@@ -182,6 +202,42 @@ class RequesterLoopbackTests(unittest.TestCase):
         rows, terminals = self.run_requester("remote", offsets_ms=(0, 5, 10), port=port, config=cfg)
         reasons = sorted(t["reason"] for t in terminals.values())
         self.assertEqual(reasons, ["REQUESTER_OVERFLOW", "REQUESTER_OVERFLOW", "SUCCESS"])
+
+    def test_b2_moves_to_local_after_slow_replies(self):
+        port = free_port()
+        self.start_helper(port, service_ms=150)
+        cfg = config_with(local_service_estimate_ms=50, remote_attempt_estimate_ms=20)    # local 55 ms, remote 25 ms
+        rows, terminals = self.run_requester(None, offsets_ms=(0, 400, 800, 1200), port=port, config=cfg,
+                                             policy="B2")
+        initial = [r for r in rows if r["event_type"] == "placement" and r["phase"] == "initial"]
+        self.assertEqual([r["decision"] for r in initial], ["remote", "local", "local", "local"])
+        self.assertEqual([r["estimate_source"] for r in initial], ["missing", "recent", "recent", "recent"])
+        self.assertGreater(initial[1]["remote_estimate_ns"], initial[1]["local_estimate_ns"])
+        self.assertTrue(all(t["reason"] == "SUCCESS" for t in terminals.values()))
+        self.assertEqual((rows[0]["mode"], rows[0]["policy"], rows[0]["guard"], rows[0]["local_model"]),
+                         ("policy", "B2", "common", "tiny"))
+        self.assertEqual(len([r for r in rows if r["event_type"] == "rpc_start"]), 1)
+
+    def test_parallel_cancel_reaches_helper_as_call_cancelled(self):
+        port = free_port()
+        self.start_helper(port, service_ms=1000)        # the RPC reaches the helper well before the local win
+        rows, terminals = self.run_requester(None, offsets_ms=(0,), port=port, policy="par-nano",
+                                             extra=("--fake-service-ms", "250"))
+        (terminal,) = terminals.values()
+        self.assertEqual((terminal["reason"], terminal["winner_route"], terminal["winner_model"]),
+                         ("SUCCESS", "local", "nano"))
+        self.assertEqual(terminal["winner_model_manifest_sha256"], NANO_MANIFEST_DIGEST.hex())
+        (end,) = [r for r in rows if r["event_type"] == "rpc_end"]
+        self.assertEqual((end["status"], end["status_source"], end["requester_cancelled"]),
+                         ("CANCELLED", "library", True))
+        self.assertEqual(len([r for r in rows if r["event_type"] == "rpc_start"]), 1)
+        self.assertEqual(rows[0]["local_model"], "nano")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not any(
+                f.get("failure_reason") == "CALL_CANCELLED" for _, f in self.helper_events):
+            time.sleep(0.05)
+        self.assertTrue(any(f.get("failure_reason") == "CALL_CANCELLED" for _, f in self.helper_events),
+                        self.helper_events)
 
 
 if __name__ == "__main__":

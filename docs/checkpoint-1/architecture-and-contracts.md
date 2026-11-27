@@ -479,6 +479,159 @@ Relations the loader enforces: `waiter_limit <= ingress_limit` (each live waiter
 
 The derivation rule and evidence for each value belong to the profile approval, recorded with the run IDs in the commissioning record of the [implementation and evaluation plan](implementation-and-evaluation-plan.md). Acceptance run parameters, such as the E4 time scale, boundary margin, repeats, connect allowance and proxy delay, are approved with the same package.
 
+### Week 3 policy details
+
+Status: implemented on `feat/week-three-policies`, workstation-tested only. Every setting below is a placeholder loaded from configuration. Nothing here is frozen, and no value is approved for held-out comparisons. Durations are integer ns on the acting node's monotonic clock; `t` is a fresh clock read and `<` never becomes `≤`. No cross-host timestamp subtraction is used.
+
+#### Policy interface
+
+`Requester.handle(obs)` builds a `RouteView` at a fresh `t`, calls `policy.initial(view)` and executes the returned `Placement`. The Week 2 retry gate, reserve, fallback recheck, commit and terminal logic are unchanged and shared. The Week 2 modes `local`, `remote` and `remote-fallback` keep the fixed `RoutePolicy` path with their exact behavior and `estimate_source` `fixed`.
+
+```text
+RouteView: t, cutoff_ns (C), lane_pending, lane_active, lane_has_capacity,
+           local_estimate_ns, reply_estimate_ns, remote_estimate_ns,
+           estimate_source, estimate_age_ns, feedback_samples,
+           reserve_ns = reserve_dispatch(t)        (0 when the policy has no sequential fallback)
+           caller_wait_ns = C - reserve_ns - t     (time available to a remote attempt)
+           remote_available
+Placement: decision in {local, remote, parallel, skip}, reason, eligible (routes), excluded (route -> reason)
+Policy:    name, rule, guard, fallback_allowed, uses_reserve (= fallback_allowed), parallel, local_model
+```
+
+Exactly one `placement` event with `phase=initial` carries the policy fields for each routed observation. A `parallel` decision emits that event first; the two branches then emit `placement` events with `phase=parallel`. For a Week 3 policy, `placement` events of other phases omit `estimate_source`.
+
+#### Route-cost estimator and reply-timing tracker
+
+```text
+est_local(t)  = ceil((pending + active + 1) / LOCAL_WORKERS) x S_local + VALIDATION_ESTIMATE
+                (the Week 2 local reserve form; S_local is the Tiny or the Nano service estimate)
+samples       = (end_ns, rpc_ns) for every remote attempt whose canonical status is OK, measured on the Pi
+fresh(t)      = the newest FEEDBACK_WINDOW samples with t - end_ns < FEEDBACK_STALE   (age equal to the limit is stale)
+reply(t)      = nearest_rank(rpc_ns over fresh(t), FEEDBACK_QUANTILE)  if |fresh(t)| >= FEEDBACK_MIN_SAMPLES
+              = REMOTE_ATTEMPT_ESTIMATE                                  otherwise (conservative calibrated value)
+est_remote(t) = reply(t) + VALIDATION_ESTIMATE
+estimate_source = recent | stale (OK samples exist but too few fresh) | missing (no OK sample yet)
+estimate_age_ns = t - newest OK end_ns (absent when missing)
+nearest_rank(x, q) = sorted(x)[ceil(q x n / 1000) - 1], q in 1..1000 (1000 is the maximum)
+```
+
+Refusals and transport failures return quickly and would bias the estimate downward, so they are traced but never recorded. The tracker is thread-safe because `rpc_end` events can arrive out of order. The retry gate keeps its Week 2 form `t + REMOTE_ATTEMPT_ESTIMATE < C - reserve_dispatch(t)`; Week 3 replaces only the initial route decision.
+
+#### Placement rules
+
+```text
+local base-eligible   <=> lane_has_capacity and t < C                 else LOCAL_QUEUE_LIMIT | CUTOFF_PASSED
+remote base-eligible  <=> remote_available and caller_wait_ns > 0     else REMOTE_UNAVAILABLE | CALLER_WAIT_EXHAUSTED
+local screen          <=> t + est_local(t) < C                        else LOCAL_ESTIMATE_LATE
+remote screen         <=> t + reply(t) < C - reserve_ns               else REMOTE_ESTIMATE_LATE
+fastest(set)          =   the route with the smaller completion estimate; a tie goes to local
+remote_available      <=> the run has a channel and its connectivity state is not SHUTDOWN
+```
+
+A channel in `TRANSIENT_FAILURE` stays remote-eligible, as in Week 2. Whether that should change during an outage is an open owner decision and is not implemented.
+
+| Policy | Initial decision | Fallback | Helper guard |
+| --- | --- | --- | --- |
+| B0 | Always local. Enqueue refusals end as `CUTOFF_PASSED` or `LOCAL_QUEUE_LIMIT`. | None | none |
+| B1 | Always remote, no reserve, one budget-gated retry on `UNAVAILABLE`. | None | `common` |
+| B2 | `fastest` over base-eligible routes, no cutoff screen. None eligible gives `NO_FEASIBLE_ROUTE`. | Sequential Tiny | `common` |
+| B3 | `fastest` over routes that are base-eligible and pass their screen. | Sequential Tiny | `fixed-allowance` |
+| B4 | The same rule object as B3 (`shared-placement`), only the name and guard differ. | Sequential Tiny | `foreground` |
+| B5 | Remote if base-eligible, else local if base-eligible and screened, else `NO_FEASIBLE_ROUTE`. | Sequential Tiny | `common` |
+
+A local initial attempt is terminal under B2 to B5: no remote attempt follows it. Remote decisions under B2 to B5 compute the reserve and caller-wait limit exactly as Week 2 `remote-fallback`. New terminal reasons: `NO_FEASIBLE_ROUTE` (no route eligible at the initial decision; B2 to B5 and `par-nano`) and `ALL_ROUTES_FAILED` (`par-nano` only: both branches ended without a commit). `CUTOFF_PASSED` and `LOCAL_QUEUE_LIMIT` also cover a local initial decision that loses a capacity race before the enqueue.
+
+#### Fallback variants (separate from the six-policy comparison)
+
+- `seq-nano`: remote Tiny first, then one local Nano fallback with the Week 2 `remote-fallback` mechanics. The lane runs Nano and the reserve uses the Nano service estimate. `app_terminal` records `winner_model=nano` and `winner_model_manifest_sha256`.
+- `par-nano`: at the initial decision one local Nano attempt is enqueued if local is base-eligible (no estimate screen) and the remote Tiny route starts if it is base-eligible (no reserve, timeout `C - t_s`, one budget-gated retry on `UNAVAILABLE`). The first candidate to pass validation and commit strictly before `C` wins.
+  - A local win cancels the in-flight RPC through a cancellable call handle. `rpc_end` carries `status=CANCELLED`, `status_source=library` and `requester_cancelled=true`. A cancel never triggers a retry. The helper sees `CALL_CANCELLED`, and its running work stays charged through physical completion.
+  - A remote win withdraws the local item if it is still queued (`queue` with `action=withdraw`). A running item finishes and is traced with `committed=false`.
+  - A remote refusal leaves the local branch running. The observation ends with `ALL_ROUTES_FAILED` only after both branches ended without a commit. When only one branch was eligible (the other route was excluded at the initial decision), that single branch failing also ends the observation with `ALL_ROUTES_FAILED` rather than the route's own reason; the failed branch's own events carry the specific cause.
+  - The run drain waits for the local lane to go idle, so losing work is traced before `run_end`.
+
+#### Helper guard hooks
+
+The coordinator's guard hooks gain the in-lock time without a wire change. A guard with `timed = True` receives `reserve(key, t)` and `recheck(key, t)`, where `t` is the same clock read the admission or dispatch decision uses, so boundary tests are exact. It also receives `on_dispatch(key, dispatch_ns)` when the entry becomes `RUNNING`, `charge(key, dispatch_ns, physical_done_ns)` at completion and `release(key)` on every exit of a reserved entry that never dispatched (head expiry or guard refusal). `detail()` returns the last decision's trace fields, and the coordinator emits one `guard` event per action: `reserve`, `refuse`, `recheck`, `recheck_refuse`, `dispatch`, `charge`, `release`. A guard without `timed` (`CommonGuard`, the default) keeps the Week 2 calls and emits no `guard` events, so a helper started with `--guard common` traces exactly as in Week 2. Guards run under the coordinator lock and never block. `TrackingGuard` keeps the borrowed-work view both guards need: queued keys with their reservation, active keys with `dispatch_ns`, and completed charges `(physical_done_ns, service_ns)`.
+
+#### B3 fixed rolling service-time allowance
+
+```text
+E3 = b3.service_estimate, A3 = b3.allowance, W3 = b3.window
+usage(t) = sum(queued E3)
+         + sum(active max(E3, t - dispatch_ns))                      (a running reservation never drops below elapsed service)
+         + sum(service_ns of charges with t - W3 < physical_done_ns <= t)   (the window start boundary is excluded)
+reserve(key, t):  refuse FIXED_ALLOWANCE if usage(t) + E3 > A3, else record the key as queued at E3
+recheck(key, t):  refuse FIXED_ALLOWANCE if usage(t) > A3                 (the key's own E3 is already counted)
+on_dispatch:      queued -> active with dispatch_ns
+charge(key,d,p):  active -> charge (p, p - d); the reservation is replaced by the actual service
+release(key):     drop the queued reservation
+```
+
+Equality is allowed: `usage = A3` is admitted, and with `A3 = 0` every new key is refused. `guard` events carry `usage_ns`, `allowance_ns`, `window_ns`, `estimate_ns` and, at charge, `service_ns` and `overrun_ns = max(0, service_ns - E3)`.
+
+#### B4 foreground-informed guard
+
+The foreground process publishes snapshots with `sample_ns`, `seq`, `boot_id`, the unfinished admitted jobs (`release_ns`, `deadline_ns`, `state` queued or running, `remaining_ns`) and the next scheduled release strictly after `sample_ns`. A queued job's `remaining_ns` is `foreground_service_estimate`; a running job's is `max(estimate - (sample_ns - start_ns), 0)`. The guard does not age `remaining_ns` by the sample age, the conservative choice.
+
+```text
+E4 = b4.service_estimate, M4 = b4.margin, STALE4 = b4.stale
+stale(t)  <=> no snapshot or t - sample_ns >= STALE4                 -> refuse STALE_FOREGROUND_STATE (age is 0 if the sample is newer than t)
+committed(t) at admission = sum(queued E4) + sum(active max(E4 - (t - dispatch_ns), 0))
+committed(t) at dispatch  = sum(active max(E4 - (t - dispatch_ns), 0))     (the candidate is the FIFO head)
+cursor = t + committed(t) + E4 + M4                                  (the candidate counted once)
+for job in (unfinished jobs + next release) sorted by release_ns:    (the next release has remaining = foreground_service_estimate)
+    cursor = max(cursor, job.release_ns) + job.remaining_ns
+    require cursor < job.deadline_ns                                 -> otherwise refuse FOREGROUND_RISK
+```
+
+The guard traces the binding job (`binding_release_ns`, `binding_deadline_ns`), `min_slack_ns` when every job fits or `deficit_ns = cursor - deadline` when one fails, `committed_ns`, `sample_ns`, `sample_age_ns`, `fg_backlog` and `snapshot_seq`. It rechecks immediately before dispatch against the then-latest snapshot; a refusal closes the entry without dispatch and releases it (`queue` with `action=guard_refuse`). The timeline is serial, as approved, while the measured GPU runs borrowed and foreground work concurrently, so B4 is conservative on hardware. `STALE4` must not exceed the foreground schedule's minimum release gap, so at most one release can occur unobserved after a sample; the foreground process refuses to start otherwise, and the policy loader enforces `STALE4 > publish interval`.
+
+#### Foreground stream and state channel
+
+`python -m fleetmesh.foreground` is a separate process with its own detector session and a node role of `jetson`. It replays a seeded `profiling schedule` file from the shared start anchor with the Week 1 semantics: one worker, an in-flight cap counting queued and running jobs, every admitted job run to completion. A job is `on_time` only if it completes strictly before its deadline; otherwise it is `missed` with reason `LATE`, `OVERFLOW` (the cap was full at release; the job never runs) or `EXECUTION_FAILED`. It publishes a snapshot after every release, start and completion and every `publish_interval`, as compact JSON of at most 2 KB over UDP to `127.0.0.1:state_port` (UDP loopback works on Windows and Linux). The helper's `ForegroundStateReceiver` accepts only loopback sources and its own `boot_id` (so both processes share one monotonic clock), ignores `seq` at or below the last accepted value and malformed or oversize datagrams, and keeps only the latest snapshot. `--script` (canned snapshots at set times, no jobs) and `--pause-publish-ms FROM:TO` are test-only and inert without `--allow-fault-injection`. Deliberate deviation: `--pause-publish-ms` is a foreground flag, not a `faults.py` hook, because the foreground process has no fault plan or request IDs; the gate is the same `--allow-fault-injection` flag, and `run_start.limits` records the pause window, the script size and the fake-model settings so a paused or scripted arm is identifiable from its trace. In script mode the live heartbeat is off and the canned snapshots go through the publisher's lock and sequence. The next release in a snapshot is the first unreleased schedule index. The worst-case snapshot (in-flight cap plus a next release) must fit 2 KB, checked at startup; an encode failure ends the run as `disrupted` with `SNAPSHOT_ENCODE_FAILED`. `--resource-sample-ms` with `--resource-files` (a private deployment file naming sysfs paths) emits best-effort `resource_sample` events.
+
+#### Workstation fake-service model
+
+`python -m fleetmesh.fake_device --port P --concurrency K` is a loopback TCP server: each request carries a service time and blocks until a FIFO slot among `K` is free and the time has elapsed. `FakeDetector` gains `device=(host, port)` and a deterministic per-JPEG jitter, `service = base + digest[0] % (jitter + 1)` ms. The helper and the fake foreground share one device with `K = 1`, so borrowed work delays foreground work, which reproduces a serial device on purpose. The Pi lane's fake detector sleeps locally. The model exists to exercise the guards, the sweep and the pairing pipeline; it is not FleetMesh behavior and is never cited as a result.
+
+#### Policy configuration
+
+Policy settings live in a separate strict JSON file loaded by every node (the helper and foreground read it through `--policy-config`) (`src/policy_config.py`, template `configs/week3-policy.template.json`, all nulls so it cannot load). The Week 2 runtime profile and its digest are untouched. The loader rejects unknown, missing, null, boolean, non-integer and below-minimum values. `status` is `test-provisional` or `approved`.
+
+| Section | Field | Unit | Minimum |
+| --- | --- | --- | --- |
+| `estimator` | `feedback_window`, `feedback_min_samples` | count | 1 |
+| `estimator` | `feedback_quantile_permille` | count | 1 (maximum 1000) |
+| `estimator` | `feedback_stale_ms` | ms | 1 |
+| `variants` | `nano_service_estimate_ms` | ms | 1 |
+| `b3` | `window_ms`, `service_estimate_ms` | ms | 1 |
+| `b3` | `allowance_ms` | ms | 0 |
+| `b4` | `service_estimate_ms`, `stale_ms`, `foreground_service_estimate_ms` | ms | 1 |
+| `b4` | `margin_ms` | ms | 0 |
+| `foreground` | `deadline_ms`, `publish_interval_ms` | ms | 1 |
+| `foreground` | `in_flight_cap` | count | 1 |
+| `foreground` | `state_port` | count | 1 (maximum 65535) |
+
+Relations: `feedback_min_samples <= feedback_window` and `b4.stale_ms > foreground.publish_interval_ms`. `run_start` records `policy_config_sha256` and `policy_settings_status`. The requester accepts `--policy` (mutually exclusive with `--mode`), `--policy-config` and `--start-at-unix-ns`.
+
+#### Trace additions (schema version 1, additive)
+
+| Event | Additions |
+| --- | --- |
+| `run_start` | `policy`, `rule`, `guard`, `local_model`, `policy_config_sha256`, `policy_settings_status`, `foreground_schedule_sha256`; `role` value `foreground`; `mode` is `policy` for a policy run |
+| `placement` | `policy`, `local_estimate_ns`, `estimate_age_ns`, `feedback_samples`, `eligible` (list), `excluded` (route to reason); `decision` adds `parallel`; `reason` adds `NO_FEASIBLE_ROUTE`; `estimate_source` values `recent`, `stale`, `missing` |
+| `rpc_end` | `requester_cancelled` |
+| `queue` (requester lane) | `action` adds `withdraw` |
+| `dispatch`, `work_end` (requester lane) | `model` (`tiny` or `nano`) |
+| `app_terminal` | `winner_model_manifest_sha256`; reasons add `NO_FEASIBLE_ROUTE`, `ALL_ROUTES_FAILED` |
+| `guard` (helper) | `request_id`, `guard`, `action`, `reason`, `decision_ns`, `usage_ns`, `allowance_ns`, `window_ns`, `estimate_ns`, `service_ns`, `overrun_ns`, `committed_ns`, `min_slack_ns`, `deficit_ns`, `binding_release_ns`, `binding_deadline_ns`, `sample_ns`, `sample_age_ns`, `fg_backlog`, `snapshot_seq` |
+| `foreground_release` | `schedule_index`, `observation_id`, `jpeg_sha256`, `release_ns`, `deadline_ns`, `handled_ns`, `backlog`, `admitted` |
+| `foreground_terminal` | `schedule_index`, `outcome`, `reason`, `release_ns`, `deadline_ns`, `dispatch_ns`, `physical_done_ns`, `service_ns`, `response_ns`, `decode_ns`, `preprocess_ns`, `onnx_ns`, `postprocess_ns` |
+| `resource_sample` | `source`, `values` (object of nonnegative integers) |
+
+Every `_ns` value stays nonnegative, so signed quantities are split into two fields (`min_slack_ns` and `deficit_ns`). New count fields: `backlog`, `fg_backlog`, `feedback_samples`, `snapshot_seq`.
+
 ### Transport findings from spike S0
 
 Evidence: workstation run `week2-s0-20261126T233726Z` on Windows 11 loopback, Python 3.13.2 and grpcio 1.73.1, with 20 trials per variant. These are workstation results. The Linux boards must reconfirm them in the board session, in the unavailable-before-delivery and reset-after-admission scenarios.

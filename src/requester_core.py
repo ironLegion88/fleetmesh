@@ -12,16 +12,22 @@ The fallback recheck is the unchanged `t + local_reserve(t) < C` and the retry g
 from collections import deque
 from dataclasses import asdict, dataclass, is_dataclass
 import threading
+import time
+
+from .policy import RouteView, local_completion_estimate
 
 MODES = ("local", "remote", "remote-fallback")
 TERMINAL_REASONS = (
     "SUCCESS", "REQUESTER_OVERFLOW", "LOCAL_QUEUE_LIMIT", "CUTOFF_PASSED", "LOCAL_EXPIRED",
     "LOCAL_EXECUTION_FAILED", "CALLER_WAIT_EXHAUSTED", "REMOTE_FAILED", "FALLBACK_INFEASIBLE",
-    "INVALID_RESULT", "LATE_DEADLINE", "LATE_FRESHNESS")
+    "INVALID_RESULT", "LATE_DEADLINE", "LATE_FRESHNESS", "NO_FEASIBLE_ROUTE", "ALL_ROUTES_FAILED")
 
 
 class RoutePolicy:
-    """Week 2: the route is fixed per run. Week 3 replaces `initial` with the estimator."""
+    """Week 2 fixed route per run, kept exactly for the Week 2 modes. Week 3 policies (policy.py) implement
+    `initial(view)` over a `RouteView`; the requester tells the two apart by this class."""
+
+    parallel = False
 
     def __init__(self, mode):
         if mode not in MODES:
@@ -50,6 +56,7 @@ class Candidate:
     model: str
     detections: tuple = ()
     error: str = None           # a failed validation, None when valid
+    manifest_sha256: str = None
 
 
 @dataclass(frozen=True)
@@ -81,6 +88,25 @@ class Observation:
         self.enqueue_ns = None
         self.retry_used = self.fallback_used = False
         self.last_remote_status = self.last_remote_reason = None
+        self.view = self.placement = None   # Week 3: the initial RouteView and Placement
+        self.open_branches = None           # parallel variant: branches that have not ended
+        self.rpc_handle = None              # cancellable remote attempt (parallel variant)
+
+    def begin_branches(self, count):
+        with self.lock:
+            self.open_branches = count
+
+    def branch_ended(self):
+        """A branch ended without a commit. True when none remain open and nothing is terminal."""
+        with self.lock:
+            self.open_branches -= 1
+            return self.open_branches <= 0 and self.terminal is None
+
+    def attach_handle(self, handle):
+        """Register the in-flight RPC. Returns False when the observation is already terminal."""
+        with self.lock:
+            self.rpc_handle = handle
+            return self.terminal is None
 
     @property
     def request_hex(self):
@@ -122,7 +148,7 @@ class LocalLane:
         self.workers, self.max_pending = workers, max_pending
         self._queue = deque()
         self.active = 0
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
 
     def counts(self):
         with self._lock:
@@ -147,9 +173,24 @@ class LocalLane:
             self.active += 1
             return self._queue.popleft()
 
+    def withdraw(self, item):
+        """Remove a queued item. False when a worker already popped it (it then runs to completion)."""
+        with self._lock:
+            try:
+                self._queue.remove(item)
+            except ValueError:
+                return False
+            self._lock.notify_all()
+            return True
+
+    def wait_idle(self, timeout_s=None):
+        with self._lock:
+            return self._lock.wait_for(lambda: not self._queue and self.active == 0, timeout_s)
+
     def done(self):
         with self._lock:
             self.active -= 1
+            self._lock.notify_all()
 
 
 class Requester:
@@ -162,9 +203,16 @@ class Requester:
     """
 
     def __init__(self, config, mode, *, clock, emit, transport=None, validate=None, executor=None,
-                 sleep=None, faults=None, model_name="tiny", policy=None, on_local_ready=None):
+                 sleep=None, faults=None, model_name="tiny", policy=None, on_local_ready=None, estimator=None,
+                 local_model_name=None, remote_manifest_sha256=None, local_manifest_sha256=None):
         self.config, self.mode = config, mode
         self.policy = policy or RoutePolicy(mode)
+        self.estimator = estimator
+        if not isinstance(self.policy, RoutePolicy) and estimator is None:
+            raise ValueError("a Week 3 policy needs a route-cost estimator")
+        self.local_service_ns = estimator.local_service_ns if estimator else config.local_service_estimate_ns
+        self.local_model_name = local_model_name or model_name
+        self.remote_manifest_sha256, self.local_manifest_sha256 = remote_manifest_sha256, local_manifest_sha256
         self.clock, self.emit, self.transport = clock, emit, transport
         self.validate, self.executor, self.sleep = validate, executor, sleep or (lambda ns: None)
         self.faults, self.model_name = faults, model_name
@@ -178,8 +226,8 @@ class Requester:
 
     def local_reserve(self, t):
         pending, active = self.lane.counts()
-        waves = -(-(pending + active + 1) // self.config.local_workers)
-        return waves * self.config.local_service_estimate_ns + self.config.validation_estimate_ns
+        return local_completion_estimate(pending, active, self.config.local_workers, self.local_service_ns,
+                                         self.config.validation_estimate_ns)
 
     def fallback_feasible(self, t, obs):
         return self.lane.has_capacity and t + self.local_reserve(t) < obs.cutoff_ns
@@ -224,28 +272,94 @@ class Requester:
         with self._lock:
             return self._lock.wait_for(lambda: self._in_flight == 0, timeout_s)
 
+    def drain(self, timeout_s=None):
+        """Wait for every terminal, then for the local lane to go idle so losing work is traced first."""
+        deadline = None if timeout_s is None else time.monotonic() + timeout_s
+        if not self.wait_idle(timeout_s):
+            return False
+        return self.lane.wait_idle(None if deadline is None else max(0.0, deadline - time.monotonic()))
+
     # Routing -----------------------------------------------------------------------------------
 
     def handle(self, obs):
         """Start the observation's route. Returns when the remote route ended or a local item is queued."""
-        if self.policy.initial(obs) == "local":
+        if isinstance(self.policy, RoutePolicy):
+            if self.policy.initial(obs) == "local":
+                self._enqueue_local(obs, "initial", "CUTOFF_PASSED", "LOCAL_QUEUE_LIMIT")
+            else:
+                self._remote_route(obs)
+            return
+        view = self.route_view(obs, self.clock())
+        placement = self.policy.initial(view)
+        obs.view, obs.placement = view, placement
+        if placement.decision == "skip":
+            self._placement(obs, "initial", "skip", placement.reason, view.reserve_ns, view.caller_wait_ns)
+            self._finish(obs, "failed", "NO_FEASIBLE_ROUTE")
+        elif placement.decision == "local":
             self._enqueue_local(obs, "initial", "CUTOFF_PASSED", "LOCAL_QUEUE_LIMIT")
-        else:
+        elif placement.decision == "remote":
             self._remote_route(obs)
+        else:
+            self._start_parallel(obs, placement)
+
+    def route_view(self, obs, t):
+        """The read-only view a Week 3 policy decides on, built at the fresh time `t`."""
+        pending, active = self.lane.counts()
+        remote = self.estimator.remote_estimate(t)
+        state = getattr(self.transport, "channel_state", None)
+        available = self.transport is not None and (state is None or state() != "SHUTDOWN")
+        return RouteView(t=t, cutoff_ns=obs.cutoff_ns, lane_pending=pending, lane_active=active,
+                         lane_has_capacity=self.lane.has_capacity,
+                         local_estimate_ns=self.estimator.local_estimate(pending, active),
+                         reply_estimate_ns=remote.reply_ns, remote_estimate_ns=remote.remote_ns,
+                         estimate_source=remote.source, estimate_age_ns=remote.age_ns,
+                         feedback_samples=remote.samples, reserve_ns=self.reserve_dispatch(t, obs),
+                         remote_available=available)
+
+    def _start_parallel(self, obs, placement):
+        """Immediate parallel variant: one local Nano attempt and one remote Tiny route, first valid wins."""
+        obs.begin_branches(len(placement.eligible))
+        self._placement(obs, "initial", "parallel", None, 0, None)
+        if "local" in placement.eligible:
+            self._enqueue_local(obs, "parallel", "CUTOFF_PASSED", "LOCAL_QUEUE_LIMIT")
+        if "remote" in placement.eligible and not obs.done:
+            self._remote_route(obs, "parallel")
 
     def _placement(self, obs, phase, decision, reason=None, reserve=None, wait=None):
         pending, active = self.lane.counts()
+        view, extra = obs.view, {}
+        if view is None:                        # Week 2 modes keep their exact fixed-estimate fields
+            remote_estimate = None if decision == "local" else self.config.remote_attempt_estimate_ns
+            source = "fixed"
+        else:
+            remote_estimate, source = view.remote_estimate_ns, None
+            if phase == "initial":
+                source = view.estimate_source
+                extra = dict(policy=self.policy.name, local_estimate_ns=view.local_estimate_ns,
+                             estimate_age_ns=view.estimate_age_ns, feedback_samples=view.feedback_samples,
+                             eligible=list(obs.placement.eligible), excluded=dict(obs.placement.excluded))
         self.emit("placement", request_id=obs.request_hex, phase=phase, decision=decision, reason=reason,
-                  reserve_ns=reserve, caller_wait_ns=wait,
-                  remote_estimate_ns=None if decision == "local" else self.config.remote_attempt_estimate_ns,
-                  local_pending=pending, local_active=active, estimate_source="fixed",
+                  reserve_ns=reserve, caller_wait_ns=wait, remote_estimate_ns=remote_estimate,
+                  local_pending=pending, local_active=active, estimate_source=source,
                   channel_state=self.transport.channel_state() if self.transport is not None
-                  and hasattr(self.transport, "channel_state") else None)
+                  and hasattr(self.transport, "channel_state") else None, **extra)
 
-    def _remote_route(self, obs):
+    def _send(self, obs, k, timeout, validity, wait_for_ready):
+        """One attempt. Returns (attempt, requester_cancelled or None). Parallel runs use a cancellable handle."""
+        start = getattr(self.transport, "start_attempt", None) if self.policy.parallel else None
+        if start is None:
+            return self.transport.attempt(obs, k, timeout_ns=timeout, remaining_validity_ns=validity,
+                                          wait_for_ready=wait_for_ready), None
+        handle = start(obs, k, timeout_ns=timeout, remaining_validity_ns=validity, wait_for_ready=wait_for_ready)
+        if not obs.attach_handle(handle):
+            handle.cancel()                     # a local result already won
+        attempt = handle.result()
+        return attempt, bool(handle.cancel_requested)
+
+    def _remote_route(self, obs, first_phase="initial"):
         skipped = invalid = False
         for k in (1, 2):
-            phase = "initial" if k == 1 else "retry"
+            phase = first_phase if k == 1 else "retry"
             t_s = self.clock()
             reserve = self.reserve_dispatch(t_s, obs)
             timeout = obs.cutoff_ns - reserve - t_s
@@ -262,15 +376,16 @@ class Requester:
             self.emit("rpc_start", request_id=obs.request_hex, attempt_number=k, wait_for_ready=wait_for_ready,
                       timeout_ns=timeout, remaining_validity_ns=validity,
                       request_proto_bytes=sizer(obs, k, validity) if sizer else None)
-            attempt = self.transport.attempt(obs, k, timeout_ns=timeout, remaining_validity_ns=validity,
-                                             wait_for_ready=wait_for_ready)
+            attempt, cancelled = self._send(obs, k, timeout, validity, wait_for_ready)
             outcome = attempt.outcome
             disposition, origin = getattr(attempt, "disposition", None), getattr(attempt, "origin_attempt", None)
             self.emit("rpc_end", request_id=obs.request_hex, attempt_number=k, status=outcome.status,
                       status_source=outcome.status_source, failure_reason=outcome.failure_reason,
                       detail_flags=list(outcome.detail_flags) or None, disposition=disposition,
                       origin_attempt_number=origin, response_proto_bytes=attempt.response_proto_bytes,
-                      rpc_ns=attempt.end_ns - attempt.start_ns)
+                      rpc_ns=attempt.end_ns - attempt.start_ns, requester_cancelled=cancelled)
+            if self.estimator is not None and outcome.status == "OK":     # refusals and failures never feed it
+                self.estimator.record_reply(attempt.end_ns, attempt.end_ns - attempt.start_ns)
             obs.last_remote_status, obs.last_remote_reason = outcome.status, outcome.failure_reason
             if outcome.status == "OK":
                 if self._deliver_remote(obs, k, attempt):
@@ -293,7 +408,8 @@ class Requester:
         except ValueError as exc:
             detections, error = (), str(exc)
         validation_ns = self.clock() - start
-        self._commit(obs, Candidate("remote", k, self.model_name, detections, error), validation_ns)
+        self._commit(obs, Candidate("remote", k, self.model_name, detections, error, self.remote_manifest_sha256),
+                     validation_ns)
         return error is None
 
     def _commit(self, obs, candidate, validation_ns):
@@ -310,10 +426,39 @@ class Requester:
                   cutoff_ns=obs.cutoff_ns, committed=result.committed)
         if result.final:
             self._emit_terminal(obs)
+        if result.committed and self.policy.parallel:
+            if candidate.route == "local":
+                self._cancel_remote(obs)
+            else:
+                self._withdraw_local(obs)
         return result
+
+    def _cancel_remote(self, obs):
+        """A local result won: cancel the in-flight RPC. The cancel never triggers a retry."""
+        with obs.lock:
+            handle = obs.rpc_handle
+        if handle is not None:
+            handle.cancel()
+
+    def _withdraw_local(self, obs):
+        """A remote result won: drop the queued local item. A running one finishes and is trace-only."""
+        if self.lane.withdraw(obs):
+            pending, active = self.lane.counts()
+            self.emit("queue", request_id=obs.request_hex, action="withdraw", pending=pending, active=active,
+                      work_expiry_ns=obs.cutoff_ns)
+
+    def _route_failed(self, obs, reason):
+        """A route ended without a commit. The parallel variant ends the observation only after both branches."""
+        if obs.open_branches is None:
+            self._finish(obs, "failed", reason)
+        elif obs.branch_ended():
+            self._finish(obs, "failed", "ALL_ROUTES_FAILED")
 
     def _after_remote_failure(self, obs, skipped, invalid):
         if obs.done:
+            return
+        if obs.open_branches is not None:
+            self._route_failed(obs, None)
             return
         if not self.policy.fallback_allowed:
             reason = "CALLER_WAIT_EXHAUSTED" if skipped else "INVALID_RESULT" if invalid else "REMOTE_FAILED"
@@ -339,7 +484,7 @@ class Requester:
         if refusal is not None:
             self.emit("queue", request_id=obs.request_hex, action="refuse", reason=refusal, pending=pending,
                       active=active, work_expiry_ns=obs.cutoff_ns)
-            self._finish(obs, "failed", refusal)
+            self._route_failed(obs, refusal)
             return
         self._placement(obs, phase, "local", None, 0)
         pending, active = self.lane.counts()
@@ -359,11 +504,12 @@ class Requester:
                 pending, active = self.lane.counts()
                 self.emit("queue", request_id=obs.request_hex, action="expire", reason="LOCAL_EXPIRED",
                           pending=pending, active=active, work_expiry_ns=obs.cutoff_ns)
-                self._finish(obs, "failed", "LOCAL_EXPIRED")
+                self._route_failed(obs, "LOCAL_EXPIRED")
                 return True
             pending, active = self.lane.counts()
             self.emit("dispatch", request_id=obs.request_hex, origin_attempt_number=1,
-                      queue_wait_ns=t - obs.enqueue_ns, pending=pending, active=active, guard="none")
+                      queue_wait_ns=t - obs.enqueue_ns, pending=pending, active=active, guard="none",
+                      model=self.local_model_name)
             delay = 0
             try:
                 detections = tuple(self.executor(obs))
@@ -378,13 +524,14 @@ class Requester:
             done = self.clock()
             self.emit("work_end", request_id=obs.request_hex, dispatch_ns=t, physical_done_ns=done,
                       service_ns=done - t, outcome="failed" if failure else "succeeded", reason=failure,
-                      work_expiry_ns=obs.cutoff_ns, fault_delay_ns=delay or None)
+                      work_expiry_ns=obs.cutoff_ns, fault_delay_ns=delay or None, model=self.local_model_name)
             if failure:
-                self._finish(obs, "failed", failure)
+                self._route_failed(obs, failure)
                 return True
         finally:
             self.lane.done()
-        self._commit(obs, Candidate("local", 1, self.model_name, detections), 0)
+        self._commit(obs, Candidate("local", 1, self.local_model_name, detections,
+                                    manifest_sha256=self.local_manifest_sha256), 0)
         return True
 
     # Terminal ----------------------------------------------------------------------------------
@@ -408,6 +555,7 @@ class Requester:
                   winner_model=None if winner is None else winner.model, retry_used=obs.retry_used,
                   fallback_used=obs.fallback_used, last_remote_status=obs.last_remote_status,
                   last_remote_reason=obs.last_remote_reason,
+                  winner_model_manifest_sha256=None if winner is None else winner.manifest_sha256,
                   winner_detections=None if winner is None else plain_detections(winner.detections))
         with self._lock:
             self.counters[reason] = self.counters.get(reason, 0) + 1

@@ -48,12 +48,25 @@ class RunGate:
 
 
 class AdmissionGuard:
-    """Week 3 hook. reserve and recheck return None to allow, or a refusal reason name."""
+    """Week 3 hook. reserve and recheck return None to allow, or a refusal reason name.
+
+    A guard with `timed = True` (guards.py) receives the coordinator's in-lock time `t`, the same read used for
+    the admission or dispatch decision, as `reserve(key, t)` and `recheck(key, t)`, gets `on_dispatch`, and has
+    one `guard` trace event emitted per action with the fields of `detail()`. A guard without it (CommonGuard,
+    the Week 2 test guards) keeps the original `reserve(key)` and `recheck(key)` calls and emits nothing.
+    Hooks run under the coordinator lock and must never block."""
 
     name = "none"
+    timed = False
 
     def reserve(self, key):
         return None
+
+    def on_dispatch(self, key, dispatch_ns):
+        pass
+
+    def detail(self):
+        return {}
 
     def recheck(self, key):
         return None
@@ -271,6 +284,25 @@ class Coordinator:
     def pending(self):
         return len(self.queue)
 
+    def _guard_reserve(self, key, t):
+        refusal = self.guard.reserve(key, t) if self.guard.timed else self.guard.reserve(key)
+        self._guard_event(key, "reserve" if refusal is None else "refuse", t, refusal)
+        return refusal
+
+    def _guard_recheck(self, key, t):
+        refusal = self.guard.recheck(key, t) if self.guard.timed else self.guard.recheck(key)
+        self._guard_event(key, "recheck" if refusal is None else "recheck_refuse", t, refusal)
+        return refusal
+
+    def _guard_release(self, key, t):
+        self.guard.release(key)
+        self._guard_event(key, "release", t)
+
+    def _guard_event(self, key, action, t, reason=None):
+        if self.guard.timed:
+            self.emit("guard", request_id=key[1].hex(), guard=self.guard.name, action=action,
+                      reason=None if reason is None else reason_name(reason), decision_ns=t, **self.guard.detail())
+
     def emit(self, event_type, **fields):
         if self._emit:
             self._emit(event_type, **fields)
@@ -342,7 +374,7 @@ class Coordinator:
         if self.pending + self.active >= self.workers + self.max_pending:
             reason = "WORKER_CAPACITY" if self.max_pending == 0 else "QUEUE_LIMIT"
             return self._refuse(sub, t, w, None, reason, "refuse")
-        refusal = self.guard.reserve(sub.key)
+        refusal = self._guard_reserve(sub.key, t)
         if refusal is not None:
             return self._refuse(sub, t, w, None, reason_name(refusal), "refuse")
         entry = Entry(sub.key, sub.observation_id, sub.jpeg_sha256, sub.model_sha256, expiry=w,
@@ -382,19 +414,21 @@ class Coordinator:
             request_id = entry.key[1].hex()
             if t >= entry.expiry:
                 self._close(entry, "REQUEST_EXPIRED")
-                self.guard.release(entry.key)
+                self._guard_release(entry.key, t)
                 self.emit("queue", request_id=request_id, action="expire", reason="REQUEST_EXPIRED",
                           pending=self.pending, active=self.active, work_expiry_ns=entry.expiry)
                 continue
-            refusal = self.guard.recheck(entry.key)
+            refusal = self._guard_recheck(entry.key, t)
             if refusal is not None:
                 refusal = reason_name(refusal)
                 self._close(entry, refusal)
-                self.guard.release(entry.key)
+                self._guard_release(entry.key, t)
                 self.emit("queue", request_id=request_id, action="guard_refuse", reason=refusal,
                           pending=self.pending, active=self.active, work_expiry_ns=entry.expiry)
                 continue
             entry.state, entry.dispatch_ns = RUNNING, t
+            self.guard.on_dispatch(entry.key, t)
+            self._guard_event(entry.key, "dispatch", t)
             self.active += 1
             self.dispatch_count[entry.key] = self.dispatch_count.get(entry.key, 0) + 1
             self.emit("dispatch", request_id=request_id, origin_attempt_number=entry.origin,
@@ -416,6 +450,7 @@ class Coordinator:
             raise ValueError("physical completion precedes dispatch")
         self.active -= 1
         self.guard.charge(key, entry.dispatch_ns, physical_done_ns)
+        self._guard_event(key, "charge", physical_done_ns)
         t = self.clock()
         self._housekeep(t)
         publish_check = None
