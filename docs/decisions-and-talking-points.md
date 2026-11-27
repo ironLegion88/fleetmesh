@@ -55,3 +55,10 @@ A running record of owner decisions with the options considered and the reasons,
   - The cause is GPU headroom. Borrowed and foreground inference overlapped 36-44 percent of the time and still met the deadline, so the helper's capacity limit is admission, not interference.
   - The heavier-foreground pair tests the boundary rather than assuming it.
 - **Simulation caveat to state with the policy results.** The simulator's large foreground damage under always-borrow policies (for example B5) rests on an assumption that borrowed and foreground work share one queue. The measured GPU ran them concurrently with no misses at 8 and 16 borrowed requests/s. Say the simulated foreground cost is an assumption-driven upper bound at this load, not a measurement, and that the measured pair is the evidence.
+
+## Runtime test profile (27 Nov)
+
+- **Question.** What settings should the runtime acceptance session use? Options: the recommended package (1500 ms deadline, scale 1, 100 ms margin), a tighter 1200 ms deadline, or a larger margin (scale 2, 200 ms, 2000 ms deadline). Chosen: the recommended package, as test-only values that are not frozen for the later policy comparisons.
+- **Values and derivations.** Deadline and freshness 1500 ms, because the hardest retry scenario needs about 1050 ms and 1200 ms would clear it only thinly. Local estimate 121 ms, the Pi Tiny p99 from 640 samples. Helper max pending 25 by the sizing rule. E4 scale 1 (10 ms per contract unit) with a 100 ms boundary margin, about 8 times the measured service spread. Repeats of 3 for the retry, late-result and fault scenarios.
+- **Provisional until measured.** The handoff estimate (25 ms) and the connect allowance (10 ms) cannot be derived from board evidence yet. A preflight probe measures them, and the run stops if the p99 exceeds the profile value.
+- **Talking point.** Test values come from measured percentiles with a stated rule, and anything that cannot be measured yet is guarded by a probe that fails the run instead of being trusted.
