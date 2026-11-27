@@ -44,9 +44,9 @@ Preflight stops with exit 3 on any failure. The checks use values collected from
 - exact revision, versions and `proto_sha256` on both boards. The revision comes from the board's `REVISION` stamp (lines `commit`, `archive_sha256`, `proto_sha256`, written at deploy from the verified archive next to the extracted source: `<repo>/REVISION`, `<repo>/../source/REVISION` or the deployment's `stamp`), falling back to `git rev-parse HEAD` when there is no stamp. A stamp's proto digest must equal the installed one and its archive digest the deployment's `archive_sha256`; with neither stamp nor git preflight fails with a clear message;
 - a live helper start on the Jetson (fresh run ID, warmed up): the session providers, read from its `run_start`, must start with CUDA, and its model manifest must equal `manifest_sha256`;
 - the power mode and a firewall readback showing the helper port;
-- the run-channel reconnect probe from the Pi (`reconnect-probe`, 20 connects): p99 must not exceed `connect_allowance_ms`;
+- the run-channel reconnect probe from the Pi (`reconnect-probe`, 100 connects, the approved P1 gate): p99 must not exceed `connect_allowance_ms`;
 - the Pi handoff probe (`overshoot-probe`, the P2 gate): 50 real `call_attempt` timeouts of 100 ms over a gRPC run channel to a local fault proxy in `blackhole` mode, each made from a pool thread and followed by a semaphore wake-up of a worker thread as the requester wakes its local worker. The sample is the worker's lateness against the Pi deadline (library overshoot plus wake-up). The p99 must not exceed the profile's `handoff_estimate_ms`; the JSON also reports `rpc_overshoot_p99_ms` and `wakeup_p99_ms`;
-- five sequential probe requests: the p50 of the helper's `work_end.service_ns` is the measured service time (`service_ms_p50`; a missing value fails preflight).
+- five sequential probe requests (timeout below `max_rpc_remaining_ms`; all five must be served, none refused): the p50 of the helper's `work_end.service_ns` is the measured service time (`service_ms_p50`; a missing value fails preflight).
 
 A failed bound goes back to the owner; the driver does not rescale.
 
@@ -80,7 +80,7 @@ The ssh path ran on the boards at `ef30efa` (see Board results below). The `stan
 
 ## Board results (ef30efa, 2026-11-27)
 
-Run `week2-direct-ef30efa-20261127T025722Z` (driver output, ignored under `runs/`), deployment and preflight evidence in `week2-board-ef30efa-20261127T023824Z/`. Deployed runtime: `ef30efa3e3480cfe0a888d5ba79d0280c94ea3ee` (archive sha256 `a4311683...`) on both boards, new venvs under `~/fleetmesh-w2/ef30efa/`. The driver and preflight ran at the worktree commit `8a81d35` (`d66a2c3` plus the fix below); only workstation-side code differs from the deployed runtime. Profile: the approved test-only package (`week2-test-profile.json`, sha256 `67f8d791...`), scale 1, `connect_allowance_ms` 10, B16 x3. Result: **PASS**, 15 scenario runs, 0 checker violations, one expected `unobserved_send` per F21 run. The whole CORE run took about 20 minutes, far under the 92 minute estimate.
+Run `week2-direct-ef30efa-20261127T025722Z` (driver output, ignored under `runs/`), deployment and preflight evidence in `week2-board-ef30efa-20261127T023824Z/`. Deployed runtime: `ef30efa3e3480cfe0a888d5ba79d0280c94ea3ee` (archive sha256 `a4311683...`) on both boards, new venvs under `~/fleetmesh-w2/ef30efa/`. The driver and preflight ran at the worktree commit `8a81d35` (`d66a2c3` plus the fix below); only workstation-side code differs from the deployed runtime. Profile: the approved test-only package (`week2-test-profile.json`, sha256 `67f8d791...`), scale 1, `connect_allowance_ms` 10, B16 x3. Result: **PASS**, 15 scenario runs, 0 checker violations, one expected `unobserved_send` per F21 run. The CORE run took about 4 minutes of scenario time (3.5 minutes summed over the 15 runs, plus preflight), far under the 92 minute estimate. Superseded in part: the preflight service time below was one sample, see the correction section.
 
 | Scenario | Result | Notes |
 | --- | --- | --- |
@@ -91,16 +91,16 @@ Run `week2-direct-ef30efa-20261127T025722Z` (driver output, ignored under `runs/
 | F12a | pass | Slow helper: `DEADLINE_EXCEEDED`, local fallback, SUCCESS 40.4 ms before C. The Planner's known risk (about 1 percent `LATE_DEADLINE`, fallback start 147 ms before C against a 141 ms local maximum) did not materialize in this single run. |
 | F13 | pass | Duplicate: attempt 2 `ATTACHED`. |
 | F14 | pass | Replay: attempt 2 `REPLAYED`, retry after E is `DEADLINE_EXCEEDED` (application). |
-| F5 | pass | Expiry at entry. |
+| F5 | pass | Two admissions accepted, two `OK` responses. The measured E minus entry was 300.0 ms and 396.2 ms, equal to the requested minimum in both orders; the trace does not show an expiry at entry, so the scenario name overstates what the evidence shows. The checker expectations (two accepts, two OK) passed. |
 | F7a | pass | Overflow: `RESOURCE_EXHAUSTED` on two requests, two executed. |
-| F21 | pass x3 | Late result: every run `REMOTE_FAILED`, margins 150 ms either side (`late-send.json`), one `unobserved_send`. |
-| F18 | pass | Same-run restart refused (`FAILED_PRECONDITION`), old run `RUN_NOT_ACTIVE`, closed-run file checked. |
+| F21 | pass x3 | Late result: every run `REMOTE_FAILED`, one `unobserved_send`. The 150 ms either side in `late-send.json` are the planned values; the measured waiter deadline minus send was 132.6 to 144.3 ms over the six runs. |
+| F18 | pass | The new run's client succeeded; the old run's attempt got `FAILED_PRECONDITION` (the old-run client, not the restart). The restart of the same run exited 1 (closed run, 'already closed'), which the scenario expects. Checker passed. |
 
 Not run (no evidence from this run, not passed): F1, F2, F3, F4, F6a, F6b, F7b, F7c, F8a, F8b, F9a, F9b, F10c, F12b, F15, F16, F19, F22. A single run of F12a does not validate the 25 ms handoff estimate statistically.
 
 Preflight measurements against the profile: reconnect p99 5.40 ms (allowance 10 ms, p50 1.25 ms, n 20); handoff overshoot p99 3.11 ms (profile `handoff_estimate_ms` 25 ms, n 50, wake-up p99 0.09 ms); helper service p50 49.1 ms; session providers CUDA then CPU; power mode 25 W before and after; helper manifest digest equal to the deployment value.
 
-S0 re-confirmed on Linux: every failure surfaces as `UNAVAILABLE` (F10a refused connect, F10b, F11 reset) and attempt 2 reaches the helper (`OK` and `ATTACHED`).
+S0 on Linux, with its real sample size: a refused connect surfaced as `UNAVAILABLE` twice (F10a, F10b, n 2) and a reset after admission once in the CORE run (F11, n 1; seven more F11 runs since all agree), and attempt 2 reached the helper (`OK`, `ATTACHED`). That is a small sample, not a re-confirmation of every failure type.
 
 ### Remaining 18 scenarios (same revision, same session day)
 
@@ -131,11 +131,53 @@ That is 43 runs in total, so the whole approved schedule has now run on the boar
 
 No repeat failed and no variance beyond a few milliseconds. Preflight again within the profile: reconnect p99 5.03 ms, handoff overshoot p99 3.19 ms, service p50 51.5 ms. Cleanup repeated: firewall rules removed, ssh config restored byte-exact, no listeners or processes, 25 W.
 
+### Corrections after the independent review of the CORE evidence (2026-11-27)
+
+**What may be claimed.** All 31 catalog scenarios passed once on `ef30efa` on the physical boards, with the 43-run repeat schedule complete (the union of four driver runs, not one suite run), with the test-only provisional profile and the checker clean on every trace.
+
+**What may not be claimed, or is covered only in part:**
+
+- F17 and F20 have no board run; they are workstation (layer W) only.
+- The handoff estimate (25 ms) was measured on an idle Pi over loopback to a local fault proxy only, and by F12a end to end on one board configuration; a loaded Pi is not covered.
+- The B01 comparison has no frame with an empty detection list, and only 3 pairs.
+- F12a ran twice (CORE once, rerun once); its tail is unmeasured.
+- Every setting is test-provisional and not frozen; nothing here approves a Week 3 or 4 value.
+
+**Preflight service sample (finding and fix).** The preflight service time in the CORE run (49.1 ms) and in the later runs (51.7, 51.5 ms) was one sample: four of the five probe requests were refused `MALFORMED_REQUEST` because the probe timeout (10000 ms) equalled the helper cap `max_rpc_remaining_ms`. The driver now uses a probe timeout below the cap, fails preflight on any probe refusal or on fewer than five samples, and runs the reconnect probe at the approved n of 100. Fix commit `70172d8` (tests first: three new failing tests; full suite and workstation run `week2-workstation-f7f8b33-20261127T031815Z` passed). Run `week2-direct-ef30efa-20261127T032107Z` repeated the preflight and the service-dependent scenarios at that driver, with the approved helper warmup of 10 (the earlier runs warmed with 3): service p50 **47.6 ms** (5 samples, max 51.8 ms, no refusals) against the old 49.1 ms; reconnect n 100: p50 1.44 ms, p99 2.23 ms (limit 10); handoff overshoot p99 3.19 ms (limit 25). The scenarios F21 x3, F7a, F7b, F7c, F9b, F11 x3, F13 and F12a all passed again with 0 violations. No derived value changed: F21's `before_send_delay` is 350 ms because its derivation uses the catalog service (100 ms), which is larger than the measured one, and its planned margins stay 150 ms either side (measured waiter deadline minus send 132.6 to 144.3 ms across both runs). F11 attempt 2 took 375.1 to 376.8 ms again; F12a again succeeded 39.4 ms before C.
+
+**Deviations from the approved parameters in the earlier runs:** the reconnect probe ran n 20 (approved 100) and the warmup was 3 (approved 10), both in the CORE, remaining-18 and F11/F14 repeat runs; F11 and F14 first ran once (the schedule says three), completed in `week2-direct-ef30efa-20261127T031212Z`; the preflight service time was one sample. The `week2-direct-ef30efa-20261127T032107Z` run used the approved values for the probes and warmup.
+
+**Failed attempts kept:** `week2-direct-ef30efa-20261127T024300Z` (preflight failed: no REVISION stamp, no git on the Pi), `...T024857Z` (driver crashed on a hung ssh fetch after the missing local scenario directory), `...T025115Z` (preflight failed on the missing local scenario directory).
+
+**Per-value checks of the test-profile package (`runs/week2-t0b-package/package.md`) against the board evidence.** Distances in ms; sources are the four board runs.
+
+| Check | Evidence | Result |
+| --- | --- | --- |
+| Preflight P1: reconnect p99 at most 10 | n 100, p99 2.23 | met |
+| Preflight P2: handoff overshoot p99 at most 25 | n 50, p99 3.19 | met |
+| Revision, proto, pins, CUDA first, 25 W, firewall | all read back | met |
+| Non-late terminals commit at least 100 before C (B01, B05, B06, B08) | F0 1309 to 1458, F8a/F8b 702 to 1095, F10a 1204, F10b 593, F12b 1382, **F12a 39.4 to 40.4** | met except F12a: **nominal breach, scenario design, for owner review** (F12a waits out the 1500 ms deadline and falls back, so it commits close to C by construction) |
+| Pi local `work_end` p99 at most 121, max at most 146 (B01, B05, B08) | F0a 103.5 max, F10b 104.9, F12a/F12b 103.6, **F8a/F8b 401 to 405** | met except the F8 scenarios, which pad the local service to about 400 ms to build a queue: **nominal breach, scenario design, for owner review** |
+| Validation p99 at most 1 with the local lane busy (B05, B08) | maximum 0.233 | met |
+| B01 rpc p99 at most 66, no reconnect | F0b, F0c maximum 59.8 (n 6) | met |
+| B06 attempt-2 rpc at most 100 | **F10a attempt 2 293.7** | **nominal breach, scenario design, for owner review** (attempt 2 is the retry after the refused window and includes the padded helper service of the scenario) |
+| F12a: fallback placement minus library deadline at most 25 (H) | 3.4 (4 placements, 2 runs) | met |
+| F2 E minus physical done, F3 E minus publish, F4 E minus send, at least 100 as a distance | F2 356 to 360, F3 158 to 162, F4 208 to 212 (all after E by design: the work finishes after expiry) | met as distances |
+| F1, F22 queue expire minus E at least 100 | F1 355, F22 158 | met |
+| F5 | E minus entry 300.0 and 396.2 (equal to the minimum in both orders) | see the F5 row above |
+| F6 commit minus F or D at least 100 | late commits 161 to 163 after the cutoff, on-time 545 before | met |
+| F21 send minus Pi D and w minus send at least 100 | planned 150 and 150; measured w minus send 132.6 to 144.3; send minus Pi deadline is not measurable across the two clocks | met on the measurable side |
+| F11 response minus reset at least 100 | reset at 30, helper done 397.5 to 405.5 after entry | met |
+| B04, B12, B15 limits, cache bytes, occupancy, overflow counts, run_start limits | checked by `trace_check` against the run_start limits on every trace | met (0 violations) |
+
+Cleanup record (all board sessions): boot IDs unchanged throughout (Pi `0d82af7e-dc39-4cb8-9de7-16d6a345a712`, Jetson `de1268e8-8e9e-4efe-9577-e96bfe3a5423`, read before and after the last session), no listener on ports 50051 and 50052 on either board after each session, no fleetmesh or proxy process, power mode 25 W, firewall readbacks showing only the original UDP 123 rules after removal (`cleanup*-jetson.txt`, `cleanup*-pi.txt` beside the deployment). Notes: the B01 comparison covers 3 pairs, none with an empty detection list; the deployed archive export carries CRLF line endings (this Windows checkout has `core.autocrlf=true`); its sha256 `a4311683...` equals the output of `git archive --prefix=fleetmesh/ ef30efa` on this workstation; the stale `driver-revision.txt` was corrected (the runs were driven at `8a81d35`, the rerun at `70172d8`).
+
 ### Driver fixes made during the board session
 
 The board driver had never run for real. Fixes touched only workstation-side code, not the deployed runtime, a contract, the profile or any pass criterion, and each is a separate commit on `feat/week-two-runtime` for the Reviewer to check:
 
 1. `d66a2c3` (Orchestrator): preflight reads a `REVISION` stamp (commit, archive digest, proto digest) first and falls back to git, because the Pi has no git (installing it was not approved). The stamp was written on both boards from the verified archive.
+3. `70172d8` (Implementer): probe timeout below the helper cap, fail on any probe refusal or fewer than five service samples, reconnect probe n 100 at the profile backoff (see the correction section).
 2. `8a81d35` (Implementer): `Scenario.stage()` creates the local scenario directory (the preflight probe failed with `FileNotFoundError` on the ssh path); ssh calls without input read stdin from the null device; `fetch_traces` tolerates a timed-out or failed fetch. Tests: `RemoteHostDriverTests` (failed before, pass after); the full suite and a workstation run (`week2-workstation-d66a2c3-20261127T025435Z`, PASS) preceded board use.
 
 Deployment findings, not code changes: the deployment `dataset.observations` entries need `sha256` as well as `id` (the schedule builder reads both); the driver calls plain `ssh`, so the private deployment targets are temporary `Host` aliases in `~/.ssh/config` and the Windows OpenSSH must come first on PATH (Git's ssh cannot load the key); the proto check in the old `deploy.sh` wrote its stubs one directory too deep (the separate check script is correct).
