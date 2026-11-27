@@ -159,6 +159,8 @@ def main(argv=None):
     parser.add_argument("--script", type=Path, required=True)
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--revision", required=True)
+    parser.add_argument("--site", choices=("pi", "jetson", "workstation"), required=True,
+                        help="where the probe runs (recorded in its run_start)")
     parser.add_argument("--target-ip", required=True)
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--max-jpeg-bytes", type=int, required=True)
@@ -179,7 +181,7 @@ def main(argv=None):
         number, _, path = item.partition("=")
         jpegs[int(number)] = Path(path).read_bytes()
     trace = TraceWriter("pi", args.run_id, sys.stdout, monotonic_ns)
-    trace.emit("run_start", revision=args.revision, site="workstation", hostname=platform.node(),
+    trace.emit("run_start", revision=args.revision, site=args.site, hostname=platform.node(),
                boot_id=clock_domain()["boot_id"], process_id=os.getpid(), role="probe", mode="probe",
                detector_kind="none", transport_path=args.transport_path, wall_unix_ns=time_ns(),
                **runtime_versions())

@@ -45,14 +45,18 @@ Preflight stops with exit 3 on any failure. The checks use values collected from
 - a live helper start on the Jetson (fresh run ID, warmed up): the session providers, read from its `run_start`, must start with CUDA, and its model manifest must equal `manifest_sha256`;
 - the power mode and a firewall readback showing the helper port;
 - the run-channel reconnect probe from the Pi (`reconnect-probe`, 20 connects): p99 must not exceed `connect_allowance_ms`;
-- the Pi handoff probe (`overshoot-probe`: sleep to a deadline, hand off through a queue to a worker thread, record the lateness): p99 must not exceed the profile's `handoff_estimate_ms`;
+- the Pi handoff probe (`overshoot-probe`, the P2 gate): 50 real `call_attempt` timeouts of 100 ms over a gRPC run channel to a local fault proxy in `blackhole` mode, each made from a pool thread and followed by a semaphore wake-up of a worker thread as the requester wakes its local worker. The sample is the worker's lateness against the Pi deadline (library overshoot plus wake-up). The p99 must not exceed the profile's `handoff_estimate_ms`; the JSON also reports `rpc_overshoot_p99_ms` and `wakeup_p99_ms`;
 - five sequential probe requests: the p50 of the helper's `work_end.service_ns` is the measured service time (`service_ms_p50`; a missing value fails preflight).
 
 A failed bound goes back to the owner; the driver does not rescale.
 
 ### Timing on a real detector
 
-The catalog's `service_ms` is the fake detector's sleep. On boards the driver tops each request up to `service_ms` (scaled by `scale`) with an `after_inference_delay` of `service_ms` minus the measured service, merged with the scenario's own stretches, so F7, F9b, F11, F13 and F21 keep their timing premises. Scenarios with no `service_ms` run at the real service. The helper starts with `--warmup` on the first dataset image and the Pi requester warms its local model (`--warmup`) before the schedule. Fault injection is enabled only on scenarios that need a fault, a proxy or padding.
+The catalog's `service_ms` is the fake detector's sleep. On boards the driver tops each request up to `service_ms` (scaled by `scale`) with an `after_inference_delay` of `service_ms` minus the measured service, merged with the scenario's own stretches, so F7, F9b, F11, F13 and F21 keep their timing premises. F21's `before_send_delay` is derived, not a catalog literal (`derive_late_send`): with proxy delay d, deadline D and service s (the larger of the catalog `service_ms` and the measured service), it is D - d/2 - s, so the send lands d/2 after the Pi deadline and d/2 before the helper waiter deadline (w = d + D). Setup raises (and the scenario fails before anything starts) when either distance is below the scenario's `late_send.margin_ms` (100, scaled), and the derived values are written to `late-send.json` in the scenario directory. At the approved d = 300 and D = 600 the margins are 150 ms each side. Scenarios with no `service_ms` run at the real service. The helper starts with `--warmup` on the first dataset image and the Pi requester warms its local model (`--warmup`) before the schedule. Fault injection is enabled only on scenarios that need a fault, a proxy or padding.
+
+### Connect timeout
+
+The profile's `connect_timeout_ms` (5000) is the requester's startup wait for the channel to become ready. A refusal scenario whose window is shorter than that wait would see the channel become ready when the window ends, attempt 1 would succeed and no retry would happen. F10a, F10b and F10c therefore override `connect_timeout_ms` to 100 (F10a's override adds a twelfth derived config hash to the eleven in the profile package; recompute it from the approved file plus the catalog). No other scenario's timing depends on the base connect timeout.
 
 ### Fault proxy placement
 
@@ -62,15 +66,15 @@ The proxy runs on the Pi next to the client and listens only on 127.0.0.1. The c
 
 Each helper, proxy and client records its remote PID in `<out>.pid`. When a scenario fails or times out, the driver signals the remote process (and its group) by that file instead of only killing the local ssh client, and the helper server sets `grpc.so_reuseport=0` so a leftover helper makes the next bind fail rather than share the port. Traces are fetched for failed scenarios as well. The closed-run file is checked before the detector is built.
 
-### CORE set (the default, about 90 minutes)
+### CORE set (the default, about 92 minutes)
 
-`F0a, F0b, F0c` (B01 matched smoke, with the 1e-3 comparison), `F10a` (retry after refused connect), `F10b` (tight profile: no retry, feasible fallback), `F11` (reset after admission, the retry attaches), `F13` (duplicate attach), `F14` (replay, and retry after E), `F5` (expiry at entry), `F7a` (queue-overflow refusal), `F21` (cross-clock late result) and `F18` (run gate: same-run restart refused, old run `RUN_NOT_ACTIVE`, closed-run file). The reconnect and handoff probes run in preflight. Core runs each scenario once unless the deployment's `repeats` says otherwise: 12 scenario runs and about 15 helper starts (F18 starts three, the preflight one more).
+`F0a, F0b, F0c` (B01 matched smoke, with the 1e-3 comparison), `F10a` (retry after refused connect), `F10b` (tight profile: no retry, feasible fallback), `F11` (reset after admission, the retry attaches), `F12a` (timeout on a slow helper, then the local fallback), `F13` (duplicate attach), `F14` (replay, and retry after E), `F5` (expiry at entry), `F7a` (queue-overflow refusal), `F21` (cross-clock late result) and `F18` (run gate: same-run restart refused, old run `RUN_NOT_ACTIVE`, closed-run file). The reconnect and handoff probes run in preflight. Core runs each scenario once unless the deployment's `repeats` says otherwise: 13 scenario runs and about 16 helper starts (F18 starts three, the preflight one more). F12a was added because `handoff_estimate_ms` (25 ms) is provisional and only F12a validates it end to end (its fallback placement minus the library deadline must be at most 25 ms); it adds about 2 minutes (one helper start plus a 5 s workstation scenario; the requester waits out the 1500 ms deadline).
 
 The full B01 to B17 suite is optional: 31 scenarios, 41 runs at the default repeats (x3 for B07, B10 and B11), 43 with `repeats: {"B16": 3}`, about 44 helper starts. It is the Milestone 2 exit evidence but does not fit the core session. Whatever a run does not execute is listed under `not_run` in `summary.json` and in the run README as not run, never as passed, so a core run supports no claim about the other scenarios.
 
 ### B01 comparison
 
-The Week 2 requester records the committed detections in `app_terminal.winner_detections`. After the scenarios, the driver compares F0a (Pi local) with F0b (helper remote) by schedule index: detections in order, class equal, score and box coordinates within 1e-3 (`COMPARE_ATOL`). It writes `b01-compare.json` and `b01_comparison` in `summary.json`. A failed comparison fails the run; if either scenario was not run it is reported as `not run`.
+The Week 2 requester records the committed detections in `app_terminal.winner_detections`. After the scenarios, the driver compares F0a (Pi local) with F0b (helper remote) by schedule index: the detections of a frame match one-to-one by class and nearest box, in any order (the CPU and CUDA runs may order equal scores differently), with score and box coordinates within 1e-3 (`COMPARE_ATOL`). It writes `b01-compare.json` and `b01_comparison` in `summary.json`. A failed comparison fails the run; if either scenario was not run it is reported as `not run`.
 
 The ssh path is written but has not run against hardware. The `stand-in` kind runs the same driver on loopback for orchestration only; it is not board evidence.
 

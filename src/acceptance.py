@@ -85,6 +85,38 @@ def request_ids(sc, run_hex):
     return [request_uuid(run_hex, name).hex for name in names]
 
 
+def derive_late_send(sc, deadline_ms, measured_ms):
+    """F21: return `sc` with `before_send_delay` derived so the late send lands between two boundaries.
+
+    The proxy holds the request `d` ms, so the helper sees it `d` after the Pi's send, with service `s` (the larger
+    of the target `service_ms` and the measured service) and then `before_send_delay` `b`. The send lands at
+    `d + s + b` after the offer. It must be at least `margin` after the Pi deadline `D` (so the Pi has already given
+    up: an unobserved send) and at least `margin` before the helper waiter deadline `w = d + D`. The centre is
+    `b = D - d/2 - s`, which leaves d/2 on each side; the setup raises when that is below the margin, so a wrong
+    premise fails loudly instead of passing for another reason."""
+    margin, d = sc["late_send"]["margin_ms"], sc["proxy"]["default"]["ms"]
+    service = max(sc.get("service_ms") or 0, measured_ms or 0)
+    before = round(deadline_ms - d / 2 - service)
+    send = d + service + before
+    problems = []
+    if before < 0:
+        problems.append(f"before_send_delay {before} ms is negative")
+    if send - deadline_ms < margin:
+        problems.append(f"the send lands {send - deadline_ms} ms after the Pi deadline, below the {margin} ms margin")
+    if d + deadline_ms - send < margin:
+        problems.append(f"the send lands {d + deadline_ms - send} ms before the helper waiter deadline, below the "
+                        f"{margin} ms margin")
+    if problems:
+        raise ValueError(f"F21 timing premise fails (D={deadline_ms}, d={d}, service={service}): " + "; ".join(problems))
+    out = copy.deepcopy(sc)
+    for fault in out["helper_faults"]:
+        if fault["hook"] == "before_send_delay":
+            fault["delay_ms"] = before
+    out["late_send"] = {**sc["late_send"], "before_send_delay_ms": before, "send_after_deadline_ms": send - deadline_ms,
+                        "send_before_w_ms": d + deadline_ms - send, "service_ms_used": service}
+    return out
+
+
 def pad_service(plan, sc, run_hex, pad_ms):
     """Add `pad_ms` of after_inference_delay to every request of the scenario (merged with existing stretches).
 
@@ -276,6 +308,9 @@ class Scenario:
 
     def __init__(self, sc, env, suffix="", run_hex=None):
         self.sc, self.env = scaled(sc, env.scale), env
+        if self.sc.get("late_send"):
+            deadline = {**env.base_config["requester"], **self.sc.get("requester", {})}["deadline_ms"]
+            self.sc = derive_late_send(self.sc, deadline, env.measured_service_ms)
         self.id = sc["id"] + suffix
         self.sdir = env.rundir / "scenarios" / self.id
         self.run_hex = run_hex or wire_run_id(env.name, self.id)
@@ -339,7 +374,7 @@ class Scenario:
         if sc["kind"] in ("probe", "restart") or probe_steps:
             argv = [e.python_pi, "-m", "fleetmesh.dedup_probe", "--root", e.pi_root, "--dataset", e.dataset["manifest"],
                     "--script", self.pi.path("probe-steps.json"), "--run-id", run_hex or self.run_hex,
-                    "--revision", e.revision, "--target-ip", host, "--port", str(port),
+                    "--revision", e.revision, "--site", site, "--target-ip", host, "--port", str(port),
                     "--max-jpeg-bytes", str(self.max_jpeg), "--transport-path", self.transport,
                     "--allow-fault-injection", "--extra-image", f"4={self.pi.path('overpixel.jpg')}"]
             if e.manifest_sha:
@@ -381,6 +416,8 @@ class Scenario:
             self.pi.put("overpixel.jpg", self.env.overpixel)
         (self.sdir / "config.json").write_bytes(self.config_bytes)
         (self.sdir / "expect.json").write_text(json.dumps(sc.get("expect", {}), indent=1))
+        if sc.get("late_send"):
+            (self.sdir / "late-send.json").write_text(json.dumps(sc["late_send"], indent=1))
 
     def spawn(self, name, host, argv, out, err):
         self.env.log("pi" if host is self.pi else "jetson", argv)
@@ -500,7 +537,12 @@ def run_restart(scn):
 def run_scenario(sc, env, suffix=""):
     """Run one scenario attempt; always returns a result dict (failures keep their directory)."""
     started = time.monotonic()
-    scn = Scenario(sc, env, suffix)
+    try:
+        scn = Scenario(sc, env, suffix)
+    except ValueError as exc:       # a timing premise that does not hold (F21 margins): fail before starting anything
+        return {"id": sc["id"] + suffix, "scenario": sc["id"], "covers": sc["covers"], "spec": sc["spec"],
+                "board": sc.get("board"), "pass": False, "error": f"{type(exc).__name__}: {exc}", "returncodes": {},
+                "seconds": round(time.monotonic() - started, 1)}
     result = {"id": scn.id, "scenario": sc["id"], "covers": sc["covers"], "spec": sc["spec"], "board": sc.get("board"),
               "wire_run_id": scn.run_hex, "dir": str(scn.sdir.relative_to(env.rundir))}
     try:
@@ -770,35 +812,57 @@ def cmd_reconnect_probe(args):
 
 
 def cmd_overshoot_probe(args):
-    """Pi: deadline overshoot plus thread wakeup, the basis for `handoff_estimate_ms`.
+    """Pi: the P2 gate. Deadline overshoot plus wakeup through the real requester timer path.
 
-    A timer thread sleeps to a deadline, hands a token to a worker thread through a queue, and the worker records
-    how late it started relative to that deadline."""
+    Each sample is a real `call_attempt` over a gRPC run channel with `--timeout-ms`, made from a pool thread as the
+    requester does, through a local fault proxy in `blackhole` mode (it accepts and never answers, so the library
+    deadline fires). The attempt's end then wakes a worker thread through a semaphore, as the requester wakes its
+    local worker for a fallback. `p99_ms` is the lateness of that worker start against the Pi deadline (attempt
+    start plus timeout): the library overshoot plus the handoff, the quantity `handoff_estimate_ms` must cover."""
     import queue
     import threading
+    from concurrent.futures import ThreadPoolExecutor
+    import uuid
 
-    inbox, late = queue.Queue(), []
+    from .fault_proxy import FaultProxy
+    from .rpc import call_attempt, new_identity, open_channel
+
+    proxy = FaultProxy(("127.0.0.1", 9), {"default": {"mode": "blackhole"}}).start()
+    channel = open_channel("127.0.0.1", proxy.port, 1000, 20)
+    jpeg, run_id, timeout_ns = bytes.fromhex("ffd8ffd9"), uuid.uuid4(), args.timeout_ms * 1_000_000
+    wake, woken, rows = threading.Semaphore(0), queue.Queue(), []
 
     def worker():
         while True:
-            target = inbox.get()
-            if target is None:
-                return
-            late.append(time.monotonic_ns() - target)
+            wake.acquire()
+            woken.put(time.monotonic_ns())
 
-    thread = threading.Thread(target=worker, daemon=True)
-    thread.start()
-    for _ in range(args.n):
-        target = time.monotonic_ns() + args.interval_ms * 1_000_000
-        time.sleep(max(0.0, (target - time.monotonic_ns()) / 1e9))
-        inbox.put(target)
-        time.sleep(0.002)
-    inbox.put(None)
-    thread.join(timeout=5)
-    ms = [max(0, value) / 1e6 for value in late]
-    print(json.dumps({"n": len(ms), "p50_ms": statistics.median(ms) if ms else None,
-                      "p99_ms": percentile(ms, 0.99) if ms else None, "max_ms": max(ms) if ms else None}))
-    return 0 if len(ms) == args.n else 1
+    threading.Thread(target=worker, daemon=True).start()
+
+    def one(n):
+        identity = new_identity(run_id, 1, jpeg, bytes(32), attempt_number=1)
+        attempt = call_attempt(channel, jpeg, identity, timeout_ns=timeout_ns, remaining_validity_ns=timeout_ns,
+                               wait_for_ready=True)
+        wake.release()
+        return attempt, woken.get(timeout=5)
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            for n in range(args.n):
+                rows.append(pool.submit(one, n).result(timeout=30))
+    finally:
+        channel.close()
+        proxy.stop()
+    good = [(a, w) for a, w in rows if a.outcome.status == "DEADLINE_EXCEEDED"]
+    late = [max(0, w - (a.start_ns + timeout_ns)) / 1e6 for a, w in good]
+    rpc = [max(0, a.end_ns - a.start_ns - timeout_ns) / 1e6 for a, _ in good]
+    wakeup = [max(0, w - a.end_ns) / 1e6 for a, w in good]
+    print(json.dumps({"n": len(late), "timeout_ms": args.timeout_ms, "p50_ms": statistics.median(late) if late else None,
+                      "p99_ms": percentile(late, 0.99) if late else None, "max_ms": max(late) if late else None,
+                      "rpc_overshoot_p99_ms": percentile(rpc, 0.99) if rpc else None,
+                      "wakeup_p99_ms": percentile(wakeup, 0.99) if wakeup else None,
+                      "other_outcomes": len(rows) - len(good)}))
+    return 0 if len(good) == args.n else 1
 
 
 def load_deployment(path, runs_dir):
@@ -903,11 +967,31 @@ def collect_facts(env, deployment, rundir):
     return facts
 
 
+DETECTION_FIELDS = ("confidence", "xmin", "ymin", "xmax", "ymax")
+
+
+def match_detections(left, right, atol):
+    """Order-insensitive B01 match of two equal-length detection lists: (matched, worst nearest-pair diff).
+
+    A pair is compatible when the class is equal and the score and every box coordinate differ by at most `atol`.
+    `matched` is true when a one-to-one assignment pairs every detection (the CPU and CUDA runs may order equal
+    scores differently). `worst` is the largest difference between each left detection and its nearest same-class
+    right detection, so a failure report shows how far off it is."""
+    from .__main__ import compatible_detections
+    matched = compatible_detections(left, right, atol, atol)
+    worst = 0.0
+    for x in left:
+        near = [max(abs(x[k] - y[k]) for k in DETECTION_FIELDS) for y in right if y["class_id"] == x["class_id"]]
+        worst = max(worst, min(near) if near else float("inf"))
+    return matched, worst
+
+
 def compare_b01(rundir, results, atol=COMPARE_ATOL):
     """B01: Pi-local (F0a) vs helper-remote (F0b) detections for the same schedule, within `atol`.
 
     The Week 2 requester records the committed detections in `app_terminal.winner_detections`; matching is by
-    schedule index, detections in order (the checker's `compare` rule: class equal, score and box within atol)."""
+    schedule index; the detections of one frame match one-to-one by class and box (order-insensitive), score and box
+    within atol."""
     ran = {r["scenario"]: r for r in results}
     if "F0a" not in ran or "F0b" not in ran:
         return {"status": "not run"}
@@ -929,13 +1013,13 @@ def compare_b01(rundir, results, atol=COMPARE_ATOL):
         if len(left) != len(right):
             failures.append({"index": i, "problem": f"detection count {len(left)} != {len(right)}"})
             continue
-        for x, y in zip(left, right):
-            diffs = [abs(x[k] - y[k]) for k in ("confidence", "xmin", "ymin", "xmax", "ymax")]
-            worst = max(worst, *diffs)
-            if x["class_id"] != y["class_id"] or max(diffs) > atol:
-                failures.append({"index": i, "problem": "class or value outside tolerance", "local": x, "remote": y})
+        matched, pair_worst = match_detections(left, right, atol)
+        worst = max(worst, pair_worst)
+        if not matched:
+            failures.append({"index": i, "problem": "no one-to-one match within tolerance", "local": left,
+                             "remote": right})
     summary = {"status": "pass" if not failures else "fail", "pass": not failures, "atol": atol,
-               "pairs": len(set(local) & set(remote)), "max_abs_diff": worst, "failures": failures}
+               "pairs": len(set(local) & set(remote)), "max_abs_diff": None if math.isinf(worst) else worst, "failures": failures}
     (rundir / "b01-compare.json").write_text(json.dumps(summary, indent=1))
     return summary
 
@@ -1028,9 +1112,9 @@ def main(argv=None):
     probe.add_argument("--n", type=int, default=20)
     probe.add_argument("--backoff-ms", type=int, default=20)
     probe.set_defaults(action=cmd_reconnect_probe)
-    shoot = commands.add_parser("overshoot-probe", help="Pi deadline overshoot plus wakeup (basis for handoff_estimate_ms)")
-    shoot.add_argument("--n", type=int, default=200)
-    shoot.add_argument("--interval-ms", type=int, default=10)
+    shoot = commands.add_parser("overshoot-probe", help="P2 gate: Pi deadline overshoot plus wakeup through the real requester timer path (basis for handoff_estimate_ms)")
+    shoot.add_argument("--n", type=int, default=50)
+    shoot.add_argument("--timeout-ms", type=int, default=100)
     shoot.set_defaults(action=cmd_overshoot_probe)
     args = parser.parse_args(argv)
     return args.action(args)
