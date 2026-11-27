@@ -120,3 +120,14 @@ A running record of owner decisions with the options considered and the reasons,
 ## Reproducibility
 
 - **Independent recomputation** (27 Nov, 2026). `src/reproduce.py` recomputed every headline number in these docs from the raw run traces (295 passes, 5 mismatches). All five were corrected in the docs: per-repetition p50 spread up to 1.46 ms rather than 0.3 ms or less, CUDA 4.1x over six CPU threads (not 4x), 36.3 to 40.9 percent borrowed overlap at 16/s, and 60.8 to 65 and 60.8 to 68 percent for the heavier foreground. **Talking point:** every quoted number can be rebuilt from raw evidence by an independent tool, and the check found real errors, so we fixed the docs, not the data.
+
+## Policies milestone merged (27 Nov)
+
+- **What was merged.** Policies B0 to B5, the route-cost estimator and reply-timing tracker, the helper guards, the separate-process foreground stream, the evaluation harness, a resumable board driver and the evidence reproduction tool, in one `--no-ff` merge. The suite passes at 396 tests. It is described as implemented and workstation-verified with a fake-service model. The board stage was not run, and the held-out split, scoring and any setting freeze wait for the owner's decisions (OD1 to OD5).
+- **Review findings worth telling.**
+  - A merge of two reviewed branches produced a failing test that neither branch had: the Week 2 test built its arguments by hand and the policies work added three fields. A semantic merge conflict needs the merged tree tested, not just each side.
+  - A fixture cap of 64 dedup keys silently limited several sweep points, so the upper end of the tradeoff curves was limited by the ledger, not by the policy. The sweep now reports every refusal reason per point and the cap is sized from the offers.
+  - The foreground stream's script mode still published idle heartbeat snapshots, so the stale-signal and dispatch-recheck scenarios could not be produced and the foreground-aware policy would have admitted work it should refuse.
+  - The reproducibility tool was itself reviewed: it wrote a file into saved evidence, breaking its own promise never to modify it. It was fixed with a test that hashes every run directory before and after, and the tool was then rerun read-only against the real evidence with the evidence hash unchanged.
+- **Reproducibility result.** After corrections, the tool recomputes 299 checks from raw traces with one open item: the slide deck's CUDA speedup says 4.0 where the data give 4.06, to be corrected in the final pass.
+- **Talking point.** Every merge was a `--no-ff` merge with a conventional message, every branch was deleted after merging, and every claim in the record points to a run ID that a script can recompute.
