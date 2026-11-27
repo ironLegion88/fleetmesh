@@ -323,11 +323,14 @@ def build_manifest(design):
     """A held-out run manifest from a design file. Every block repeats each policy B0-B5 once; each policy arm has
     its own helper-only control; policy order is shuffled by the seed and control-first alternates by repeat.
     Fields that depend on OD1 to OD3 stay explicit `pending` markers. The output is a draft only."""
-    rng = random.Random(design["seed"])
-    blocks, arms = design["blocks"], []
-    for block in range(1, blocks + 1):
+    seed, blocks = design.get("seed", PENDING), design.get("blocks", PENDING)
+    seeded = seed != PENDING
+    rng = random.Random(seed) if seeded else None
+    arms = []
+    for block in range(1, (blocks if blocks != PENDING else 1) + 1):    # a pending block count shows one template block
         order = list(POLICIES)
-        rng.shuffle(order)
+        if seeded:
+            rng.shuffle(order)
         for position, policy in enumerate(order, 1):
             control_first = (block % 2 == 1)
             pair_id = f"b{block}-{policy}"
@@ -339,7 +342,10 @@ def build_manifest(design):
                              "policy": policy if kind == "policy" else None, "slot": slot,
                              "wire_run_id": f"derived: wire_run_id(<run name>, {arm_id})"})
     return {"status": "draft", "layer": "draft manifest: not an approved or frozen design",
-            "seed": design["seed"], "blocks": blocks, "arms": arms,
+            "seed": seed, "blocks": blocks,
+            "order": "shuffled by the seed within each block" if seeded else
+                     "canonical placeholder order; shuffled by the seed once it is set (OD3)",
+            "arms": arms,
             "digests": {name: design.get(name, PENDING) for name in
                         ("runtime_config_sha256", "policy_config_sha256", "dataset_sha256", "schedule_sha256",
                          "model_manifest_sha256")},
