@@ -65,17 +65,25 @@ def foreground(period_ms, seconds):
     return {"period_ms": period_ms, "jobs": seconds * 1000 // period_ms}
 
 
+def dedup_keys_for(offers):
+    """The helper dedup ledger must hold every offer of an arm with room to spare: at least twice the offers, never
+    below the base fixture limit. A smaller ledger silently refuses the tail of the arm with DEDUP_LIMIT."""
+    return max(FIXTURE_RUNTIME["helper"]["dedup_max_keys"], 2 * offers)
+
+
 def arm(arm_id, policy, *, seconds=DEFAULT_SECONDS, fg=HEAVY_FG, offsets=None, local_ms=None, helper=None,
         helper_ms=None, helper_jitter=None, guard=None, policy_config=None, requester=None, expect=None, fg_spec=None, **extra):
     """One arm. `policy` None builds the helper-only control (no requester process)."""
+    offsets = offsets if offsets is not None else burst_offsets(seconds)
+    helper = {"dedup_max_keys": dedup_keys_for(len(offsets)), **(helper or {})}
     local = local_ms if local_ms is not None else (FAKE["pi_nano_ms"] if policy in ("seq-nano", "par-nano")
                                                    else FAKE["pi_tiny_ms"])
     return {"id": arm_id, "policy": policy, "guard": guard or HELPER_GUARD.get(policy, "common"),
             "seconds": seconds,
-            "requester": {"offsets_ms": offsets if offsets is not None else burst_offsets(seconds),
+            "requester": {"offsets_ms": offsets,
                           "local_service_ms": local, "config": requester or {}},
             "helper": {"service_ms": helper_ms if helper_ms is not None else FAKE["helper_ms"],
-                       "jitter_ms": FAKE["jitter_ms"] if helper_jitter is None else helper_jitter, "config": helper or {}},
+                       "jitter_ms": FAKE["jitter_ms"] if helper_jitter is None else helper_jitter, "config": helper},
             "foreground": fg_spec if fg_spec is not None else (foreground(fg, seconds) if fg else None),
             "policy_config": policy_config or {}, "expect": expect or {}, **extra}
 

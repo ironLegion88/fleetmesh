@@ -166,6 +166,11 @@ class SweepManifestSplitTests(unittest.TestCase):
         self.assertNotIn("best", str(table).lower())
         self.assertEqual(len(ev.sweep_csv(table).splitlines()), 4)
 
+    def test_sweep_rows_carry_every_helper_refusal_reason(self):
+        table = ev.sweep([{"point": "A200", "layer": "x", "helper_refusals": {"DEDUP_LIMIT": 87}}])
+        self.assertEqual(table["points"][0]["helper_refusals"], {"DEDUP_LIMIT": 87})
+        self.assertIn("DEDUP_LIMIT", ev.sweep_text(table, "t"))
+
     def test_manifest_pairs_each_policy_arm_with_a_control_and_balances_order(self):
         manifest = ev.build_manifest({"seed": 7, "blocks": 4})
         self.assertEqual(manifest["status"], "draft")

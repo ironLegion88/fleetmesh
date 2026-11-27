@@ -261,7 +261,7 @@ def sweep(points):
                "allowance_ms": p.get("allowance_ms")}
         for key in ("offered", "timely_valid_rate", "timely_useful_rate", "fixed_allowance_refusal_rate",
                     "fallback_rate", "borrowed_service_per_s_ms", "delta_pp", "p95_delta_ms", "p99_delta_ms",
-                    "min_slack_ns", "foreground_miss_rate", "success_latency_ns", "clock_bound_ms"):
+                    "min_slack_ns", "foreground_miss_rate", "success_latency_ns", "clock_bound_ms", "helper_refusals"):
             row[key] = p.get(key)
         rows.append(row)
     return {"layer": p.get("layer") if points else None, "points": rows, "selected": None,
@@ -286,7 +286,8 @@ def sweep_text(table, label):
         slack = row.get("min_slack_ns") or {}
         out.append(f"{row['point']} (repeat {row['repeat']}): valid {fmt(row['timely_valid_rate'])}, "
                    f"miss delta {fmt(row['delta_pp'])} pp, p95 {fmt(row['p95_delta_ms'])} ms, "
-                   f"p99 {fmt(row['p99_delta_ms'])} ms, min slack T/C {slack.get('treatment')}/{slack.get('control')} ns")
+                   f"p99 {fmt(row['p99_delta_ms'])} ms, min slack T/C {slack.get('treatment')}/{slack.get('control')} ns, "
+                   f"helper refusals {row.get('helper_refusals')}")
     return "\n".join(out) + "\n"
 
 

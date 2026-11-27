@@ -6,6 +6,31 @@ from fleetmesh.policy_config import load_policy_config
 POLICIES = {"B0", "B1", "B2", "B3", "B4", "B5", "seq-nano", "par-nano"}
 
 
+class DedupLedgerSizingTests(unittest.TestCase):
+    def test_every_arm_ledger_holds_at_least_twice_its_offers(self):
+        arms = list(ps.build_scenarios(10)) + [a for p in ps.sweep_points() for a in ps.sweep_arms(p, 30)]
+        arms += [a for _, t, c in ps.guard_check_arms(30) for a in (t, c)]
+        for a in arms:
+            keys = a["helper"]["config"]["dedup_max_keys"]
+            self.assertGreaterEqual(keys, 2 * len(a["requester"]["offsets_ms"]), a["id"])
+            self.assertGreaterEqual(keys, 64, a["id"])
+        self.assertEqual(ps.dedup_keys_for(10), 64)
+        self.assertEqual(ps.dedup_keys_for(240), 480)
+
+    def test_an_explicit_helper_override_is_kept(self):
+        self.assertEqual(ps.arm("X", "B1", helper={"dedup_max_keys": 3})["helper"]["config"]["dedup_max_keys"], 3)
+
+
+class RefusalReasonTests(unittest.TestCase):
+    def test_every_refusal_reason_is_counted_not_only_the_fixed_allowance(self):
+        from fleetmesh import policy_runs
+        jetson = [{"event_type": "admission", "failure_reason": "DEDUP_LIMIT"},
+                  {"event_type": "admission", "failure_reason": "DEDUP_LIMIT"},
+                  {"event_type": "admission", "failure_reason": "FIXED_ALLOWANCE"},
+                  {"event_type": "admission"}, {"event_type": "work_end", "failure_reason": "X"}]
+        self.assertEqual(policy_runs.refusal_reasons(jetson), {"DEDUP_LIMIT": 2, "FIXED_ALLOWANCE": 1})
+
+
 class CatalogTests(unittest.TestCase):
     def test_catalog_shapes_and_unique_ids(self):
         scenarios = ps.build_scenarios(4)

@@ -327,11 +327,21 @@ def run_pair(env, treatment, control, subdir, index, policy):
     return results, pair, problem
 
 
+def refusal_reasons(jetson):
+    """Every helper admission refusal reason with its count (not only FIXED_ALLOWANCE)."""
+    reasons = {}
+    for e in jetson:
+        if e.get("event_type") == "admission" and e.get("failure_reason"):
+            reasons[e["failure_reason"]] = reasons.get(e["failure_reason"], 0) + 1
+    return reasons
+
+
 def point_record(point, results, pair):
     treatment = results["treatment"]["summary"]["requester"]
     jetson = results["treatment"]["_runner"].trace("jetson.jsonl")
     seconds = results["treatment"]["_runner"].arm["seconds"]
-    refused = sum(1 for e in jetson if e.get("event_type") == "admission" and e.get("failure_reason") == "FIXED_ALLOWANCE")
+    reasons = refusal_reasons(jetson)
+    refused = reasons.get("FIXED_ALLOWANCE", 0)
     service = sum(e.get("service_ns", 0) for e in jetson if e.get("event_type") == "work_end")
     offered = treatment["offered"]
     return {"point": point["point"], "repeat": 1, "reference": point["reference"],
@@ -342,7 +352,7 @@ def point_record(point, results, pair):
             "delta_pp": pair["delta_pp"], "p95_delta_ms": pair["p95_delta_ms"], "p99_delta_ms": pair["p99_delta_ms"],
             "min_slack_ns": pair["min_slack_ns"], "foreground_miss_rate": pair["treatment"]["miss_rate"],
             "control_miss_rate": pair["control"]["miss_rate"], "success_latency_ns": treatment["success_latency_ns"],
-            "clock_bound_ms": None}
+            "clock_bound_ms": None, "helper_refusals": reasons}
 
 
 def run_c1(env, rundir, seconds):
@@ -379,10 +389,7 @@ def run_c2(env, rundir, seconds, linked):
             results_all.append({"id": treatment["id"], "pass": False, "pairing_problem": problem})
             continue
         jetson = results["treatment"]["_runner"].trace("jetson.jsonl")
-        reasons = {}
-        for e in jetson:
-            if e.get("event_type") == "admission" and e.get("failure_reason"):
-                reasons[e["failure_reason"]] = reasons.get(e["failure_reason"], 0) + 1
+        reasons = refusal_reasons(jetson)
         requester = results["treatment"]["summary"]["requester"]
         rows.append({"policy": policy, "layer": LAYER, "delta_pp": pair["delta_pp"], "p95_delta_ms": pair["p95_delta_ms"],
                      "p99_delta_ms": pair["p99_delta_ms"], "min_slack_ns": pair["min_slack_ns"],
