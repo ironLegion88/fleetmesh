@@ -594,7 +594,6 @@
    "budget": 50,
    "layout": "closing",
    "title": "Questions?",
-   "script": "three numbers to remember",
    "recap": [
     {
      "k": "cuda_speedup",
@@ -615,7 +614,7 @@
      "text": "Measured"
     }
    ],
-   "notes": "[0:50, 14:10-15:00, max 116 words] Three numbers to take away. [click] 4.1 times in service time, about 2 end to end: only the accelerator makes borrowing pay. 0.0 points at the tested loads: borrowing costs tail latency, not misses, and with no waiting room configured overload fails fast. 31 of 31 scenarios on the boards, 299 checks recomputed from raw traces. [click] Thank you. Questions."
+   "notes": "[0:50, 14:10-15:00, max 116 words] The takeaways. [click] 4.1 times in service time, about 2 end to end: only the accelerator makes borrowing pay. 0.0 points at the tested loads: borrowing costs tail latency, not misses, and with no waiting room configured overload fails fast. 31 of 31 scenarios on the boards, 299 checks recomputed from raw traces. [click] Thank you. Questions."
   }
  ]
 }
