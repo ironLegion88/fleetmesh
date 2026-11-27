@@ -256,9 +256,12 @@ svg .a-slam{transform-box:fill-box;transform-origin:center}
 /* ---------- final fold: evidence chips, limit line, extra stamps, caveat ---------- */
 .stamp.implemented{--ink-c:var(--ochre);color:var(--maroon)}
 .stamp.prototype{--ink-c:var(--brick);color:var(--maroon);border-style:dashed}
-.limit-line{position:absolute;right:640px;bottom:14px;left:580px;z-index:6;display:block;font-size:23px;line-height:1.1;text-align:left;color:var(--maroon);text-shadow:0 0 6px var(--paper-hi),0 0 2px var(--paper-hi)}
+.limit-line{position:absolute;right:690px;bottom:14px;left:580px;z-index:6;display:block;font-size:23px;line-height:1.1;text-align:left;color:var(--maroon);text-shadow:0 0 6px var(--paper-hi),0 0 2px var(--paper-hi)}
 .limit-line .lim b{font-family:var(--font-label);text-transform:uppercase;letter-spacing:.05em}
 .limit-line .evc{font-family:var(--font-label);font-weight:900;letter-spacing:.06em;font-size:20px;background:var(--maroon);color:var(--paper-hi);padding:3px 10px 1px;margin-right:8px;display:inline-block;vertical-align:middle;cursor:help;text-shadow:none}
 .cover .sub{top:628px;width:980px;font-size:40px;line-height:1.2}
 .cav-card{position:absolute;right:70px;bottom:96px;width:560px;z-index:25;background:var(--sticker);border:4px solid var(--brick);box-shadow:8px 8px 0 var(--ink);padding:16px 22px 14px;font-size:27px;line-height:1.2;color:var(--maroon)}
 .cav-card b{font-family:var(--font-display);text-transform:uppercase;font-size:34px;color:var(--brick);display:block;letter-spacing:.04em}
+
+.stamp.approved{--ink-c:var(--slate);color:var(--maroon)}
+.bars.dense .aside .tile .t{font-size:25px;line-height:1.25}

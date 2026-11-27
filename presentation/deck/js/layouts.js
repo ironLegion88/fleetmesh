@@ -42,7 +42,7 @@
     ${title(s)}
     <div class="cap-r a-right" style="--d:300ms">${ctx.tpl(s.caption)}</div>
     <div class="artbox">${framed(DeckArt[s.art](ctx), 'Fig. 1: one cable, one deadline, one fallback', 'arch', -.6)}
-      <span class="stamp missed a-slam abs" style="--d:1900ms;--rot:-7deg;left:880px;top:300px;font-size:38px">Deadline missed</span>
+      <span class="stamp missed a-slam abs" style="--d:1900ms;--rot:-7deg;left:840px;top:288px;font-size:28px">REMOTE TOO LATE -&gt; LOCAL</span>
       <span class="stamp fallback sm a-slam abs" style="--d:2250ms;--rot:5deg;left:150px;top:470px">Fallback</span></div>
     ${stk('cat-chip', 200, 1560, 830, 6, 1600)}${stk('star-solid', 70, 1000, 40, 0, 1800, 'wig')}
     </div>${tags(s)}`;
@@ -97,12 +97,12 @@
   }
 
   L.bars = (s, ctx) => `
-    <div class="bars">
+    <div class="bars${s.id === 'constrained' ? ' dense' : ''}">
     ${title(s)}
     ${s.lead ? `<div class="lead-t a-right" style="--d:300ms">${ctx.tpl(s.lead)}</div>` : ''}
     <div class="chartbox a-up" style="--d:300ms"><span class="tape"></span>${barChart(s, ctx)}</div>
     ${asideHTML(s.aside || [], ctx, 600)}
-    </div>${s.id === 'results' ? stk('cat-7', 210, 770, 20, -6, 1500) : stk('cat-laptop', 190, 1640, 840, 5, 1500)}${stk('star', 60, 1750, 14, 0, 1500, 'wig')}${tags(s)}`;
+    </div>${s.id === 'results' ? stk('cat-7', 210, 770, 20, -6, 1500) : stk('cat-laptop', 115, 1790, 918, 5, 1500)}${stk('star', 60, 1750, 14, 0, 1500, 'wig')}${tags(s)}`;
 
   function kneeChart(s, ctx) {
     const W = 1200, H = 600, x0 = 120, x1 = 1150, yb = 480, yt = 60;
@@ -110,13 +110,14 @@
     let o = `<svg viewBox="0 0 ${W} ${H}">`;
     for (let k = 0; k <= 4; k++) { const y = yb - (yb - yt) * k / 4; o += `<path d="M${x0} ${y}H${x1}" stroke="#662121" stroke-width="2" stroke-dasharray="4 6" opacity=".4"/><text class="axis-t" x="${x0 - 14}" y="${y + 7}" text-anchor="end">${k * 25}</text>`; }
     o += `<path d="M${x0} ${yb}H${x1}" stroke="#662121" stroke-width="5"/><path d="M${x0} ${yt - 10}V${yb}" stroke="#662121" stroke-width="5"/>`;
-    o += `<text class="axis-t" transform="translate(30 ${(yb + yt) / 2}) rotate(-90)" text-anchor="middle" style="font-size:24px">${esc(s.y)}</text><text class="axis-t" x="${(x0 + x1) / 2}" y="${yb + 60}" text-anchor="middle" style="font-size:26px">${esc(s.x)}</text>`;
+    o += `<text class="axis-t" transform="translate(30 ${(yb + yt) / 2}) rotate(-90)" text-anchor="middle" style="font-size:24px">${esc(s.y)}</text><text class="axis-t" x="${(x0 + x1) / 2}" y="${yb + 82}" text-anchor="middle" style="font-size:26px">${esc(s.x)}</text>`;
     const have = curve && Array.isArray(curve.value) && curve.value.length > 1;
     if (have) {
       const xm = Math.max(...curve.value.map(p => p[0]));
       const pts = curve.value.map(p => `${x0 + (x1 - x0) * p[0] / xm},${yb - (yb - yt) * p[1] / 100}`).join(' ');
       o += `<polyline class="a-draw" pathLength="1" style="--d:500ms" points="${pts}" fill="none" stroke="#13110E" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>`;
-      [['load_capacity', cap, '#662121'], ['load_knee', knee, '#8E2D1F']].forEach(([k, v, c]) => { if (v && typeof v.value === 'number') { const x = x0 + (x1 - x0) * v.value / xm; o += `<path d="M${x} ${yt}V${yb}" stroke="${c}" stroke-width="4" stroke-dasharray="10 8"/><text class="lab-t" x="${x + 8}" y="${yt + 26}" style="fill:${c}">${k === 'load_knee' ? 'knee' : 'capacity'}</text>`; } });
+      for (let t = 0; t <= xm + 0.01; t += 8) { const x = x0 + (x1 - x0) * t / xm; o += `<path d="M${x} ${yb}v12" stroke="#662121" stroke-width="3"/><text class="axis-t" x="${x}" y="${yb + 38}" text-anchor="middle">${t}</text>`; }
+      [['load_capacity', cap, '#662121'], ['load_knee', knee, '#8E2D1F']].forEach(([k, v, c]) => { if (v && typeof v.value === 'number') { const x = x0 + (x1 - x0) * v.value / xm, isK = k === 'load_knee'; o += `<path d="M${x} ${yt}V${yb}" stroke="${c}" stroke-width="4" stroke-dasharray="10 8"/><text class="lab-t" x="${isK ? x + 10 : x - 10}" y="${yt + 150}" text-anchor="${isK ? 'start' : 'end'}" style="fill:${c}">${isK ? 'knee' : 'capacity'}</text>`; } });
     } else {
       o += `<path class="a-draw" pathLength="1" style="--d:500ms" d="M${x0 + 20} ${yt + 40}C420 ${yt + 40} 560 ${yt + 60} 700 ${yt + 150}S980 ${yb - 60} ${x1 - 20} ${yb - 40}" fill="none" stroke="#662121" stroke-width="6" stroke-linecap="round" opacity=".55"/>`;
       o += `<g class="a-pop" style="--d:1100ms;--rot:-8deg"><rect x="470" y="170" width="440" height="130" fill="none" stroke="#662121" stroke-width="7"/><text class="stampt" x="690" y="258" text-anchor="middle" style="font-size:84px">PENDING</text></g>`;
@@ -129,7 +130,7 @@
     <div class="knee">
     ${title(s)}
     <div class="lead-t a-right" style="--d:300ms">${ctx.tpl(s.lead)}</div>
-    <div class="plan-t a-right" style="--d:450ms;top:300px">${ctx.tpl(s.plan)}</div>
+    <div class="plan-t a-right" style="--d:450ms;top:215px">${ctx.tpl(s.plan)}</div>
     <div class="chartbox a-up" style="--d:300ms"><span class="tape"></span>${kneeChart(s, ctx)}</div>
     ${asideHTML(s.aside, ctx, 600)}
     </div>${stk('cat-stopwatch', 190, 1640, 840, 5, 1500)}${stk('star', 60, 1750, 14, 0, 1500, 'wig')}${tags(s)}`;

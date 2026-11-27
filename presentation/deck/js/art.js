@@ -63,7 +63,11 @@
     <text x="1110" y="214" text-anchor="end" class="axis-t a-fade" style="font-size:26px;--d:1500ms">result + status</text>
     <g class="a-pop" style="--d:900ms;--rot:-4deg"><rect x="780" y="40" width="220" height="86" fill="var(--tape-gray)" stroke="${M}" stroke-width="3"/><circle cx="830" cy="83" r="26" fill="none" stroke="${M}" stroke-width="5"/><path d="M830 83V66M830 83l14 8" stroke="${M}" stroke-width="5" fill="none" stroke-linecap="round"/><text x="935" y="94" text-anchor="middle" class="lab-t" style="font-size:34px">deadline</text></g>
     <path class="a-draw" style="--d:1300ms" pathLength="1" d="M890 270C890 520 360 560 300 470" fill="none" stroke="${C('ochre')}" stroke-width="8" stroke-dasharray="1" marker-end="url(#ar-ar)"/>
-    <text x="880" y="590" text-anchor="middle" class="axis-t a-fade" style="font-size:28px;--d:1700ms">late, unavailable or skipped: run Tiny locally</text>
+    <text x="770" y="590" text-anchor="middle" class="axis-t a-fade" style="font-size:28px;--d:1700ms">late, unavailable or skipped: run Tiny locally</text>
+    <g class="a-fade" style="--d:2100ms"><text x="1110" y="492" class="lab-t" style="font-size:26px">R</text><text x="1520" y="492" text-anchor="end" class="lab-t" style="font-size:26px">C = min(D, F)</text>
+      <rect x="1110" y="502" width="230" height="44" fill="${ST}" stroke="${M}" stroke-width="4"/><text x="1225" y="532" text-anchor="middle" class="axis-t" style="font-size:24px">remote attempt</text>
+      <rect x="1340" y="502" width="180" height="44" fill="var(--tape-gray)" stroke="${C('brick')}" stroke-width="5" stroke-dasharray="10 6"/><path d="M1460 502V546" stroke="${C('brick')}" stroke-width="4"/><text x="1400" y="532" text-anchor="middle" class="axis-t" style="font-size:22px">reserve</text><text x="1490" y="532" text-anchor="middle" class="axis-t" style="font-size:24px">H</text>
+      <text x="1310" y="580" text-anchor="middle" class="axis-t" style="font-size:22px">reserve_dispatch = local reserve + H</text></g>
     <image class="a-plane" href="../assets/stickers/svg/plane.svg" x="-60" y="-60" width="120" height="120" style="--d:1800ms"/>
     ${star(1230, 560, 1, 2000)}${star(1290, 590, .6, 2100)}</svg>`;
 
