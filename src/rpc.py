@@ -363,7 +363,10 @@ def serve(detector, address, port, pi_ip, helper, shared, gate, emit, faults=Non
     if address == pi_ip and not ipaddress.IPv4Address(address).is_loopback:
         raise ValueError("the isolated two-board link needs separate static IPv4 addresses")
     handlers = helper.ingress_limit + helper.ingress_headroom
-    server = grpc.server(ThreadPoolExecutor(max_workers=handlers), options=transport_options(shared.max_jpeg_bytes),
+    # SO_REUSEPORT is off so an orphaned helper on the same port makes the new helper's bind fail instead of
+    # silently sharing the port.
+    server = grpc.server(ThreadPoolExecutor(max_workers=handlers),
+                         options=(*transport_options(shared.max_jpeg_bytes), ("grpc.so_reuseport", 0)),
                          maximum_concurrent_rpcs=handlers)
     service = InferenceService(detector, pi_ip, helper, shared, gate, emit, faults, guard=guard)
     binding.add_InferenceServiceServicer_to_server(service, server)
