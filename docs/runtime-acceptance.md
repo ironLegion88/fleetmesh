@@ -110,6 +110,27 @@ Pass: F1, F2, F3, F4, F6a, F6b, F7b, F7c, F8a, F8b, F9a, F9b, F10c, F12b, F15, F
 
 Cleanup after this run: `fm-w2-acc` rules removed, no helper, proxy or listener left, power mode 25 W, `~/.ssh/config` restored and its checksum verified.
 
+### Repeat schedule completed (cumulative runs by scenario)
+
+The approved schedule is B07, B10, B11 and B16 three times each and everything else once (43 runs for the 31 scenarios). The CORE and remaining-18 runs left two gaps, F11 (B07) and F14 (B11), which ran once. Run `week2-direct-ef30efa-20261127T031212Z` ran exactly F11 twice and F14 twice (a private deployment copy with `repeats` B07 2 and B11 2, nothing else changed; driver `8a81d35`). Result: **PASS**, 4 runs, 0 checker violations.
+
+| Scenarios | Runs each | Runs |
+| --- | --- | --- |
+| F2, F3, F4 (B10) | 3 | `week2-direct-ef30efa-20261127T030448Z` |
+| F11 (B07) | 1 + 2 | CORE `...T025722Z`, repeats `...T031212Z` |
+| F14 (B11) | 1 + 2 | CORE `...T025722Z`, repeats `...T031212Z` |
+| F21 (B16) | 3 | CORE `...T025722Z` |
+| the other 25 scenarios | 1 | CORE `...T025722Z` or the remaining-18 run |
+
+That is 43 runs in total, so the whole approved schedule has now run on the boards at `ef30efa` with the test-only profile (a union of three driver runs, not one suite run). Per-repeat outcomes:
+
+- F11 (reset after admission): attempt 1 `UNAVAILABLE` in 37.7, 38.6 and 38.6 ms, attempt 2 `OK` `ATTACHED` in 375.3, 371.8 and 368.7 ms, SUCCESS 1084.6, 1087.3 and 1090.4 ms before C.
+- F14 (replay): in all three runs attempt 2 `REPLAYED` in 4.8 to 5.2 ms, the retry after E `DEADLINE_EXCEEDED` (application) in 4.1 to 4.3 ms, two `CANCELLED` first attempts at 20.7 to 21.2 ms.
+- F21 (late result): all three runs `REMOTE_FAILED`, attempt 1 `DEADLINE_EXCEEDED` after 602.9, 602.2 and 602.3 ms (library overshoot 2 to 3 ms against the 600 ms deadline), terminal 4.1, 3.4 and 3.4 ms after the cutoff, one `unobserved_send` each, derived margins 150 ms either side.
+- F12a (not in the repeat schedule): one run only, SUCCESS 40.4 ms before C. Its tail is unmeasured.
+
+No repeat failed and no variance beyond a few milliseconds. Preflight again within the profile: reconnect p99 5.03 ms, handoff overshoot p99 3.19 ms, service p50 51.5 ms. Cleanup repeated: firewall rules removed, ssh config restored byte-exact, no listeners or processes, 25 W.
+
 ### Driver fixes made during the board session
 
 The board driver had never run for real. Fixes touched only workstation-side code, not the deployed runtime, a contract, the profile or any pass criterion, and each is a separate commit on `feat/week-two-runtime` for the Reviewer to check:
