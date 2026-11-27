@@ -41,7 +41,7 @@
      "text": "Planned"
     }
    ],
-   "notes": "[0:25, 0:00-0:25, max 58 words] Here is the idea in one line. [click] A small or weaker node can borrow GPU inference from a stronger nearby node, with a hard deadline and a safe local fallback. Our testbed is a Raspberry Pi 5 borrowing from a Jetson Orin Nano. Every claim wears one stamp: measured, simulated, prototype meaning a simplified demo build, implemented or planned."
+   "notes": "[0:25, 0:00-0:25, max 58 words] Hello, everyone. I'm Sarthak, and this is FleetMesh. [click] One line: a small or weaker device can borrow GPU inference from a stronger one nearby, under a hard deadline, with a safe local fallback. Our testbed: a Raspberry Pi 5 borrowing from a Jetson Orin Nano. Every claim wears a stamp: measured, simulated, simplified demo, implemented or planned."
   },
   {
    "id": "problem",
