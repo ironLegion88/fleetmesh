@@ -63,7 +63,7 @@ def good_facts():
     return {"pi_revision": "r1", "jetson_revision": "r1", "pi_proto_sha256": "aa", "jetson_proto_sha256": "aa",
             "session_providers": ["CUDAExecutionProvider", "CPUExecutionProvider"], "power_mode": "NV Power Mode: 25W",
             "firewall_readback": "ACCEPT tcp dpt:50051", "reconnect_p99_ms": 12.0, "model_manifest_sha256": "mm",
-            "handoff_overshoot_p99_ms": 2.0, "service_ms_p50": 47.0}
+            "handoff_overshoot_p99_ms": 2.0, "service_ms_p50": 47.0, "service_samples": 5, "probe_refusals": 0}
 
 
 DEPLOYMENT = {"revision": "r1", "port": 50051, "power_mode": "25W", "connect_allowance_ms": 30,
@@ -89,6 +89,11 @@ class PreflightTests(unittest.TestCase):
                             acceptance.evaluate_preflight(good_facts(), missing, PROFILE)))
         self.assertEqual(acceptance.evaluate_preflight(good_facts() | {"handoff_overshoot_p99_ms": 25.0},
                                                        DEPLOYMENT, PROFILE), [])
+
+    def test_a_partial_or_refused_service_sample_fails_preflight(self):
+        for bad in ({"service_samples": 1}, {"service_samples": None}, {"probe_refusals": 4}):
+            problems = acceptance.evaluate_preflight(good_facts() | bad, DEPLOYMENT, PROFILE)
+            self.assertTrue(problems, bad)
 
     def test_each_failure_is_reported(self):
         bad = good_facts() | {"pi_revision": "other", "jetson_proto_sha256": "bb", "power_mode": "MAXN",
@@ -493,8 +498,11 @@ class PreflightFactsTests(unittest.TestCase):
 
     class FakeScenario:
         providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        refusals = 0
+        captured = {}
 
         def __init__(self, sc, env, suffix=""):
+            type(self).captured["steps"] = sc["steps"]
             self.sdir = env.rundir / "scenarios" / ("PF" + suffix)
             self.sdir.mkdir(parents=True)
             self.jet, self.pi, self.helper_port, self.procs = self, self, 5001, {}
@@ -508,11 +516,14 @@ class PreflightFactsTests(unittest.TestCase):
         def fetch(self, host, rel):
             rows = [{"event_type": "run_start", "session_providers": type(self).providers,
                      "model_manifest_sha256": "mm"}]
-            rows += [{"event_type": "work_end", "service_ns": ns} for ns in (40_000_000, 50_000_000, 90_000_000)]
+            rows += [{"event_type": "work_end", "service_ns": ns} for ns in (40_000_000, 50_000_000, 90_000_000,
+                                                                              50_000_000, 45_000_000)]
+            rows += [{"event_type": "admission", "action": "refuse"}] * type(self).refusals
             (self.sdir / rel).write_text(chr(10).join(json.dumps(r) for r in rows))
 
         def run(self, argv, timeout=60):
             if "reconnect-probe" in argv:
+                type(self).captured["reconnect"] = argv
                 return 0, '{"n": 20, "p99_ms": 3.5}', ""
             return 0, '{"n": 50, "p99_ms": 21.0}', ""
 
@@ -531,6 +542,24 @@ class PreflightFactsTests(unittest.TestCase):
         with mock.patch.object(acceptance, "Scenario", self.FakeScenario):
             return acceptance.run_helper_probe(env, env.rundir)
 
+    def test_probe_timeout_stays_below_the_cap_and_the_reconnect_probe_uses_the_approved_n(self):
+        self.facts(["CUDAExecutionProvider"])
+        cap = BASE_CONFIG["helper"]["max_rpc_remaining_ms"]
+        steps = self.FakeScenario.captured["steps"]
+        self.assertEqual(len(steps), 5)
+        self.assertTrue(all(step["timeout_ms"] < cap for step in steps))
+        argv = self.FakeScenario.captured["reconnect"]
+        self.assertEqual(argv[argv.index("--n") + 1], "100")
+
+    def test_refused_probe_requests_are_counted(self):
+        self.FakeScenario.refusals = 4
+        try:
+            facts = self.facts(["CUDAExecutionProvider"])
+        finally:
+            self.FakeScenario.refusals = 0
+        self.assertEqual(facts["probe_refusals"], 4)
+        self.assertTrue(acceptance.evaluate_preflight(good_facts() | facts, DEPLOYMENT, PROFILE))
+
     def test_session_providers_come_from_the_live_helper_run_start(self):
         for providers in (["CUDAExecutionProvider", "CPUExecutionProvider"], ["CPUExecutionProvider"], ["X"]):
             self.assertEqual(self.facts(providers)["session_providers"], providers)
@@ -539,7 +568,7 @@ class PreflightFactsTests(unittest.TestCase):
     def test_facts_carry_the_probe_timings_and_the_median_service(self):
         facts = self.facts(["CUDAExecutionProvider"])
         self.assertEqual((facts["reconnect_p99_ms"], facts["handoff_overshoot_p99_ms"]), (3.5, 21.0))
-        self.assertEqual((facts["service_ms_p50"], facts["service_ms_max"], facts["service_samples"]), (50.0, 90.0, 3))
+        self.assertEqual((facts["service_ms_p50"], facts["service_ms_max"], facts["service_samples"]), (50.0, 90.0, 5))
         self.assertNotIn("probe_error", facts)
         self.assertEqual(acceptance.evaluate_preflight(
             good_facts() | {"session_providers": facts["session_providers"]}, DEPLOYMENT), [])

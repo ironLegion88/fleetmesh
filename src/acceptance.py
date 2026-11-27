@@ -744,6 +744,11 @@ def cmd_workstation(args):
 COMPARE_ATOL = 1e-3         # B01: the specification's matched-smoke tolerance (Pi CPU vs Jetson CUDA outputs)
 
 
+PROBE_REQUESTS = 5          # sequential probe requests behind the measured service time (all must be served)
+PROBE_TIMEOUT_MS = 5000     # below the helper's `max_rpc_remaining_ms` (10000), which refuses anything at the cap
+RECONNECT_PROBE_N = 100     # the approved P1 gate (`reconnect-probe --n 100 --backoff-ms 20`)
+
+
 def percentile(values, q):
     """Nearest-rank percentile (q in 0..1) of a nonempty list."""
     ordered = sorted(values)
@@ -799,6 +804,11 @@ def evaluate_preflight(facts, deployment, profile=None):
                             "stop and return to the owner")
     if facts.get("probe_error"):
         problems.append(f"the live-helper probe failed: {facts['probe_error']}")
+    if facts.get("probe_refusals"):
+        problems.append(f"{facts['probe_refusals']} probe request(s) were refused by the helper: the measured service "
+                        "is not from the full sample")
+    if facts.get("service_samples") != PROBE_REQUESTS:
+        problems.append(f"service time measured from {facts.get('service_samples')} samples, not {PROBE_REQUESTS}")
     if not facts.get("service_ms_p50"):
         problems.append("no helper service time was measured (the probe requests produced no work_end)")
     return problems
@@ -902,8 +912,11 @@ def run_helper_probe(env, rundir):
     Returns the session providers and model manifest from its `run_start` readback, the Pi's reconnect timing
     against it, the Pi handoff overshoot, and the measured service time of five sequential probe requests (the
     p50 of `work_end.service_ns`, used to pad catalog service times). Every file stays under the run directory."""
-    steps = [{"label": f"s{n}", "request": f"s{n}", "attempt": 1, "at_ms": 700 * n, "timeout_ms": 10000,
-              "observation": 1 + n % 3} for n in range(5)]
+    # the probe timeout must stay below the helper's `max_rpc_remaining_ms` cap, or the request is refused MALFORMED_REQUEST
+    cap_ms = env.base_config["helper"]["max_rpc_remaining_ms"]
+    timeout_ms = min(PROBE_TIMEOUT_MS, cap_ms // 2)
+    steps = [{"label": f"s{n}", "request": f"s{n}", "attempt": 1, "at_ms": 700 * n, "timeout_ms": timeout_ms,
+              "observation": 1 + n % 3} for n in range(PROBE_REQUESTS)]
     sc = {"id": "PF", "covers": [], "spec": [], "board": None, "kind": "probe", "steps": steps, "expect": {}}
     scn = Scenario(sc, env, "-preflight")
     facts = {}
@@ -915,7 +928,9 @@ def run_helper_probe(env, rundir):
         start = next(row for row in rows if row.get("event_type") == "run_start")
         facts["session_providers"] = start.get("session_providers")
         facts["model_manifest_sha256"] = start.get("model_manifest_sha256")
-        rc, out, err = scn.pi.run([env.python_pi, "-m", "fleetmesh.acceptance", "reconnect-probe", "--target-ip",
+        rc, out, err = scn.pi.run([env.python_pi, "-m", "fleetmesh.acceptance", "reconnect-probe", "--n",
+                                   str(RECONNECT_PROBE_N), "--backoff-ms",
+                                   str(env.base_config["requester"]["reconnect_backoff_ms"]), "--target-ip",
                                    env.target_ip, "--port", str(scn.helper_port)], timeout=180)
         reconnect = last_json(out) or {}
         facts["reconnect_p99_ms"] = reconnect.get("p99_ms") if rc == 0 else None
@@ -943,6 +958,8 @@ def run_helper_probe(env, rundir):
         facts["service_ms_p50"] = round(statistics.median(service) / 1e6, 3)
         facts["service_ms_max"] = round(max(service) / 1e6, 3)
         facts["service_samples"] = len(service)
+    facts["probe_refusals"] = sum(1 for row in rows if row.get("event_type") == "admission"
+                                  and row.get("action") == "refuse")
     return facts
 
 
