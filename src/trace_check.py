@@ -108,6 +108,37 @@ def _by_request(events, event_type):
     return grouped
 
 
+def _retry_fits(placement, cutoff):
+    """Contract form: placement time + remote estimate < C - reserve (reserve absent means 0)."""
+    estimate = placement.get("remote_estimate_ns")
+    return (estimate is not None and cutoff is not None
+            and placement["monotonic_ns"] + estimate < cutoff - (placement.get("reserve_ns") or 0))
+
+
+def check_local_lane(report, pi):
+    """Every local `dispatch` follows an enqueue, is unique, and has a `work_end` with physical completion."""
+    queues, dispatches, work_ends = _by_request(pi, "queue"), _by_request(pi, "dispatch"), _by_request(pi, "work_end")
+    disrupted = any(e.get("event_type") == "run_end" and e.get("outcome") != "completed" for e in pi)
+    for rid, rows in dispatches.items():
+        report.counts["local_dispatches"] += len(rows)
+        if len(rows) > 1:
+            report.fail("local_dispatch", f"request {rid}: {len(rows)} local dispatches", rows[1])
+        enqueue = next((q for q in queues.get(rid, []) if q.get("action") == "enqueue"), None)
+        if enqueue is None or enqueue["event_seq"] > rows[0]["event_seq"]:
+            report.fail("local_dispatch", f"request {rid}: local dispatch without a prior enqueue", rows[0])
+        if any(q.get("action") in ("expire", "refuse") for q in queues.get(rid, [])):
+            report.fail("local_dispatch", f"request {rid}: local dispatch after queue expire or refuse", rows[0])
+        ends = work_ends.get(rid, [])
+        if not disrupted and not any("physical_done_ns" in w for w in ends):
+            report.fail("local_work_end", f"request {rid}: local dispatch without work_end physical_done_ns", rows[0])
+        for w in ends:
+            if "physical_done_ns" in w and "dispatch_ns" in w and w["physical_done_ns"] < w["dispatch_ns"]:
+                report.fail("local_work_end", f"request {rid}: physical completion before dispatch", w)
+    for rid in work_ends:
+        if rid not in dispatches:
+            report.fail("local_work_end", f"request {rid}: work_end without a dispatch", work_ends[rid][0])
+
+
 def check_requester(report, pi, start, expect):
     limits = start.get("limits", {})
     offers = [e for e in pi if e.get("event_type") == "offer"]
@@ -143,7 +174,7 @@ def check_requester(report, pi, start, expect):
             retry = [p for p in placements.get(rid, []) if p.get("phase") == "retry" and p.get("decision") == "remote"]
             if first_end is None or first_end.get("status") != "UNAVAILABLE" or first_end["event_seq"] > second["event_seq"]:
                 report.fail("retry_gate", f"request {rid}: attempt 2 without a prior attempt-1 UNAVAILABLE", second)
-            elif len(retry) != 1 or retry[0]["monotonic_ns"] + retry[0].get("remote_estimate_ns", 0) >= cutoff:
+            elif len(retry) != 1 or not _retry_fits(retry[0], cutoff):
                 report.fail("retry_gate", f"request {rid}: attempt 2 without a fitting retry placement", second)
             if any(v.get("committed") and v["event_seq"] < second["event_seq"] for v in validations.get(rid, [])):
                 report.fail("retry_gate", f"request {rid}: attempt 2 after a commit", second)
@@ -172,6 +203,7 @@ def check_requester(report, pi, start, expect):
                 report.fail("terminal", f"request {rid}: retry_used or fallback_used disagrees with the trace", terminal)
             if terminal.get("reason") == "SUCCESS" and not committed:
                 report.fail("terminal", f"request {rid}: SUCCESS without a commit", terminal)
+    check_local_lane(report, pi)
     cap = limits.get("inflight_cap")
     for offer in offers:
         overflow = any(t.get("reason") == "REQUESTER_OVERFLOW" for t in terminals.get(offer.get("request_id"), []))
@@ -203,6 +235,15 @@ def check_helper(report, jetson, start):
             elif (r["waiter_deadline_ns"] != r["work_expiry_ns"] or r["work_expiry_ns"] - r["entry_ns"]
                   != min(r["remaining_validity_ns"], r["rpc_remaining_ns"])):
                 report.fail("expiry", f"request {rid}: E - entry != min(validity, rpc_remaining)", r)
+    waiter_ends = _by_request(jetson, "waiter_end")
+    if not disrupted:
+        invocations = sum(1 for e in jetson if e.get("event_type") == "admission")
+        ends = sum(1 for e in jetson if e.get("event_type") == "waiter_end")
+        if invocations != ends:
+            report.fail("waiter_end", f"{invocations} handler invocations (admission events) but {ends} waiter_end events")
+        for rid, rows in admissions.items():
+            if len(rows) != len(waiter_ends.get(rid, [])):
+                report.fail("waiter_end", f"request {rid}: {len(rows)} admissions, {len(waiter_ends.get(rid, []))} waiter_end", rows[0])
     for rid, rows in dispatches.items():
         report.counts["dispatches"] += len(rows)
         if len(rows) > 1:

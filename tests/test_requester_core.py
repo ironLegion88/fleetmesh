@@ -29,7 +29,7 @@ class Env:
         self.exec_duration, self.exec_error = 10, False
         self.config = RequesterConfig(**{**CONFIG, **overrides})
         self.req = Requester(self.config, mode, clock=lambda: self.now, emit=self.emit,
-                             transport=SimpleNamespace(attempt=self.attempt), validate=self.validate,
+                             transport=SimpleNamespace(attempt=self.attempt, request_size=self.request_size), validate=self.validate,
                              executor=self.execute, sleep=self.sleep, faults=faults)
 
     def emit(self, event_type, **fields):
@@ -37,6 +37,10 @@ class Env:
 
     def sleep(self, ns):
         self.now += ns
+
+    @staticmethod
+    def request_size(obs, k, remaining_validity_ns):
+        return 40 + k
 
     def attempt(self, obs, k, *, timeout_ns, remaining_validity_ns, wait_for_ready):
         self.calls.append(dict(k=k, timeout=timeout_ns, validity=remaining_validity_ns, wfr=wait_for_ready,
@@ -267,6 +271,55 @@ class LocalLaneTests(unittest.TestCase):
         self.assertEqual(env.terminal(env.run(env.obs())), "LOCAL_EXECUTION_FAILED")
 
 
+class TraceEventTests(unittest.TestCase):
+    def test_local_item_emits_dispatch_and_work_end(self):
+        env = Env("local")
+        env.at(10)
+        obs = env.obs()
+        env.req.offer(obs)
+        env.req.handle(obs)
+        env.at(30)
+        env.req.step_local()
+        dispatch, = env.event("dispatch")
+        self.assertEqual((dispatch["request_id"], dispatch["origin_attempt_number"], dispatch["queue_wait_ns"],
+                          dispatch["pending"], dispatch["active"]), (obs.request_hex, 1, 20, 0, 1))
+        end, = env.event("work_end")
+        self.assertEqual((end["dispatch_ns"], end["physical_done_ns"], end["service_ns"], end["outcome"],
+                          end["work_expiry_ns"]), (30, 40, 10, "succeeded", obs.cutoff_ns))
+        names = [e for e, _ in env.events]
+        self.assertLess(names.index("dispatch"), names.index("work_end"))
+        self.assertLess(names.index("work_end"), names.index("result_validation"))
+
+    def test_failed_and_expired_local_items(self):
+        env = Env("local")
+        env.exec_error = True
+        env.run(env.obs())
+        end, = env.event("work_end")
+        self.assertEqual((end["outcome"], end["reason"]), ("failed", "LOCAL_EXECUTION_FAILED"))
+        self.assertEqual(len(env.event("dispatch")), 1)
+        env = Env("local")
+        obs = env.obs()
+        env.req.offer(obs)
+        env.req.handle(obs)
+        env.at(1000)
+        env.req.step_local()
+        self.assertEqual((env.event("dispatch"), env.event("work_end")), ([], []))
+        self.assertEqual(env.event("queue", action="expire")[0]["reason"], "LOCAL_EXPIRED")
+
+    def test_fallback_item_traces_like_a_local_item_and_stretch_is_recorded(self):
+        env = Env()
+        env.script = [(status("INTERNAL"), 5)]
+        env.run(env.obs())
+        self.assertEqual(len(env.event("dispatch")), 1)
+        self.assertEqual(env.event("work_end")[0]["outcome"], "succeeded")
+
+    def test_rpc_start_carries_the_request_size(self):
+        env = Env("remote")
+        env.script = [(status("UNAVAILABLE", "library"), 3), (OK, 5)]
+        env.run(env.obs())
+        self.assertEqual([e["request_proto_bytes"] for e in env.event("rpc_start")], [41, 42])
+
+
 class CommitTests(unittest.TestCase):
     def test_commit_at_c_minus_one_and_c(self):
         for duration, reason in ((999, "SUCCESS"), (1000, "LATE_DEADLINE")):
@@ -370,6 +423,44 @@ class ClockTests(unittest.TestCase):
             self.assertEqual(self.scenario(2 ** 61), expected)
             self.assertEqual(self.scenario(2 ** 61 + 12345), expected)
         self.assertEqual(expected[0], ("SUCCESS", "SUCCESS"))
+
+
+class ReserveRecomputeTests(unittest.TestCase):
+    def test_attempt_two_recomputes_the_reserve_from_the_current_lane(self):
+        # C13: the lane gains an item during attempt 1, so local_reserve grows from 110 to 210 and the
+        # reserve from 130 to 230. Attempt 2 must start at t = 5 with timeout C - 230 - 5, not a stale 130.
+        env = Env()
+        env.script = [(status("UNAVAILABLE"), 5), (OK, 5)]
+        original = env.req.transport.attempt
+
+        def attempt(obs, k, **kw):
+            if k == 1:
+                env.req.lane.offer("queued elsewhere")
+            return original(obs, k, **kw)
+
+        env.req.transport = SimpleNamespace(attempt=attempt, request_size=env.request_size)
+        obs = env.obs()
+        env.req.offer(obs)
+        env.req.handle(obs)
+        self.assertEqual(env.calls[0]["timeout"], 870)
+        self.assertEqual((env.calls[1]["timeout"], env.calls[1]["validity"]), (1000 - 230 - 5, 1000 - 5))
+        self.assertEqual(env.event("placement", phase="retry")[0]["reserve_ns"], 230)
+
+    def test_local_reserve_rounds_waves_up_with_several_workers(self):
+        # C14: waves = ceil((pending + active + 1) / workers); one service estimate is 100, validation 10.
+        env = Env(local_workers=2, local_max_pending=3)
+        seen = []
+        for _ in range(4):
+            seen.append(env.req.local_reserve(0))
+            env.req.lane.offer("x")
+        self.assertEqual(seen, [110, 110, 210, 210])
+        env = Env(local_workers=2, local_max_pending=3)
+        env.req.lane.offer("x"), env.req.lane.offer("y")        # two items queued: two waves, reserve 210 + 20
+        env.script = [(OK, 5)]
+        obs = env.obs()
+        env.req.offer(obs)
+        env.req.handle(obs)
+        self.assertEqual(env.calls[0]["timeout"], 1000 - 230)
 
 
 class FaultHookTests(unittest.TestCase):

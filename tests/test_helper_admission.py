@@ -209,8 +209,13 @@ class AdmissionTableTests(unittest.TestCase):
                          ("replay", "REPLAYED", 1, ("det", 1)))
         h.at(40)
         self.assertEqual(h.submit(1, 2, 40).reason, "REQUEST_EXPIRED")
-        self.assertEqual(h.submit(1, 2, 41).action, "replay")
+        near = h.submit(1, 2, 41)
+        self.assertEqual(near.action, "replay")
         self.assertEqual(h.dispatches(1), 1)
+        # the send check is the in-lock read and carries the entry's original E, so a replay one tick
+        # before E is judged by the same time the coordinator used
+        self.assertEqual((replay.send_check_ns, replay.work_expiry_ns), (h.base + 30, h.base + 100))
+        self.assertEqual((near.send_check_ns, near.work_expiry_ns), (h.base + 40, h.base + 100))
 
     def test_evicted_before_expiry_is_prior_work_closed(self):
         h = Harness(cache_max_entries=1)

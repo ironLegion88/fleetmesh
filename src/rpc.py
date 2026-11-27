@@ -166,19 +166,19 @@ class InferenceService(binding.InferenceServiceServicer):
             if not context.peer().startswith(f"ipv4:{self.pi_ip}:"):
                 self.emit("admission", action="refuse", status="PERMISSION_DENIED",
                           failure_reason="PEER_NOT_ALLOWED", **trace)
+                self._refused_end(trace, "PEER_NOT_ALLOWED", "PERMISSION_DENIED")
                 abort_peer_refused(context)
             with self._ingress_lock:
                 self._ingress += 1
                 counted = True
                 ingress = self._ingress
             trace["ingress_active"] = ingress
-            remaining = context.time_remaining()
-            trace["rpc_remaining_ns"] = (int(remaining * 1e9) if remaining is not None and math.isfinite(remaining)
-                                         else None)
+            trace["rpc_remaining_ns"] = self._rpc_remaining_ns(context)
 
             def refuse(reason):
                 self.emit("admission", action="refuse", status=status_for(reason).name, failure_reason=reason,
                           **trace)
+                self._refused_end(trace, reason, status_for(reason).name)
                 abort_with(context, reason, identity if valid else None)
 
             if ingress > self.helper.ingress_limit:
@@ -209,6 +209,7 @@ class InferenceService(binding.InferenceServiceServicer):
                 remaining_validity_ns=request.remaining_validity_ns, ingress_active=ingress,
                 jpeg_bytes=len(request.jpeg))
             if not admission.ok:
+                self._refused_end(trace, admission.reason, status_for(admission.reason).name)
                 abort_with(context, admission.reason, identity)
             if admission.action == "accept":
                 self._tokens.release()
@@ -220,6 +221,20 @@ class InferenceService(binding.InferenceServiceServicer):
             if counted:
                 with self._ingress_lock:
                     self._ingress -= 1
+
+    def _rpc_remaining_ns(self, context):
+        """Floor of the gRPC time remaining in ns, or None when there is no usable deadline. grpc reports a
+        huge finite number for a call without a deadline, so anything above `max_rpc_remaining_ns` (a config
+        value, a test-only placeholder until approved) counts as absent. A passed deadline reads as 0."""
+        remaining = context.time_remaining()
+        if remaining is None or not math.isfinite(remaining) or remaining * 1e9 > self.helper.max_rpc_remaining_ns:
+            return None
+        return max(0, int(remaining * 1e9))
+
+    def _refused_end(self, trace, reason, status_name):
+        """The single `waiter_end` of a handler invocation that refused before waiting."""
+        self.emit("waiter_end", request_id=trace["request_id"], attempt_number=trace["attempt_number"],
+                  outcome="refused", status=status_name, failure_reason=reason)
 
     @staticmethod
     def _on_done(call):
@@ -238,8 +253,8 @@ class InferenceService(binding.InferenceServiceServicer):
         response = self._response(identity, "REPLAYED", admission.origin, admission.result)
         self.emit("waiter_end", request_id=request_hex, attempt_number=identity.attempt_number,
                   outcome="sent_ok", disposition="REPLAYED", origin_attempt_number=admission.origin,
-                  status="OK", send_check_ns=self.clock(), waiter_deadline_ns=w,
-                  response_proto_bytes=response.ByteSize())
+                  status="OK", send_check_ns=admission.send_check_ns, waiter_deadline_ns=w,
+                  work_expiry_ns=admission.work_expiry_ns, response_proto_bytes=response.ByteSize())
         return response
 
     def _wait(self, waiter, call, context, identity, request_hex):
@@ -379,6 +394,11 @@ class Attempt:
     @property
     def rpc_ns(self):
         return self.end_ns - self.start_ns
+
+
+def request_proto_size(jpeg, identity, remaining_validity_ns):
+    """Serialized size of the request `call_attempt` will send, for the pre-call `rpc_start` event."""
+    return wire.InferRequest(identity=identity, jpeg=jpeg, remaining_validity_ns=remaining_validity_ns).ByteSize()
 
 
 def call_attempt(channel_or_stub, jpeg, identity, *, timeout_ns, remaining_validity_ns, wait_for_ready=False,

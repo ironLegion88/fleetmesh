@@ -169,6 +169,8 @@ The dataset manifest pins the original COCO JPEGs and the SHA-256 of the officia
 
 ## Run the matched smoke
 
+> **Revision note.** The `helper` and `remote` commands below describe the Week 1 helper at revision `c0c22b3` (the board-bootstrap revision) and apply only to it. The Week 2 helper requires `--run-id` and `--closed-runs-file`, reads its limits from a profile (`--config`), and traces different events. `remote` now requires `--run-id`, which must equal the helper's. `docs/runtime-acceptance.md` supersedes these commands for the Week 2 helper, and the matched smoke at the Week 2 revision needs an owner-approved profile first.
+
 Set the byte and pixel limits above the verified smoke inputs on both boards. Supply the smoke-only timeout, worker count, ORT thread count, and comparison tolerances explicitly. Record the values and any board-specific provider option choices in the deployment notes. Each traced invocation retains its arguments, exact revision, settings and artifact digests. For an ordered provider list, pass `--provider` once per provider in priority order. Use the same provider argument order and thread settings for the corresponding probe. Use `--site workstation` for loopback checks.
 
 ```sh

@@ -26,6 +26,7 @@ SCHEMA = {
         "workers": ("count", 1), "intra_op_threads": ("count", 1), "ingress_limit": ("count", 1),
         "waiter_limit": ("count", 1), "dedup_max_keys": ("count", 1), "cache_max_entries": ("count", 1),
         "max_pending": ("count", 0), "ingress_headroom": ("count", 0), "max_detections": ("count", 0),
+        "max_rpc_remaining_ms": ("ms", 1),
         "cache_max_bytes": ("bytes", 1), "provider": ("providers", 1),
     },
     "shared": {"max_jpeg_bytes": ("bytes", 1), "max_pixels": ("pixels", 1)},
@@ -105,6 +106,7 @@ class HelperConfig:
     max_pending: int
     ingress_headroom: int
     max_detections: int
+    max_rpc_remaining_ns: int
     cache_max_bytes: int
     provider: tuple
 

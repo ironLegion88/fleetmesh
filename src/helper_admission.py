@@ -197,6 +197,8 @@ class Admission:
     disposition: str = None     # replay only; accept and attach resolve through check_send
     origin: int = None
     result: object = None
+    send_check_ns: int = None   # replay only: the in-lock time the send check passed
+    work_expiry_ns: int = None  # replay only: the entry's original E
 
     @property
     def ok(self):
@@ -326,7 +328,8 @@ class Coordinator:
             if t >= w:
                 return self._refuse(sub, t, w, entry, "REQUEST_EXPIRED", "refuse", reuse)
             self._admission_event("replay", sub, t, w, entry, reuse=reuse)
-            return Admission("replay", disposition=REPLAYED, origin=entry.origin, result=entry.result)
+            return Admission("replay", disposition=REPLAYED, origin=entry.origin, result=entry.result,
+                             send_check_ns=t, work_expiry_ns=entry.expiry)
         if state == SUCCEEDED_EVICTED:
             return self._refuse(sub, t, w, entry, "PRIOR_WORK_CLOSED", "refuse", reuse)
         return self._refuse(sub, t, w, entry, entry.close_reason, "refuse", reuse)

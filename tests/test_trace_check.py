@@ -101,6 +101,15 @@ def build(*, retry=False, late=False, offers=1):
     return pi.events, jet.events
 
 
+def renumber(events):
+    """Restore strictly increasing event_seq and a nondecreasing clock after a test inserted events."""
+    top = 0
+    for number, event in enumerate(events, 1):
+        event["event_seq"] = number
+        top = event["monotonic_ns"] = max(top, event["monotonic_ns"])
+    return events
+
+
 def run(pi, jet, expect=None, proxy=None):
     return check(pi, jet, proxy, expect or {"offers": 1})
 
@@ -258,6 +267,70 @@ class NegativeTests(unittest.TestCase):
     def test_occupancy_beyond_limits(self):
         self.assert_violation("occupancy", lambda pi, jet: find(jet, "admission")[0].update(live_waiters=3))
         self.assert_violation("occupancy", lambda pi, jet: find(jet, "dispatch")[0].update(active=2))
+
+    def test_refusal_without_waiter_end(self):
+        def edit(pi, jet):
+            extra = copy.deepcopy(find(jet, "admission")[0])
+            extra.update(action="refuse", status="RESOURCE_EXHAUSTED", failure_reason="INGRESS_LIMIT", event_seq=950)
+            jet.insert(-1, extra)
+        self.assert_violation("waiter_end", edit)
+
+    def test_identityless_refusal_without_waiter_end(self):
+        def edit(pi, jet):
+            extra = copy.deepcopy(find(jet, "admission")[0])
+            extra.update(action="refuse", status="PERMISSION_DENIED", failure_reason="PEER_NOT_ALLOWED",
+                         event_seq=950)
+            del extra["request_id"]
+            jet.insert(-1, extra)
+        self.assert_violation("waiter_end", edit)
+
+    def test_refusal_with_its_waiter_end_passes(self):
+        pi, jet = build()
+        refusal = copy.deepcopy(find(jet, "admission")[0])
+        refusal.update(action="refuse", status="RESOURCE_EXHAUSTED", failure_reason="INGRESS_LIMIT", event_seq=950)
+        end = copy.deepcopy(find(jet, "waiter_end")[0])
+        end.update(outcome="refused", status="RESOURCE_EXHAUSTED", failure_reason="INGRESS_LIMIT", event_seq=951)
+        for key in ("disposition", "origin_attempt_number", "send_check_ns", "work_expiry_ns"):
+            end.pop(key, None)
+        report = run(pi, renumber(jet[:-1] + [refusal, end] + jet[-1:]))
+        self.assertTrue(report["pass"], report["violations"])
+
+    def test_retry_must_fit_below_the_cutoff_minus_the_reserve(self):
+        pi, jet = build(retry=True)
+        self.assertTrue(run(pi, jet)["pass"])
+        retry = find(pi, "placement", phase="retry")[0]
+        retry["reserve_ns"] = 900 * MS      # placement + 100 ms estimate is not below C - 900 ms
+        report = run(pi, jet)
+        self.assertIn("retry_gate", rules(report))
+        retry["reserve_ns"] = 0
+        retry["remote_estimate_ns"] = 2000 * MS
+        self.assertIn("retry_gate", rules(run(pi, jet)))
+
+    def local_lane(self, pi):
+        base = find(pi, "offer")[0]["release_ns"]
+        rows = [("queue", dict(action="enqueue", pending=1, active=0, work_expiry_ns=base + 1000 * MS)),
+                ("dispatch", dict(origin_attempt_number=1, queue_wait_ns=1, pending=0, active=1, guard="none")),
+                ("work_end", dict(dispatch_ns=base + 80 * MS, physical_done_ns=base + 90 * MS, service_ns=10 * MS,
+                                  outcome="succeeded"))]
+        for n, (kind, body) in enumerate(rows):
+            event = copy.deepcopy(find(pi, "offer")[0])
+            event = {k: v for k, v in event.items() if k in ("schema_version", "run_id", "node", "monotonic_ns")}
+            event.update(event_type=kind, event_seq=800 + n, request_id=RID, **body)
+            event["monotonic_ns"] = base + 95 * MS
+            pi.insert(-1, event)
+        renumber(pi)
+
+    def test_local_lane_events_pass_and_need_their_pairs(self):
+        pi, jet = build()
+        self.local_lane(pi)
+        self.assertTrue(run(pi, jet)["pass"], run(pi, jet)["violations"])
+        self.assertEqual(run(pi, jet)["counts"]["local_dispatches"], 1)
+        pi.remove(find(pi, "work_end")[0])
+        self.assertIn("local_work_end", rules(run(pi, jet)))
+        pi, jet = build()
+        self.local_lane(pi)
+        pi.remove(find(pi, "queue")[0])
+        self.assertIn("local_dispatch", rules(run(pi, jet)))
 
     def test_event_seq_not_increasing(self):
         self.assert_violation("event_seq", lambda pi, jet: pi[3].update(event_seq=pi[2]["event_seq"]))

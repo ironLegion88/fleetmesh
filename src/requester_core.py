@@ -71,6 +71,7 @@ class Observation:
         self.handled_ns = None
         self.terminal = None        # (outcome, reason, terminal_ns) once set
         self.winner = None
+        self.enqueue_ns = None
         self.retry_used = self.fallback_used = False
         self.last_remote_status = self.last_remote_reason = None
 
@@ -250,8 +251,10 @@ class Requester:
             self._placement(obs, phase, "remote", None, reserve, timeout)
             if k == 2:
                 obs.retry_used = True
+            sizer = getattr(self.transport, "request_size", None)
             self.emit("rpc_start", request_id=obs.request_hex, attempt_number=k, wait_for_ready=wait_for_ready,
-                      timeout_ns=timeout, remaining_validity_ns=validity)
+                      timeout_ns=timeout, remaining_validity_ns=validity,
+                      request_proto_bytes=sizer(obs, k, validity) if sizer else None)
             attempt = self.transport.attempt(obs, k, timeout_ns=timeout, remaining_validity_ns=validity,
                                              wait_for_ready=wait_for_ready)
             outcome = attempt.outcome
@@ -321,6 +324,7 @@ class Requester:
 
     def _enqueue_local(self, obs, phase, passed_reason, full_reason):
         t = self.clock()
+        obs.enqueue_ns = t          # before the offer: a worker may pop the item at once
         pending, active = self.lane.counts()
         refusal = passed_reason if t >= obs.cutoff_ns else None
         if refusal is None and not self.lane.offer(obs):
@@ -350,6 +354,10 @@ class Requester:
                           pending=pending, active=active, work_expiry_ns=obs.cutoff_ns)
                 self._finish(obs, "failed", "LOCAL_EXPIRED")
                 return True
+            pending, active = self.lane.counts()
+            self.emit("dispatch", request_id=obs.request_hex, origin_attempt_number=1,
+                      queue_wait_ns=t - obs.enqueue_ns, pending=pending, active=active, guard="none")
+            delay = 0
             try:
                 detections = tuple(self.executor(obs))
                 delay = (self.faults.delay_ns("extend_local_service", request_id=obs.request_hex,
@@ -357,8 +365,15 @@ class Requester:
                          if self.faults else 0)
                 if delay:
                     self.sleep(delay)
+                failure = None
             except Exception:
-                self._finish(obs, "failed", "LOCAL_EXECUTION_FAILED")
+                failure = "LOCAL_EXECUTION_FAILED"
+            done = self.clock()
+            self.emit("work_end", request_id=obs.request_hex, dispatch_ns=t, physical_done_ns=done,
+                      service_ns=done - t, outcome="failed" if failure else "succeeded", reason=failure,
+                      work_expiry_ns=obs.cutoff_ns, fault_delay_ns=delay or None)
+            if failure:
+                self._finish(obs, "failed", failure)
                 return True
         finally:
             self.lane.done()

@@ -23,6 +23,7 @@ from fleetmesh.faults import FaultInjector, parse_plan
 from fleetmesh.helper_admission import RunGate
 from fleetmesh.rpc import call_attempt, new_identity, open_channel, serve, unary_inference, validate_response
 from fleetmesh.runtime_config import HelperConfig, SharedConfig
+from fleetmesh.wire_status import classify_rpc_error
 
 RUN = uuid.UUID(bytes=b"\x01" * 16)
 PI = "127.0.0.1"
@@ -43,7 +44,7 @@ def free_port():
 
 def helper_config(**overrides):
     values = dict(workers=1, intra_op_threads=1, ingress_limit=8, waiter_limit=2, dedup_max_keys=64,
-                  cache_max_entries=8, max_pending=4, ingress_headroom=2, max_detections=100,
+                  cache_max_entries=8, max_pending=4, ingress_headroom=2, max_detections=100, max_rpc_remaining_ns=60 * S,
                   cache_max_bytes=100_000, provider=("FakeProvider",))
     values.update(overrides)
     return HelperConfig(**values)
@@ -205,6 +206,7 @@ class WireTests(unittest.TestCase):
         threads = [threaded(rig.call, n)[0] for n in (1, 2)]
         time.sleep(0.15)
         self.assert_app(rig.call(3), "RESOURCE_EXHAUSTED", "INGRESS_LIMIT")
+        self.assertEqual(rig.events_of("admission", failure_reason="INGRESS_LIMIT")[0]["ingress_active"], 3)
         hold, _ = threaded(rig.call, 4)
         time.sleep(0.1)
         extra = rig.call(5)
@@ -212,6 +214,8 @@ class WireTests(unittest.TestCase):
         self.assertIn(extra.outcome.status_source, ("library", "application"))
         for thread in threads + [hold]:
             thread.join()
+        # the second concurrent call brings ingress to exactly INGRESS_LIMIT and is still admitted
+        self.assertEqual(sorted(e["ingress_active"] for e in rig.events_of("admission", action="accept")), [1, 2])
         big = rig.call(6, data=jpeg(6) + b"\0" * 200_000)
         self.assertEqual((big.outcome.status, big.outcome.status_source), ("RESOURCE_EXHAUSTED", "library"))
 
@@ -255,6 +259,218 @@ class WireTests(unittest.TestCase):
         self.assertEqual(box["result"].outcome.status, "OK")
         self.assert_app(rig.call(2), "FAILED_PRECONDITION", "RUN_NOT_ACTIVE")
 
+    # Contract fixes from the P2 review ---------------------------------------------------------
+
+    def ends(self, rig, **match):
+        return rig.events_of("waiter_end", **match)
+
+    def wait_for(self, predicate, seconds=3):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if predicate():
+                return True
+            time.sleep(0.02)
+        return False
+
+    def test_a_call_without_a_deadline_or_beyond_the_ceiling_is_malformed(self):
+        rig = Rig(self)                       # ceiling 60 s
+        identity, data = rig.identity(1)
+        stub = binding.InferenceServiceStub(rig.channel)
+        request = wire.InferRequest(identity=identity, jpeg=data, remaining_validity_ns=5 * S)
+        with self.assertRaises(grpc.RpcError) as caught:
+            stub.Infer(request)               # no gRPC deadline: grpc reports a huge finite time remaining
+        self.assertEqual(classify_rpc_error(caught.exception, identity).failure_reason, "MALFORMED_REQUEST")
+        self.assert_app(rig.call(2, timeout=120 * S, validity=5 * S), "INVALID_ARGUMENT", "MALFORMED_REQUEST")
+        self.assertEqual(rig.detector.calls, 0)
+        self.assertEqual(rig.events_of("dispatch"), [])
+        self.assertEqual(rig.call(3, timeout=50 * S, validity=5 * S).outcome.status, "OK")   # inside the ceiling
+
+    def test_every_refusal_path_ends_with_exactly_one_waiter_end(self):
+        rig = Rig(self, service_ms=300, ingress_limit=2, ingress_headroom=2, waiter_limit=2)
+        stub = binding.InferenceServiceStub(rig.channel)
+        identity, data = rig.identity(9)
+        with self.assertRaises(grpc.RpcError):
+            stub.Infer(wire.InferRequest(identity=identity, jpeg=data, remaining_validity_ns=S))   # no deadline
+        self.assert_app(rig.call(1, data=b"not a jpeg"), "INVALID_ARGUMENT", "INVALID_IMAGE")         # pipeline
+        self.assertEqual(rig.call(2).outcome.status, "OK")
+        self.assert_app(rig.call(2, attempt=2, obs=500), "ALREADY_EXISTS", "IDENTITY_CONFLICT")       # coordinator
+        threads = [threaded(rig.call, n)[0] for n in (3, 4)]
+        time.sleep(0.1)
+        self.assert_app(rig.call(5), "RESOURCE_EXHAUSTED", "INGRESS_LIMIT")                            # ingress
+        for thread in threads:
+            thread.join()
+        self.assertEqual(rig.call(2, attempt=2).response.disposition, wire.REPLAYED)                   # replay
+        admissions = rig.events_of("admission")
+        ends = rig.events_of("waiter_end")
+        self.assertEqual(len(admissions), len(ends))
+        refused = {e["failure_reason"] for e in ends if e["outcome"] == "refused"}
+        self.assertEqual(refused, {"MALFORMED_REQUEST", "INVALID_IMAGE", "IDENTITY_CONFLICT", "INGRESS_LIMIT"})
+        for end in (e for e in ends if e["outcome"] == "refused"):
+            self.assertIn("status", end)
+            self.assertNotIn("response_proto_bytes", end)
+
+    def test_peer_refusal_also_emits_its_waiter_end(self):
+        rig = Rig(self, pi_ip="127.0.0.2")
+        rig.call(1)
+        end, = rig.events_of("waiter_end")
+        self.assertEqual((end["outcome"], end["status"], end["failure_reason"]),
+                         ("refused", "PERMISSION_DENIED", "PEER_NOT_ALLOWED"))
+
+    def test_replay_waiter_end_uses_the_admission_time_and_carries_e(self):
+        rig = Rig(self)
+        rig.call(1)
+        rig.call(1, attempt=2)
+        replay_admission, = rig.events_of("admission", action="replay")
+        end, = rig.events_of("waiter_end", disposition="REPLAYED")
+        self.assertEqual(end["work_expiry_ns"], rig.events_of("admission", action="accept")[0]["work_expiry_ns"])
+        self.assertGreaterEqual(end["send_check_ns"], replay_admission["entry_ns"])
+        self.assertLess(end["send_check_ns"], end["work_expiry_ns"])
+        self.assertEqual(end["waiter_deadline_ns"], replay_admission["waiter_deadline_ns"])
+
+    def test_rpc_remaining_window_edges(self):
+        from types import SimpleNamespace
+        from fleetmesh.rpc import InferenceService
+        service = InferenceService(FakeDetector(), PI, helper_config(), SharedConfig(100_000, 10_000), None,
+                                   lambda *a, **k: None)
+        remaining = lambda value: service._rpc_remaining_ns(SimpleNamespace(time_remaining=lambda: value))
+        ceiling = 60 * S
+        self.assertEqual(remaining(60.0), ceiling)                  # exactly the ceiling is usable
+        self.assertIsNone(remaining(60.001))
+        self.assertIsNone(remaining(9.2e18))                        # what grpc reports without a deadline
+        self.assertIsNone(remaining(None))
+        self.assertIsNone(remaining(float("inf")))
+        self.assertEqual(remaining(-1.0), 0)                        # a passed deadline is expired, not absent
+        self.assertEqual(remaining(0.0015), 1_500_000)
+
+    def test_replay_waiter_end_does_not_reread_the_clock(self):
+        from fleetmesh.helper_admission import Admission
+        from fleetmesh.rpc import InferenceService
+        events = []
+        service = InferenceService(FakeDetector(), PI, helper_config(), SharedConfig(100_000, 10_000), None,
+                                   lambda kind, **fields: events.append((kind, fields)), clock=lambda: 99)
+        identity, _ = Rig.identity(None, 1)
+        admission = Admission("replay", disposition="REPLAYED", origin=1, result=(), send_check_ns=5,
+                              work_expiry_ns=9)
+        service._send_replay(admission, identity, identity.request_id.hex(), 8)
+        (kind, fields), = events
+        self.assertEqual((kind, fields["send_check_ns"], fields["work_expiry_ns"], fields["waiter_deadline_ns"]),
+                         ("waiter_end", 5, 9, 8))
+
+    def test_pipeline_order_when_two_checks_fail_at_once(self):
+        base = jpeg(1)
+        rig = Rig(self, shared=SharedConfig(max_jpeg_bytes=len(base) + 100, max_pixels=10_000))
+        oversize = base + b"\0" * 101
+        tampered = base[:-1] + b"X"           # a payload that no longer matches the identity's digest
+
+        def wrong_digest(n, data):
+            identity, _ = rig.identity(n, data=data)
+            identity.jpeg_sha256 = b"\x05" * 32
+            return identity
+
+        def send(identity, data, validity=5 * S):
+            return call_attempt(rig.channel, data, identity, timeout_ns=5 * S, remaining_validity_ns=validity)
+
+        cases = [
+            ("malformed before expired", send(rig.identity(1, attempt=3)[0], base, 1), "MALFORMED_REQUEST"),
+            ("size before digest", send(wrong_digest(3, oversize), oversize), "INVALID_IMAGE"),
+            ("size before model", rig.call(4, data=oversize, digest=b"\x07" * 32), "INVALID_IMAGE"),
+            ("digest before header", send(wrong_digest(5, b"not a jpeg"), b"not a jpeg"), "DIGEST_MISMATCH"),
+            ("digest before model", send(rig.identity(6, digest=b"\x07" * 32, data=base)[0], tampered),
+             "DIGEST_MISMATCH"),
+            ("digest before gate", send(rig.identity(7, data=base, run=uuid.UUID(int=99))[0], tampered),
+             "DIGEST_MISMATCH"),
+            ("header before model", rig.call(8, data=b"not a jpeg", digest=b"\x07" * 32), "INVALID_IMAGE"),
+            ("header before gate", rig.call(9, data=b"not a jpeg", run=uuid.UUID(int=99)), "INVALID_IMAGE"),
+            ("model before gate", rig.call(10, digest=b"\x07" * 32, run=uuid.UUID(int=99)), "MODEL_NOT_ALLOWED"),
+        ]
+        for label, attempt, reason in cases:
+            self.assertEqual(attempt.outcome.failure_reason, reason, label)
+        self.assertEqual(rig.detector.calls, 0)
+
+    def test_pipeline_order_ingress_before_malformed(self):
+        rig = Rig(self, service_ms=400, ingress_limit=1, ingress_headroom=2, waiter_limit=1)
+        hold, _ = threaded(rig.call, 1)
+        time.sleep(0.1)
+        identity, data = rig.identity(2, attempt=3)
+        attempt = call_attempt(rig.channel, data, identity, timeout_ns=5 * S, remaining_validity_ns=S)
+        self.assertEqual(attempt.outcome.failure_reason, "INGRESS_LIMIT")
+        hold.join()
+
+    def test_before_send_delay_makes_a_ready_waiter_miss_its_deadline(self):
+        plan = {"faults": [{"hook": "before_send_delay", "select": {"observation_id": 1}, "delay_ms": 300}]}
+        rig = Rig(self, plan=plan)
+        self.assert_app(rig.call(1, validity=150_000_000), "DEADLINE_EXCEEDED", "REQUEST_EXPIRED")
+        self.assertNotEqual(self.ends(rig)[0]["outcome"], "sent_ok")
+        self.assertEqual(rig.events_of("fault", hook="before_send_delay")[0]["delay_ns"], 300_000_000)
+        self.assertEqual(rig.call(2, validity=150_000_000).outcome.status, "OK")     # unselected: no delay
+
+    def test_after_inference_delay_extends_service_and_bars_the_result(self):
+        plan = {"faults": [{"hook": "after_inference_delay", "select": {"observation_id": 1}, "delay_ms": 300}]}
+        rig = Rig(self, plan=plan)
+        self.assert_app(rig.call(1, validity=150_000_000), "DEADLINE_EXCEEDED", "REQUEST_EXPIRED")
+        self.assertTrue(self.wait_for(lambda: rig.events_of("work_end")))
+        end = rig.events_of("work_end")[0]
+        self.assertEqual((end["outcome"], end["cache_published"]), ("expired", False))
+        self.assertGreaterEqual(end["service_ns"], 300_000_000)
+        self.assertGreaterEqual(end["fault_delay_ns"], 300_000_000)
+
+    def test_before_publish_delay_holds_publication_past_expiry_outside_service(self):
+        plan = {"faults": [{"hook": "before_publish_delay", "select": {"observation_id": 1}, "delay_ms": 300}]}
+        rig = Rig(self, plan=plan)
+        self.assert_app(rig.call(1, validity=150_000_000), "DEADLINE_EXCEEDED", "REQUEST_EXPIRED")
+        self.assertTrue(self.wait_for(lambda: rig.events_of("work_end")))
+        end = rig.events_of("work_end")[0]
+        self.assertEqual((end["outcome"], end["cache_published"]), ("expired", False))
+        self.assertLess(end["service_ns"], 150_000_000)
+        self.assertGreaterEqual(end["fault_delay_ns"], 300_000_000)
+        self.assertLess(end["physical_done_ns"], end["work_expiry_ns"])
+        self.assertGreaterEqual(end["publish_check_ns"], end["work_expiry_ns"])
+
+    def test_helper_rechecks_the_detection_count_against_max_detections(self):
+        counts = {n: len(FakeDetector().infer(jpeg(n), 10_000)[0]) for n in range(1, 60)}
+        many = next(n for n, c in counts.items() if c == 2)
+        edge = next(n for n, c in counts.items() if c == 1)
+        rig = Rig(self, max_detections=1)
+        self.assert_app(rig.call(many), "INTERNAL", "WORK_EXECUTION_FAILED")
+        self.assertEqual(len(rig.call(edge).response.detections), 1)               # exactly the maximum passes
+        self.assertEqual(rig.events_of("work_end", request_id=uuid.UUID(int=many).hex)[0]["outcome"], "failed")
+
+    def test_cancel_while_waiting_ends_the_waiter_at_once(self):
+        rig = Rig(self, service_ms=800)
+        identity, data = rig.identity(1)
+        stub = binding.InferenceServiceStub(rig.channel)
+        pending = stub.Infer.future(wire.InferRequest(identity=identity, jpeg=data, remaining_validity_ns=5 * S),
+                                    timeout=5)
+        time.sleep(0.15)
+        pending.cancel()
+        self.assertTrue(self.wait_for(lambda: self.ends(rig, outcome="cancelled"), 0.4))   # work still running
+        end = self.ends(rig, outcome="cancelled")[0]
+        self.assertEqual((end["failure_reason"], end["status"]), ("CALL_CANCELLED", "CANCELLED"))
+        self.assertEqual(rig.events_of("work_end"), [])
+
+    def test_a_cancel_during_the_send_delay_is_not_sent(self):
+        plan = {"faults": [{"hook": "before_send_delay", "select": {"observation_id": 1}, "delay_ms": 500}]}
+        rig = Rig(self, plan=plan)
+        identity, data = rig.identity(1)
+        stub = binding.InferenceServiceStub(rig.channel)
+        pending = stub.Infer.future(wire.InferRequest(identity=identity, jpeg=data, remaining_validity_ns=5 * S),
+                                    timeout=5)
+        time.sleep(0.2)
+        pending.cancel()
+        self.assertTrue(self.wait_for(lambda: self.ends(rig)))
+        self.assertEqual(self.ends(rig)[0]["outcome"], "cancelled")
+
+    def test_drain_waits_for_a_handler_still_sending(self):
+        plan = {"faults": [{"hook": "before_send_delay", "select": {"observation_id": 1}, "delay_ms": 500}]}
+        rig = Rig(self, plan=plan)
+        thread, box = threaded(rig.call, 1)
+        self.assertTrue(self.wait_for(lambda: rig.events_of("work_end")))       # work done, handler sleeping
+        self.assertGreaterEqual(rig.server.service.ingress_active, 1)
+        self.assertFalse(rig.server.drain(0.1))
+        thread.join()
+        self.assertEqual(rig.server.service.ingress_active, 0)
+        self.assertTrue(rig.server.drain(2))
+
     def test_smoke_wrapper_reports_status_and_detections(self):
         rig = Rig(self)
         identity, data = rig.identity(1)
@@ -273,7 +489,7 @@ CONFIG = {
                   "connect_timeout_ms": 100, "reconnect_backoff_ms": 10},
     "helper": {"workers": 1, "provider": ["CPUExecutionProvider"], "intra_op_threads": 1, "max_pending": 2,
                "ingress_limit": 8, "ingress_headroom": 2, "waiter_limit": 2, "dedup_max_keys": 64,
-               "cache_max_entries": 4, "cache_max_bytes": 100000, "max_detections": 100},
+               "cache_max_entries": 4, "cache_max_bytes": 100000, "max_detections": 100, "max_rpc_remaining_ms": 60000},
     "shared": {"max_jpeg_bytes": 100000, "max_pixels": 10000},
 }
 

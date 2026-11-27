@@ -22,6 +22,8 @@ python -m fleetmesh.acceptance workstation [--detector fake|tiny] [--only F1,F2]
 
 It runs the pip build check, the unit tests, each loopback scenario (helper, optional proxy and requester or probe as separate processes) and the checker. It writes `runs/week2-workstation-<rev>-<UTC>/` with `README.md`, `commands.txt`, `revision.txt`, `digests.txt`, `unit/`, `scenarios/<id>/{config.json,pi.jsonl,jetson.jsonl,proxy.jsonl,check.json,...}` and `summary.json`, and exits nonzero on failure. Every attempt gets a new directory; failed attempts are kept. F17 and F20 have no loopback run (layer W only, named in `summary.json`).
 
+The matched smoke at the Week 2 revision now needs an owner-approved profile (`--config`, status `approved`); the Week 1 smoke commands in `docs/testbed-setup.md` apply only to the Week 1 helper (`c0c22b3`).
+
 ## Board run
 
 ```sh

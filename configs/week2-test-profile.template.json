@@ -25,7 +25,8 @@
     "dedup_max_keys": null,
     "cache_max_entries": null,
     "cache_max_bytes": null,
-    "max_detections": null
+    "max_detections": null,
+    "max_rpc_remaining_ms": null
   },
   "shared": {
     "max_jpeg_bytes": null,

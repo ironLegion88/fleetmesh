@@ -20,7 +20,7 @@ BASE_CONFIG = {
                   "connect_timeout_ms": 100, "reconnect_backoff_ms": 10},
     "helper": {"workers": 1, "provider": ["CPUExecutionProvider"], "intra_op_threads": 1, "max_pending": 4,
                "ingress_limit": 8, "ingress_headroom": 2, "waiter_limit": 2, "dedup_max_keys": 64,
-               "cache_max_entries": 8, "cache_max_bytes": 100000, "max_detections": 100},
+               "cache_max_entries": 8, "cache_max_bytes": 100000, "max_detections": 100, "max_rpc_remaining_ms": 60000},
     "shared": {"max_jpeg_bytes": 100000, "max_pixels": 10000},
 }
 

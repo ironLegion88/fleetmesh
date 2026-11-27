@@ -15,7 +15,7 @@ import grpc
 from .faults import deterministic_request_id
 from .profiling import load_jobs, sleep_until, start_anchor
 from .requester_core import Requester
-from .rpc import call_attempt, new_identity, open_channel, validate_response
+from .rpc import call_attempt, new_identity, open_channel, request_proto_size, validate_response
 
 
 class RpcTransport:
@@ -39,6 +39,9 @@ class RpcTransport:
     def identity(self, obs, k):
         return new_identity(self.run_id, obs.observation_id, obs.jpeg, self.manifest_digest,
                             request_id=uuid.UUID(bytes=obs.request_id), attempt_number=k)
+
+    def request_size(self, obs, k, remaining_validity_ns):
+        return request_proto_size(obs.jpeg, self.identity(obs, k), remaining_validity_ns)
 
     def attempt(self, obs, k, *, timeout_ns, remaining_validity_ns, wait_for_ready):
         return call_attempt(self.channel, obs.jpeg, self.identity(obs, k), timeout_ns=timeout_ns,

@@ -306,7 +306,7 @@ Entry pipeline. Read `t_in` once at entry, then apply these steps in order. The 
 
 1. Peer check: `PERMISSION_DENIED` without a detail.
 2. Increment the ingress counter. A count above `INGRESS_LIMIT` returns `INGRESS_LIMIT`. Every exit after this step decrements the counter exactly once.
-3. Structure: valid identity, present `remaining_validity_ns > 0`, and a finite RPC deadline. Otherwise `MALFORMED_REQUEST`.
+3. Structure: valid identity, present `remaining_validity_ns > 0`, and a usable RPC deadline. Otherwise `MALFORMED_REQUEST`. gRPC reports a huge finite time remaining (about 9.2e18 s) for a call with no deadline, so a finiteness test cannot detect one. A time remaining above `max_rpc_remaining_ms` (helper config, a test-only placeholder until the owner approves it) counts as no deadline.
 4. Waiter deadline `w = t_in + min(remaining_validity_ns, floor(time_remaining × 10^9))`. If `w ≤ t_in`, return `REQUEST_EXPIRED`.
 5. Payload size: empty or above `MAX_JPEG_BYTES` returns `INVALID_IMAGE`.
 6. SHA-256 of the payload against `jpeg_sha256`, on every submission: `DIGEST_MISMATCH`.
@@ -407,6 +407,8 @@ Retry gate. Attempt 2 is sent only when all of these hold, with `t` fresh and th
 - nothing has committed;
 - `t + REMOTE_ATTEMPT_ESTIMATE < C − reserve_dispatch(t)`, the same `W` as the attempt timeout.
 
+Request IDs. The requester derives each request ID deterministically from the run ID and the schedule index (`faults.deterministic_request_id`, the first 32 hex characters of SHA-256 over `run_id:index`), so a fault plan can target a helper fault before the run starts and a repeated observation still gets one ID per offer. `call_attempt` returns an `Attempt` wrapper: the classified outcome, the response when OK, start and end times, request and response protobuf sizes, and the disposition and origin when present. The requester reads every wire measurement from it.
+
 Attempt 2 reuses every immutable identity field and the JPEG bytes. Only `attempt_number`, the timeout and `remaining_validity_ns` change. A failed gate is traced as `placement` with `phase=retry`, `decision=skip` and `reason=RETRY_NOT_FIT`. Nothing else retries, and there is never a third attempt.
 
 Fallback. When the logical remote route ends without a valid result, recheck time, lane capacity and `local_reserve(t)`, then enqueue one local attempt. If that is infeasible the observation ends with `FALLBACK_INFEASIBLE`.
@@ -426,7 +428,7 @@ Terminal reasons. Each `app_terminal` also carries `last_remote_status` and `las
 | `CALLER_WAIT_EXHAUSTED` | `remote` mode: attempt 1 was skipped because its timeout was not positive. |
 | `REMOTE_FAILED` | `remote` mode: the remote route ended without an OK response. |
 | `FALLBACK_INFEASIBLE` | `remote-fallback` mode: the fallback check failed. |
-| `INVALID_RESULT` | The last possible candidate failed validation. |
+| `INVALID_RESULT` | `remote` mode only: the remote response failed validation and no fallback exists. In `remote-fallback` mode an invalid response falls back locally, and a local result is never invalid, so the reason is unreachable in the other modes. |
 | `LATE_DEADLINE`, `LATE_FRESHNESS` | A valid candidate reached the commit check at or after C. |
 
 ### Trace schema version 1
@@ -468,6 +470,7 @@ Each run loads one JSON file into a frozen object. `config_sha256` is the SHA-25
 | `helper` | `workers`, `intra_op_threads`, `ingress_limit`, `waiter_limit`, `dedup_max_keys`, `cache_max_entries` | count | 1 |
 | `helper` | `max_pending`, `ingress_headroom`, `max_detections` | count | 0 |
 | `helper` | `cache_max_bytes` | bytes | 1 |
+| `helper` | `max_rpc_remaining_ms` | ms | 1 |
 | `helper` | `provider` | ONNX Runtime provider names in priority order | one name |
 | `shared` | `max_jpeg_bytes` | bytes | 1 |
 | `shared` | `max_pixels` | pixels | 1 |

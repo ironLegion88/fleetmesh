@@ -16,7 +16,7 @@ GOOD = {
                   "reconnect_backoff_ms": 10},
     "helper": {"workers": 1, "provider": ["CPUExecutionProvider"], "intra_op_threads": 2, "max_pending": 2,
                "ingress_limit": 8, "ingress_headroom": 2, "waiter_limit": 2, "dedup_max_keys": 64,
-               "cache_max_entries": 4, "cache_max_bytes": 4096, "max_detections": 100},
+               "cache_max_entries": 4, "cache_max_bytes": 4096, "max_detections": 100, "max_rpc_remaining_ms": 60000},
     "shared": {"max_jpeg_bytes": 1000000, "max_pixels": 4000000},
 }
 

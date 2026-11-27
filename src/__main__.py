@@ -397,7 +397,7 @@ def main():
     requester.add_argument("--jetson-ip", required=True)
     requester.add_argument("--port", type=positive_int, required=True)
     requester.add_argument("--timeout-ms", type=positive_int, required=True)
-    requester.add_argument("--run-id", type=hex_run_id, help="must equal the helper run ID; default is random")
+    requester.add_argument("--run-id", type=hex_run_id, required=True, help="must equal the helper run ID")
     requester.set_defaults(action=remote)
     pi = commands.add_parser("requester", help="Week 2 Pi requester: replay a schedule in a fixed route mode")
     pi.add_argument("--site", choices=("pi", "jetson", "workstation"), required=True)

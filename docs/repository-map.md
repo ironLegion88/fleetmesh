@@ -29,8 +29,8 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `fake_detector.py` | Deterministic weight-free detector for workstation loopback tests (`helper --detector fake`, needs `--allow-fault-injection`). |
 | `inference.proto` | Wire contract. Matches `docs/checkpoint-1/architecture-and-contracts.md`. |
 | `artifacts.py` | Manifest loading, SHA-256 checks, download and materialize of models and COCO inputs. |
-| `profiling.py` | Week 1 profiling CLI (`python -m fleetmesh.profiling`). Subcommands: `select`, `schedule`, `model`, `foreground`, `remote`, `summarize`, `pair`. |
-| `profile_summary.py` | Trace parsing, percentiles, replay and helper-lifecycle checks, remote summaries, paired foreground comparison. |
+| `profiling.py` | Week 1 profiling CLI (`python -m fleetmesh.profiling`). Subcommands: `select`, `schedule`, `model`, `foreground`, `remote`, `summarize`, `pair`. A Week 1 tool: it needs the Week 1 helper revision (`c0c22b3`), not the Week 2 helper. |
+| `profile_summary.py` | Trace parsing, percentiles, replay and helper-lifecycle checks, remote summaries, paired foreground comparison. A Week 1 tool that reads Week 1 helper traces, so it needs the Week 1 helper revision (`c0c22b3`). |
 | `clock_domain.py` | Host and boot identity recorded with monotonic timestamps. |
 | `clock_qualification.py` | Stdlib-only chrony diagnostics. `collect` samples tracking, sources and sourcestats with wall and monotonic anchors. `bound` computes `CLOCK_UNCERTAINTY_MS` and continuity checks. |
 | `wire_status.py` | Week 2 failure reason to gRPC status map, `abort_with`, and client `AttemptOutcome` classification. |
