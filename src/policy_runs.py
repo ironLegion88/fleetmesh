@@ -20,7 +20,7 @@ import sys
 import time
 
 from . import evaluation, policy_check, policy_scenarios as ps, trace_check
-from .acceptance import (OPENLY, ROOT, Env, LocalHost, build_workspace, git, new_rundir,
+from .acceptance import (OPENLY, ROOT, Env, LocalHost, build_workspace, git, new_rundir, offers_sha256,
                          run_unit, schedule_bytes, sha256_file, write_common, wire_run_id)
 
 LAYER = "workstation loopback, fake-service model, harness exercised, not a result"
@@ -50,7 +50,7 @@ class ArmRun:
         self.config = copy.deepcopy(env.base_config)
         self.config["requester"].update(arm["requester"]["config"])
         self.config["helper"].update(arm["helper"]["config"])
-        self.policy = copy.deepcopy(env.policy_base)
+        self.policy = copy.deepcopy(arm.get("policy_base") or env.policy_base)      # a condition arm brings its own base
         for section, values in arm["policy_config"].items():
             self.policy[section].update(values)
         self.policy["foreground"]["state_port"] = self.ports["state"]
@@ -102,12 +102,22 @@ class ArmRun:
                 argv += ["--fake-device", f"127.0.0.1:{self.ports['device']}"]
         return argv
 
+    def requester_sequence(self):
+        """The arm's explicit offered observation IDs (one per offer), or None for the calibration cycle."""
+        return self.arm["requester"].get("observation_ids")
+
+    def requester_dataset(self):
+        """The dataset the requester reads: the held-out manifest for an arm with an explicit offered sequence, else
+        the deployment dataset (calibration images 1 to 3, unchanged)."""
+        held_out = getattr(self.env, "requester_dataset", None)
+        return held_out if self.requester_sequence() and held_out else self.env.dataset
+
     def requester_argv(self, anchor):
         e, a = self.env, self.arm
         argv = [e.python_pi, "-m", "fleetmesh", "--root", e.pi_root, "requester", "--site", "workstation"
                 if e.python_pi == sys.executable else "pi", "--revision", e.revision,
                 "--config", self.pi.path("config.json"), "--policy", a["policy"],
-                "--policy-config", self.pi.path("policy.json"), "--dataset", e.dataset["manifest"],
+                "--policy-config", self.pi.path("policy.json"), "--dataset", self.requester_dataset()["manifest"],
                 "--schedule", self.pi.path("schedule.json"), "--run-id", self.run_hex,
                 "--target-ip", e.target_ip, "--port", str(self.ports["helper"]), "--detector", e.detector,
                 "--transport-path", "loopback" if e.bind.startswith("127.") else "direct",
@@ -124,15 +134,23 @@ class ArmRun:
         for host in (self.pi, self.jet):
             host.put("config.json", config_bytes)
             host.put("policy.json", policy_bytes)
+        self.schedule_sha = {}
         if a["policy"] is not None:
-            self.pi.put("schedule.json", schedule_bytes(self.env, a["requester"]["offsets_ms"]))
+            requester_schedule = schedule_bytes(
+                self.env, a["requester"]["offsets_ms"], observation_ids=self.requester_sequence(),
+                dataset=self.requester_dataset())
+            self.pi.put("schedule.json", requester_schedule)
+            self.schedule_sha["requester"] = hashlib.sha256(requester_schedule).hexdigest()
         if self.fg and "script" in self.fg:
             self.jet.put("fg-script.json", json.dumps(self.fg["script"]))
         elif self.fg:
             offsets = self.fg.get("offsets_ms") or [n * self.fg["period_ms"] for n in range(self.fg["jobs"])]
-            self.jet.put("fg-schedule.json", schedule_bytes(
-                self.env, offsets, {k: self.fg[k] for k in ("regime", "period_ms", "jitter_ms", "seed") if k in self.fg}))
+            fg_schedule = schedule_bytes(
+                self.env, offsets, {k: self.fg[k] for k in ("regime", "period_ms", "jitter_ms", "seed") if k in self.fg})
+            self.jet.put("fg-schedule.json", fg_schedule)
+            self.schedule_sha["foreground"] = hashlib.sha256(fg_schedule).hexdigest()
         self.sdir.mkdir(parents=True, exist_ok=True)
+        (self.sdir / "arm-manifest.json").write_text(json.dumps(self.arm_manifest(config_bytes, policy_bytes), indent=1))
         (self.sdir / "config.json").write_bytes(config_bytes)
         (self.sdir / "policy.json").write_bytes(policy_bytes)
         expect = dict(a["expect"])
@@ -142,6 +160,31 @@ class ArmRun:
             expect.setdefault("foreground_jobs", self.fg["jobs"])
         (self.sdir / "expect.json").write_text(json.dumps(expect, indent=1))
         self.expect = expect
+
+    def arm_manifest(self, config_bytes, policy_bytes):
+        """What this attempt offers and runs, with provenance: policy and runtime digests, the requester dataset
+        digest, the offered sequence (image ID and JPEG sha256 per offer, its digest and the block rotation rule)
+        and the foreground schedule digest and inputs. Written before the processes start."""
+        a, sha = self.arm, lambda b: hashlib.sha256(b).hexdigest()
+        out = {"arm": a["id"], "spec": a.get("spec"), "policy": a["policy"], "guard": a["guard"],
+               "policy_config_sha256": sha(policy_bytes), "runtime_config_sha256": sha(config_bytes),
+               **(a.get("provenance") or {})}
+        seq = self.requester_sequence()
+        if a["policy"] is not None and seq:
+            data = self.requester_dataset()
+            by_id = {o["id"]: o["sha256"] for o in data["observations"]}
+            offsets = a["requester"]["offsets_ms"]
+            out["requester"] = {
+                "dataset_sha256": data["sha256"], "schedule_sha256": self.schedule_sha.get("requester"), "offers": len(seq), "distinct_images": len(set(seq)),
+                "sequence_sha256": offers_sha256(offsets, seq),
+                "offered": [{"index": i, "observation_id": oid, "jpeg_sha256": by_id[oid]} for i, oid in enumerate(seq)]}
+        if self.fg and "offsets_ms" in self.fg:
+            out["foreground"] = {"regime": self.fg.get("regime"), "jobs": len(self.fg["offsets_ms"]),
+                                 "offsets_sha256": sha(json.dumps(self.fg["offsets_ms"]).encode()),
+                                 "inputs": "deployment dataset observations with ID at most 3 (calibration images)",
+                                 "schedule_sha256": self.schedule_sha.get("foreground"),
+                                 "dataset_sha256": self.env.dataset["sha256"]}
+        return out
 
     def spawn(self, name, host, argv, out, err):
         self.env.log("pi" if host is self.pi else "jetson", argv)

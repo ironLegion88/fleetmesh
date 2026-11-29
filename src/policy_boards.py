@@ -25,9 +25,9 @@ import sys
 import threading
 import time
 
-from . import evaluation, policy_scenarios as ps
-from .acceptance import (ROOT, SshHost, Env, LocalHost, build_workspace, evaluate_preflight, git, load_deployment,
-                         new_rundir, sha256_file, wire_run_id, write_common)
+from . import arm_verify, evaluation, policy_scenarios as ps
+from .acceptance import (ROOT, SshHost, Env, LocalHost, build_requester_workspace, build_workspace, evaluate_preflight,
+                         git, load_deployment, new_rundir, offers_sha256, sha256_file, wire_run_id, write_common)
 from .policy_config import SCHEMA
 
 EXIT_OK, EXIT_FAILED, EXIT_PREFLIGHT, EXIT_PAUSED = 0, 1, 3, 4
@@ -206,15 +206,28 @@ def build_arm(spec, plan, attempt):
     if spec.get("pause_publish_ms"):
         fg["pause_publish_ms"] = spec["pause_publish_ms"]
     offsets = plan_offsets(plan)
+    requester = {"offsets_ms": offsets, "local_service_ms": 0, "config": {}}
+    extra = {}
+    offers = spec.get("offers")
+    if offers:
+        ids = list(offers["observation_ids"])
+        if len(ids) != len(offsets) or offers_sha256(offsets, ids) != offers["sequence_sha256"]:
+            raise ValueError(f"arm {spec['name']}: the offered sequence differs from the planned digest")
+        if spec["policy"] is not None:
+            requester["observation_ids"] = ids
+        extra["provenance"] = {"heldout": {"condition": spec.get("condition"), "block": spec.get("block"),
+                                           "arm": spec.get("arm"), "label": spec.get("label"),
+                                           "rotation": offers.get("rule"),
+                                           "planned_sequence_sha256": offers["sequence_sha256"]}}
     expect = {"foreground_jobs": jobs}
     if spec["policy"] is not None:
         expect["offers"] = len(offsets)
     if spec.get("reference"):
         expect["guard_pairing_override"] = "common"
     return {"id": attempt, "policy": spec["policy"], "guard": spec["guard"], "seconds": plan["window_s"],
-            "requester": {"offsets_ms": offsets, "local_service_ms": 0, "config": {}},
+            "requester": requester,
             "helper": {"service_ms": 0, "jitter_ms": 0, "config": {}}, "foreground": fg,
-            "policy_config": overrides, "expect": expect, "spec": spec["name"]}
+            "policy_config": overrides, "expect": expect, "spec": spec["name"], **extra}
 
 
 # Preflight ----------------------------------------------------------------------------------------------------
@@ -250,6 +263,7 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
         gap_ms = min_gap_ms(spec_offsets(spec, plan))              # the minimum release gap of the actual schedule
         if gap_ms is not None and stale > gap_ms:
             problems.append(f"STALE4 {stale} ms exceeds the foreground minimum release gap {gap_ms} ms ({dict(key)})")
+    problems += requester_dataset_problems(facts, deployment, plan, specs, stand_in)
     dedup = profile["helper"]["dedup_max_keys"] if profile else facts.get("dedup_max_keys")
     offers = len(plan_offsets(plan))
     if dedup is not None and dedup < 2 * offers:
@@ -269,6 +283,35 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
             problems.append("the Jetson loopback UDP state-channel probe failed")
         if facts.get("chrony_reference_id") != plan["clock"]["reference_id"]:
             problems.append(f"chrony reference {facts.get('chrony_reference_id')!r} is not {plan['clock']['reference_id']!r}")
+    return problems
+
+
+def requester_dataset_problems(facts, deployment, plan, specs, stand_in=False):
+    """Held-out dataset checks (task T1). A plan with `requester_dataset` (sha256, count, annotation_sha256) needs the
+    deployment's `requester_dataset` and the Pi's copy to match it: the manifest digest, the entry count, the annotation
+    digest, and every offered observation listed in the manifest. A stand-in compares only the Pi copy with the
+    deployment (its synthetic dataset has its own digest)."""
+    want = plan.get("requester_dataset")
+    offered = {i for spec in specs for i in (spec.get("offers") or {}).get("observation_ids", [])}
+    if not want and not offered:
+        return []
+    problems, dep = [], deployment.get("requester_dataset") or {}
+    if not dep:
+        return ["the deployment lacks requester_dataset (the held-out manifest the requester reads)"]
+    if not stand_in and want:
+        for key, label in (("sha256", "manifest digest"), ("count", "entry count"), ("annotation_sha256", "annotation digest")):
+            if dep.get(key) != want.get(key):
+                problems.append(f"deployment requester_dataset {label} {dep.get(key)!r} differs from the plan {want.get(key)!r}")
+    for key, label in (("sha256", "manifest digest"), ("count", "entry count"), ("annotation_sha256", "annotation digest")):
+        if facts.get(f"pi_requester_dataset_{key}") != dep.get(key) or dep.get(key) is None:
+            problems.append(f"the Pi's held-out {label} {facts.get(f'pi_requester_dataset_{key}')!r} differs from the "
+                            f"deployment {dep.get(key)!r}")
+    if dep.get("count") is not None and len(dep.get("observations", [])) != dep["count"]:
+        problems.append("deployment requester_dataset lists a different number of observations than its count")
+    listed = {o["id"] for o in dep.get("observations", [])}
+    if offered - listed:
+        problems.append(f"{len(offered - listed)} offered observation(s) are not in the held-out manifest "
+                        f"(first {sorted(offered - listed)[:3]})")
     return problems
 
 
@@ -335,6 +378,16 @@ def collect_board_facts(env, deployment, plan, rundir):
     facts["udp_probe_ok"] = rc == 0 and out.strip() == "True"
     rc, out, _ = jet.run(["chronyc", "-n", "tracking"])           # the Jetson is the local reference (7F7F0101); the Pi's own ID names the Jetson address
     facts["chrony_reference_id"] = chrony_reference_id(out) if rc == 0 else None
+    rd = deployment.get("requester_dataset")
+    if rd:                                            # the Pi's own copy of the held-out manifest and annotation
+        rc, out, _ = pi.run(["sha256sum", rd["manifest"], rd["annotation_path"]])
+        digests = [line.split()[0] for line in out.splitlines()] if rc == 0 else [None, None]
+        facts["pi_requester_dataset_sha256"], facts["pi_requester_dataset_annotation_sha256"] = (digests + [None, None])[:2]
+        rc, text, _ = pi.run(["cat", rd["manifest"]])
+        try:
+            facts["pi_requester_dataset_count"] = len(json.loads(text)["images"]) if rc == 0 else None
+        except (ValueError, KeyError):
+            facts["pi_requester_dataset_count"] = None
     facts["foreground_providers"] = facts.get("session_providers")
     facts["local_config_sha256"], _ = local_digests(deployment, plan)
     return facts
@@ -490,7 +543,8 @@ class BoardSession:
                         "rejected" if result.get("rejected") else "failed")
                     entry["attempts"].append({"name": attempt, "status": status, "reason": result.get("rejected")
                                               or result.get("error"), "dir": f"arms/{attempt}",
-                                              "seconds": round(self.clock() - t0, 1)})
+                                              "seconds": round(self.clock() - t0, 1),
+                                              **({"correctness_finding": result["finding"]} if result.get("finding") else {})})
                     entry["status"] = "done" if status == "done" else status
                     if status == "done":
                         (self.rundir / "arms" / attempt).mkdir(parents=True, exist_ok=True)
@@ -603,9 +657,12 @@ def build_env(args, deployment, plan, rundir, stand_in):
     detector = "fake" if stand_in else "tiny"
     if stand_in:
         workspace = build_workspace(rundir / "workspace")
+        offered = sorted({i for o in (plan.get("offers") or {}).values() for i in o["observation_ids"]})
+        requester_dataset = build_requester_workspace(workspace["root"], offered) if offered else None
         env = Env(name=rundir.name, rundir=rundir, make_pi=LocalHost, make_jet=LocalHost, base_config=standin_runtime(plan),
                   revision=deployment["revision"], detector="fake", dataset=workspace, pi_root=workspace["root"],
                   jet_root=workspace["root"], ready_timeout=60, run_timeout=180)
+        env.requester_dataset = requester_dataset
         env.fake_device = True
         env.standin_state_port = env.port("state")      # one port for the whole run: a pair shares one policy file
     else:
@@ -623,7 +680,7 @@ def build_env(args, deployment, plan, rundir, stand_in):
                   bind=deployment.get("bind", "127.0.0.1"), pi_ip=deployment.get("pi_ip", "127.0.0.1"),
                   target_ip=deployment.get("target_ip", "127.0.0.1"), manifest_sha=deployment.get("manifest_sha256"),
                   warmup_calls=deployment.get("warmup_calls", 3), ready_timeout=deployment.get("ready_timeout_s", 600),
-                  run_timeout=deployment.get("run_timeout_s", 600))
+                  run_timeout=deployment.get("run_timeout_s", 600), requester_dataset=deployment.get("requester_dataset"))
         env.fake_device = False
         env.fg_providers = deployment.get("foreground_providers", ["CUDAExecutionProvider", "CPUExecutionProvider"])
         env.fg_warmup = deployment.get("warmup_calls", 3)
@@ -649,6 +706,19 @@ def run_regression(rundir, deployment_path, spec, attempt, arm_timeout_min):
         if (runs / name).is_dir():
             shutil.move(str(runs / name), str(sdir / name))
     return {"pass": done.returncode == 0, "rejected": None, "error": None if done.returncode == 0 else f"rc {done.returncode}"}
+
+
+def read_node_state(deployment, pi, jet, stand_in):
+    """Both boot IDs and the Jetson power mode, read before and after each arm (a change disrupts the arm)."""
+    if stand_in:
+        return {"stand_in": True}
+    state = {}
+    for key, host in (("pi_boot_id", pi), ("jetson_boot_id", jet)):
+        rc, out, _ = host.run(["cat", "/proc/sys/kernel/random/boot_id"])
+        state[key] = out.strip() if rc == 0 else None
+    rc, out, _ = jet.run(deployment["power_query"].split())
+    state["power_mode"] = out.strip() if rc == 0 else None
+    return state
 
 
 def make_arm_runner(env, plan, deployment, rundir, stand_in, ledger):
@@ -681,8 +751,17 @@ def make_arm_runner(env, plan, deployment, rundir, stand_in, ledger):
         if not stand_in:
             clock = BoardClock(env, plan, deployment, pi_host, env.make_jet(rundir / "arms" / attempt), attempt)
             hooks = {"before": clock.before, "anchored": clock.anchored, "end": clock.end}
+        jet_host = env.make_jet(rundir / "arms" / attempt)
+        state_before = read_node_state(deployment, pi_host, jet_host, stand_in)
         res = run_arm(env, arm, "arms", state_port=env.standin_state_port if stand_in else plan["policy"]["foreground"]["state_port"],
                       run_hex=wire, anchor_fn=anchor_fn_for(pi_host), hooks=hooks)
+        verified = arm_verify.verify_arm(rundir / "arms" / attempt, spec.get("expected"), control=spec["kind"] == "control",
+                                         fault_allowed=bool(spec.get("fault")) or env.detector == "fake", state_before=state_before,
+                                         state_after=read_node_state(deployment, pi_host, jet_host, stand_in))
+        (rundir / "arms" / attempt / "verification.json").write_text(json.dumps(verified, indent=1))
+        why = arm_verify.reason(verified)
+        if not res["pass"] and verified["findings"]:                  # a checker failure is a correctness finding
+            return {"pass": False, "rejected": None, "error": why, "finding": verified["findings"]}
         rejected = None
         if res["pass"]:
             if clock is not None:
@@ -692,6 +771,7 @@ def make_arm_runner(env, plan, deployment, rundir, stand_in, ledger):
                 (rundir / "arms" / attempt / "clock-bound.json").write_text(json.dumps(
                     {"synthetic": True, "note": "stand-in clock result, not board evidence", "CLOCK_UNCERTAINTY_MS": 1}))
             rejected = None if ok else f"clock rule: {reason}"
+            rejected = rejected or why
         return {"pass": res["pass"], "rejected": rejected, "error": res["error"] or (None if res["pass"] else "checker failed")}
     return runner
 
@@ -785,6 +865,8 @@ def cmd_boards(args, facts_fn=None):
     layer = "loopback stand-in (orchestration only, not board evidence)" if stand_in else "boards"
     env = build_env(args, deployment, plan, rundir, stand_in)
     env.deployment_path = deployment_path
+    if stand_in and env.requester_dataset:                      # the stand-in's synthetic held-out dataset
+        deployment = {**deployment, "requester_dataset": env.requester_dataset}
     resumes = 0
     if args.resume:
         # a helper refuses a wire run ID it has already closed, so a resumed session derives fresh ones (the preflight
@@ -802,6 +884,8 @@ def cmd_boards(args, facts_fn=None):
         facts = {"pi_revision": deployment["revision"], "jetson_revision": deployment["revision"], "stand_in": True,
                  "pi_config_sha256": digest, "jetson_config_sha256": digest, "pi_policy_sha256": policy_digest,
                  "jetson_policy_sha256": policy_digest}
+        if env.requester_dataset:
+            facts.update({f"pi_requester_dataset_{k}": env.requester_dataset[k] for k in ("sha256", "count", "annotation_sha256")})
         facts.update(deployment.get("facts_override", {}))        # test-only: simulate a mismatch
     else:
         facts = collect_board_facts(env, deployment, plan, rundir)

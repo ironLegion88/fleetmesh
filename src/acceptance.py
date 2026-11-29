@@ -294,6 +294,13 @@ def build_workspace(directory):
             "observations": [{"id": f["id"], "sha256": f["sha256"]} for f in files]}
 
 
+def offers_sha256(offsets_ms, observation_ids):
+    """Digest of an offered sequence (index, offset in ms, observation ID per offer): the `sequence_sha256` of the
+    frozen design's `offers-block-<k>.json` files."""
+    return hashlib.sha256(json.dumps([{"index": i, "offset_ms": off, "observation_id": oid}
+                                      for i, (off, oid) in enumerate(zip(offsets_ms, observation_ids))]).encode()).hexdigest()
+
+
 def schedule_bytes(env, offsets_ms, meta=None, *, observation_ids=None, dataset=None):
     """A schedule file. `meta` (regime, period_ms, jitter_ms, seed) records how a foreground schedule was drawn.
 
@@ -317,6 +324,40 @@ def schedule_bytes(env, offsets_ms, meta=None, *, observation_ids=None, dataset=
              "jpeg_sha256": picked[i]["sha256"]} for i, off in enumerate(offsets_ms)]
     return json.dumps({"version": 1, "dataset_sha256": dataset["sha256"], "seed": 0, "regime": "steady",
                        "period_ms": 1, "jitter_ms": 0, **(meta or {}), "jobs": jobs}, indent=1).encode()
+
+
+def build_requester_workspace(root, ids):
+    """A loopback stand-in for the held-out dataset: one small noisy JPEG per ID in `ids` under `root/val2017/`, an
+    annotation file and a COCO-format manifest, in the shape the verified held-out fetch writes. Synthetic pixels
+    (the stand-in never scores): orchestration only. Returns the deployment `requester_dataset` entry."""
+    import random
+
+    from PIL import Image
+
+    root = Path(root)
+    (root / "val2017").mkdir(parents=True, exist_ok=True)
+    (root / "annotations").mkdir(exist_ok=True)
+    images, files = [], []
+    for image_id in sorted(set(ids)):
+        rng = random.Random(image_id)
+        image = Image.new("RGB", (40, 40))
+        image.putdata([(rng.randrange(256), rng.randrange(256), rng.randrange(256)) for _ in range(1600)])
+        buffer = BytesIO()
+        image.save(buffer, "JPEG", quality=95)
+        data = buffer.getvalue()
+        name = f"{image_id:012d}.jpg"
+        (root / "val2017" / name).write_bytes(data)
+        images.append({"id": image_id, "file_name": name, "width": 40, "height": 40})
+        files.append({"id": image_id, "path": f"val2017/{name}", "sha256": hashlib.sha256(data).hexdigest()})
+    annotation = json.dumps({"images": images}).encode()
+    (root / "annotations" / "heldout-standin.json").write_bytes(annotation)
+    annotation_sha = hashlib.sha256(annotation).hexdigest()
+    manifest = json.dumps({"annotation": {"path": "annotations/heldout-standin.json", "sha256": annotation_sha},
+                           "image_base_url": "", "images": files}).encode()
+    (root / "heldout-dataset.json").write_bytes(manifest)
+    return {"manifest": str(root / "heldout-dataset.json"), "sha256": hashlib.sha256(manifest).hexdigest(),
+            "count": len(files), "annotation_sha256": annotation_sha, "synthetic": True,
+            "observations": [{"id": f["id"], "sha256": f["sha256"]} for f in files]}
 
 
 # Scenario execution ------------------------------------------------------------------------------
