@@ -577,6 +577,12 @@ def main(argv=None):
     s = sub.add_parser("manifest")
     s.add_argument("--design", type=Path, required=True)
     s.add_argument("--out", type=Path)
+    s = sub.add_parser("heldout-dataset", help="verified fetch of the approved held-out JPEGs (task T2); refuses, never drops")
+    s.add_argument("--ids", type=Path, required=True, help="heldout-ids.json (the approved IDs; no image is read before this)")
+    s.add_argument("--annotations", type=Path, required=True, help="the pinned instances_val2017.json")
+    s.add_argument("--root", type=Path, required=True, help="a NEW private directory for the images (val2017/ is created in it)")
+    s.add_argument("--out", type=Path, required=True, help="the COCO-format manifest to write")
+    s.add_argument("--profile", type=Path, required=True, help="the runtime profile (shared.max_jpeg_bytes, shared.max_pixels)")
     s = sub.add_parser("quality", help="C4: Tiny detector (CPU) over the calibration images of an approved split")
     s.add_argument("--split", type=Path, required=True)
     s.add_argument("--annotations", type=Path, required=True)
@@ -624,6 +630,15 @@ def main(argv=None):
              args.out)
     elif args.command == "manifest":
         dump(build_manifest(json.loads(args.design.read_text())), args.out)
+    elif args.command == "heldout-dataset":
+        from . import heldout_dataset
+        limits = json.loads(args.profile.read_text(encoding="utf-8"))["shared"]
+        try:
+            record = heldout_dataset.build_dataset(args.ids, args.annotations, args.root, args.out,
+                                                   max_jpeg_bytes=limits["max_jpeg_bytes"], max_pixels=limits["max_pixels"])
+        except heldout_dataset.HeldoutFetchError as exc:
+            parser.exit(2, chr(10).join(exc.failures) + chr(10))
+        print(json.dumps({k: record[k] for k in ("sha256", "count", "annotation_sha256")}))
     elif args.command == "quality":
         try:
             run_quality(args.split, args.annotations, args.root, args.out_dir, scores=args.scores,
