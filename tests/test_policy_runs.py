@@ -1,6 +1,10 @@
+import json
+from pathlib import Path
+import tempfile
 import unittest
+from unittest import mock
 
-from fleetmesh import policy_scenarios as ps
+from fleetmesh import policy_scenarios as ps, run_layout
 from fleetmesh.policy_config import load_policy_config
 
 POLICIES = {"B0", "B1", "B2", "B3", "B4", "B5", "seq-nano", "par-nano"}
@@ -86,6 +90,25 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual([p[0] for p in pairs], ["B4", "B0"])
         for _, treatment, control in pairs:
             self.assertIsNone(control["policy"])
+
+
+class GroupOptionTests(unittest.TestCase):
+    def test_the_group_option_reaches_the_workstation_driver_and_places_the_run(self):
+        from fleetmesh import policy_runs
+
+        seen = {}
+        with mock.patch.object(policy_runs, "cmd_workstation", lambda args: seen.update(group=args.group) or 0):
+            self.assertEqual(policy_runs.main(["--runs-dir", "x", "--group", "policies/calibration", "workstation"]), 0)
+            self.assertEqual(seen["group"], "policies/calibration")
+            policy_runs.main(["--runs-dir", "x", "workstation"])
+            self.assertIsNone(seen["group"])
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "runs"
+            root.mkdir()
+            (root / run_layout.MARKER).write_text(json.dumps(run_layout.DEFAULT_LAYOUT))
+            self.assertEqual(policy_runs.new_rundir(root, "week3-workstation", "abc1234").parent, root / "policies" / "harness")
+            self.assertEqual(policy_runs.new_rundir(root, "week3-workstation", "abc1235", "policies/calibration").parent,
+                             root / "policies" / "calibration")
 
 
 if __name__ == "__main__":

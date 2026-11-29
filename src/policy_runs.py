@@ -554,7 +554,7 @@ def write_readme(rundir, summary, scenario_results):
 
 def cmd_workstation(args):
     short = git("rev-parse", "--short", "HEAD") or "unknown"
-    rundir = new_rundir(args.runs_dir, "week3-workstation", short)
+    rundir = new_rundir(args.runs_dir, "week3-workstation", short, getattr(args, "group", None))
     workspace = build_workspace(rundir / "workspace")
     env = make_workstation_env(rundir, short, workspace, args)
     sha = write_common(rundir, env, {
@@ -594,6 +594,7 @@ def cmd_workstation(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--runs-dir", type=Path, default=ROOT / "runs")
+    parser.add_argument("--group", help="group folder for the new run (default: by the run ID prefix; needs a grouped runs/)")
     commands = parser.add_subparsers(dest="command", required=True)
     ws = commands.add_parser("workstation", help="loopback scenarios, C1 sweep and C2 guard check (fake-service model)")
     ws.add_argument("--only", help="comma-separated scenario IDs")
@@ -604,9 +605,9 @@ def main(argv=None):
     ws.add_argument("--arm-timeout-s", type=int, default=240, help="hard timeout per arm")
     ws.set_defaults(action=cmd_workstation)
     boards = commands.add_parser("boards", help="resumable board driver (or its loopback stand-in); see policy_boards.py")
-    boards.add_argument("--deployment", type=Path, help="private deployment file under runs/")
-    boards.add_argument("--plan", type=Path, help="private plan file under runs/ (arms, stages and settings)")
-    boards.add_argument("--resume", type=Path, help="continue an earlier run directory")
+    boards.add_argument("--deployment", type=Path, help="private deployment file in its deploy directory under runs/")
+    boards.add_argument("--plan", type=Path, help="private plan file in its plan directory under runs/ (arms, stages and settings)")
+    boards.add_argument("--resume", type=Path, help="continue an earlier run: its run ID or directory (an old flat path is mapped and printed)")
     boards.add_argument("--budget-min", type=float, required=True, help="board time available now, in minutes")
     boards.add_argument("--stages", help="comma-separated stage IDs (default: every stage in the plan)")
     boards.add_argument("--extra-attempt", help="comma-separated arm names the owner allows one more attempt (-a2, then -a3 in a later session)")
