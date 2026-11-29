@@ -190,6 +190,11 @@ def check_plan(plan, design_dir):
             problems.append(f"{spec['name']}: expected runtime digest differs from the design case value")
         if spec["expect_extra"] != arm["expect"]:
             problems.append(f"{spec['name']}: expectation differs from the design")
+        want = sorted(json.dumps([i["node"], i["match"]], sort_keys=True) for i in case["expect_require"]
+                      if arm["policy"] not in i.get("except_policies", ()))
+        got = sorted(json.dumps([i["node"], i["match"]], sort_keys=True) for i in pb.arm_requires(spec))
+        if got != want:
+            problems.append(f"{spec['name']}: required trace events differ from the design case for policy {arm['policy']}")
     return problems
 
 

@@ -323,6 +323,19 @@ def spec_offsets(spec, plan):
     return foreground_offsets(spec.get("fg") or foreground_regime(plan), plan["window_s"])
 
 
+def arm_requires(spec):
+    """The case's required trace events that apply to this arm's policy (rev 3). An item with `except_policies` is
+    dropped for those policies: par-nano withdraws its remote attempt after a local win, so the DEADLINE_EXCEEDED
+    requirement of the timeout and expiry cases applies to the arms whose remote attempt is not withdrawn, and par-nano
+    carries `par_remote_outcome` instead. The key itself never reaches the checker."""
+    out = []
+    for item in (spec.get("fault") or {}).get("expect_require", []):
+        if spec.get("policy") in item.get("except_policies", ()):
+            continue
+        out.append({k: copy.deepcopy(v) for k, v in item.items() if k != "except_policies"})
+    return out
+
+
 def build_arm(spec, plan, attempt):
     """The `policy_runs` arm dict for a spec, named `attempt`. Board arms use the real detector (no fake service)."""
     fgc = spec.get("fg") or foreground_regime(plan)
@@ -361,8 +374,8 @@ def build_arm(spec, plan, attempt):
         extra["fault"] = copy.deepcopy(spec["fault"])
     expect = {"foreground_jobs": jobs}
     expect.update(copy.deepcopy(spec.get("expect_extra") or {}))
-    for item in (spec.get("fault") or {}).get("expect_require", []):
-        expect.setdefault("require", []).append(copy.deepcopy(item))
+    for item in arm_requires(spec):
+        expect.setdefault("require", []).append(item)
     if spec["policy"] is not None:
         expect["offers"] = len(offsets)
     if spec.get("reference"):

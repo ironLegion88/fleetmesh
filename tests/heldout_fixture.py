@@ -107,6 +107,7 @@ def write_design(directory):
         "conditions": conditions, "arms": design_arms, "blocks": 3, "run_order": "run-order.json", "offers": offers,
         "stages": stages})
     req = lambda node, count=None, **m: {"node": node, "match": m, "count": count}                  # noqa: E731
+    seen = lambda **m: {**req("pi", **m), "except_policies": ["par-nano"]}                         # noqa: E731
     cases = {"NOM": {"mechanism": None, "expect_require": []},
              "OVL": {"mechanism": "helper runtime override", "helper_config": {"max_pending": 0},
                      "expect_require": [req("jetson", event_type="admission", action="refuse")]},
@@ -115,22 +116,30 @@ def write_design(directory):
              "DIS": {"mechanism": "Pi fault proxy", "proxy_script": {"default": {"mode": "reset_after", "ms": 0}},
                      "expect_require": [req("pi", event_type="rpc_end", status="UNAVAILABLE")]},
              "TMO": {"mechanism": "Pi fault proxy", "proxy_script": {"default": {"mode": "blackhole"}},
-                     "expect_require": [req("pi", event_type="rpc_end", status="DEADLINE_EXCEEDED")]},
+                     "expect_require": [seen(event_type="rpc_end", status="DEADLINE_EXCEEDED")]},
              "EXP": {"mechanism": "helper fault hook", "helper_faults": {"hook": "after_inference_delay", "delay_ms": 250},
-                     "expect_require": [req("jetson", event_type="fault", hook="after_inference_delay")]}}
+                     "expect_require": [req("jetson", event_type="fault", hook="after_inference_delay"),
+                                        seen(event_type="rpc_end", status="DEADLINE_EXCEEDED")]}}
     for case, row in cases.items():
         row["expected_runtime_config_sha256"] = RUNTIME_SHA[case]
+    def arm_expect(case, par):
+        expect = {"unobserved_send_rule": "withdrawn_after_local_win"} if par else {}
+        if case == "DIS":
+            expect["unobserved_send_reset_rule"] = "tied_to_proxy_reset"
+        if par and case in ("TMO", "EXP"):
+            expect["par_remote_outcome"] = "local_win_withdrawn"
+        return expect
     e4_arms = []
     for i, case in enumerate(CASES):
         for variant in (["seq-nano", "par-nano"] if i % 2 == 0 else ["par-nano", "seq-nano"]):
             par = variant == "par-nano"
             e4_arms.append({"name": f"e4-{case.lower()}-{variant}" + ("-wr" if par else ""), "case": case, "policy": variant,
                             "guard": "common", "label": "par-nano under the prospective withdrawal rule" if par else None,
-                            "expect": {"unobserved_send_rule": "withdrawn_after_local_win"} if par else {}})
+                            "expect": arm_expect(case, par)})
     for policy in ("B1", "B5"):
         for case in CASES[1:]:
             e4_arms.append({"name": f"e4-{case.lower()}-{policy}", "case": case, "policy": policy, "guard": "common",
-                            "label": None, "expect": {}})
+                            "label": None, "expect": arm_expect(case, False)})
     write(directory, "e4-design.json", {
         "offers": offers["1"], "cases": cases, "arms": e4_arms,
         "week2_contract_cases": {"scenarios": ["F2", "F3", "F4", "F13", "F14", "F22"]}})

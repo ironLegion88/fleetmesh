@@ -169,6 +169,45 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(arm["expect"]["require"])                                      # the case's fault-produced expectation
         self.assertNotIn("unobserved_send_rule", pb.build_arm(by["e4-dis-seq-nano"], self.plan, "x")["expect"])
 
+    def test_the_disconnect_rule_is_on_the_dis_arms_only(self):
+        for spec in (s for s in self.specs() if s["stage"] == "E4"):
+            self.assertEqual("unobserved_send_reset_rule" in spec["expect_extra"], spec["case"] == "DIS", spec["name"])
+            if spec["case"] == "DIS":
+                self.assertEqual(spec["expect_extra"]["unobserved_send_reset_rule"], "tied_to_proxy_reset")
+        self.assertEqual(sum("unobserved_send_reset_rule" in s["expect_extra"] for s in self.specs() if s["stage"] == "E4"), 4)
+
+    def test_deadline_exceeded_applies_only_where_the_remote_attempt_is_not_withdrawn(self):
+        def has_deadline(arm):
+            return any(i["match"].get("status") == "DEADLINE_EXCEEDED" for i in arm["expect"].get("require", []))
+        by = {s["name"]: s for s in self.specs() if s["stage"] == "E4"}
+        for case in ("tmo", "exp"):
+            for policy in ("seq-nano", "B1", "B5"):
+                arm = pb.build_arm(by[f"e4-{case}-{policy}"], self.plan, "x")
+                self.assertTrue(has_deadline(arm), (case, policy))
+                self.assertNotIn("par_remote_outcome", arm["expect"])
+            par = pb.build_arm(by[f"e4-{case}-par-nano-wr"], self.plan, "x")
+            self.assertFalse(has_deadline(par), case)
+            self.assertEqual(par["expect"]["par_remote_outcome"], "local_win_withdrawn")
+            self.assertEqual(par["expect"]["unobserved_send_rule"], "withdrawn_after_local_win")
+            self.assertTrue(all("except_policies" not in i for i in par["expect"].get("require", [])))
+        exp_par = pb.build_arm(by["e4-exp-par-nano-wr"], self.plan, "x")
+        self.assertTrue(any(i["match"].get("hook") == "after_inference_delay" for i in exp_par["expect"]["require"]))
+        self.assertFalse(any("par_remote_outcome" in s["expect_extra"] for s in by.values() if s["policy"] != "par-nano"))
+        self.assertEqual(sorted(n for n, s in by.items() if "par_remote_outcome" in s["expect_extra"]),
+                         ["e4-exp-par-nano-wr", "e4-tmo-par-nano-wr"])
+
+    def test_check_plan_catches_a_changed_require_or_a_dropped_rule(self):
+        def problems(edit):
+            plan = copy.deepcopy(self.plan)
+            edit(plan)
+            return hp.check_plan(plan, self.design)
+        self.assertTrue(any("required trace events" in p for p in problems(
+            lambda p: p["e4"]["cases"]["TMO"]["expect_require"][0].pop("except_policies"))))
+        self.assertTrue(any("expectation differs" in p for p in problems(
+            lambda p: next(a for a in p["e4"]["arms"] if a["name"] == "e4-dis-B1")["expect"].clear())))
+        self.assertTrue(any("expectation differs" in p for p in problems(
+            lambda p: next(a for a in p["e4"]["arms"] if a["name"] == "e4-tmo-par-nano-wr")["expect"].pop("par_remote_outcome"))))
+
     def test_requester_schedule_digests_are_recorded_for_a_dataset(self):
         ids = sorted({i for b in self.plan["offers"].values() for i in b["observation_ids"]})
         dataset = {"sha256": "h" * 64, "count": 300, "annotation_sha256": "a" * 64,
