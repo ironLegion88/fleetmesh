@@ -62,6 +62,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `docs/runtime-acceptance.md` | Running and reading the Week 2 trace checker, fault tools and the workstation and board acceptance drivers. |
 | `docs/policy-evaluation.md` | Running and reading the Week 3 policy harness, the sweep and guard check, the metrics and what is not run. |
 | `docs/week3-board-runbook.md` | The exact Week 3 board-stage steps: stage order and board minutes, owner pre-steps, the start and resume commands. |
+| `docs/week3-heldout-freeze.md` | The frozen held-out design (E3) and the E4 fault-run design: settings with sources, conditions, arms and order, held-out data handling, analysis rules, the par-nano withdrawal rule and the open questions. |
 | `docs/testbed-setup.md` | Board preparation, static Ethernet, helper restriction, artifact checks, matched smoke, provider proof. |
 | `docs/performance-profiling.md` | Deployment record, clock alignment, input pinning, warm service profiling, remote load replay, paired foreground trials. |
 | `docs/checkpoint-1/specification.md` | Scope, requirements, acceptance evidence. |

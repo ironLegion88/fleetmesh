@@ -1,0 +1,203 @@
+# Held-out policy comparison (E3) and policy-level fault runs (E4): frozen design
+
+**Status: frozen and pre-declared on 2026-11-29 under owner decision OD4, before any held-out data exists. Nothing in this document is a held-out result.** Issues: #3 (E3) and #4 (E4). The private design folder `runs/week3-heldout-design-20261129T090515Z/` (ignored by Git, no board address, user, key or password) holds the machine-readable design, the derivation script and its output, and the digests listed in section 14. The implementer work needed before the boards run is in [the implementer task list](week3-heldout-implementer-tasks.md).
+
+## 1. Labels and scope
+
+Every value carries one label:
+
+- **OWNER**: an owner decision, quoted in section 2.
+- **MEASURED-before-freeze**: computed from retained calibration evidence (Week 1 and Week 3 calibration runs) before any held-out data exists, with its run ID. These are inputs, not results.
+- **PRE-DECLARED**: a design rule fixed here before the run (order, naming, analysis, E4 parameters).
+- **OPEN**: a value the owner decisions do not give and the evidence cannot derive. A recommendation is applied so the design is complete; each is listed in section 12 with its alternative and must be confirmed at gate G0 (task list) before any held-out arm. A changed answer produces a new design folder; this one is never overwritten.
+
+In scope: E3, the six primary policies B0 to B5 with B3 at three allowances and a labelled B4 sensitivity arm, each paired with its own helper-only control, under two foreground conditions with three blocks each; E4, policy-level fault and stress arms and the sequential-versus-parallel Nano fallback comparison, kept separate from E3. Out of scope: anything in section 13.
+
+## 2. Owner decisions (verbatim)
+
+Approved 2026-11-29, as relayed by the Orchestrator:
+
+> OD4 approved: the calibration package becomes the FROZEN, pre-declared settings for held-out runs: deadline and freshness 250 ms, offered 8/s (bursts of two 10 ms apart every 250 ms), 30 s requester arms, score threshold 0.35, IoU 0.5 against non-crowd person annotations, split seeds 20261129 (calibration) and 20261130 (held-out, 300 images, never used for tuning), estimator window 16 / min 4 / quantile 900 permille / stale 2000 ms, Nano estimate 55 ms, remote attempt estimate 100 ms, the approved Week 2 test-profile runtime limits, B3 window 1000 ms, B4 margin 5 ms, E3 57 ms.
+
+> Two foreground CONDITIONS: MAIN (100 ms period, 40 ms jitter, 100 ms deadline, cap 2, seed 7101-style seeded draw) and HEAVY (50 ms period STEADY, 100 ms deadline, cap 2). B4 stale and publish for HEAVY must be derived (the 50 ms steady regime has a 50 ms minimum release gap; stale 50, publish 10 fit) with the per-regime foreground service-time estimate from the retained traces, and the idle-admission note and a replay prediction of admission recorded BEFORE any held-out data exists.
+
+> B3 is run at ALL THREE allowances 100, 200 and 400 ms as a full tradeoff sweep inside every block; no single operating point is selected or frozen as a "winner" (the owner wants the behaviour under each condition analysed and discussed in the report).
+
+> B4: derived primary (whole-job foreground service p99 estimate, the conservative one) plus the ONNX-only sensitivity variant as a separately labelled extra arm in every block. Report both.
+
+> Every policy arm is paired with its OWN helper-only control (alternating control-first/second by repeat, order shuffled by seed). Arms per block per condition: B0, B1, B2, B3-A100, B3-A200, B3-A400, B4, B4-onnx, B5 = 9 policy arms + 9 controls = 18 arms at 2.8 min = about 50 min. 3 blocks per condition. Analysis (OD3): per-repeat paired deltas in pp with mean and min-max over the 3 repeats, no significance claims, disrupted arms (clock rule failure, run_end disrupted, drain failure, power-mode change, control with borrowed activity) excluded and repeated ONCE as -aN with exclusions reported. Report 'timely useful' with the frozen scoring over all offered, the foreground miss delta in pp, foreground p95/p99 deltas and minimum slack, fallback and refusal rates, losing work, and the requester useful rate against incremental foreground misses (the checkpoint's key plot), and when simpler admission matches foreground-informed protection.
+
+> E4 (policy-level fault and stress, issue #4): overload, unavailability, disconnect, timeout (blackhole), cancellation and expiry at policy level with per-attempt traces; compare sequential Nano fallback with parallel local+remote execution SEPARATELY from E3. The owner APPROVED a PROSPECTIVE par-nano checker expectation: for parallel variants an `unobserved_send` is allowed ONLY when the helper reply belongs to a remote attempt the requester withdrew after the local result won (up to the number of such withdrawn attempts); any unobserved send NOT explained by a withdrawal is still a violation. Define it precisely (the rule, the evidence fields, the unit tests, how seq arms remain at 0) and require it to be committed and pushed BEFORE the E4 par-nano arm is run, with the four earlier failed attempts (b1-par-nano, -a1, -a2, -a3) staying excluded as recorded and the new arm separately labelled. Use only faults the existing proxy/fault tools and board driver can already produce (list which); anything needing new tooling goes in the task list with a size estimate.
+
+> Priority and stop rule (predeclared, clock-based, not result-based): total board time available about 6.5 hours; run order interleaved so partial results stay balanced: block 1 MAIN, block 1 HEAVY, block 2 MAIN, block 2 HEAVY, then E4 (target 60 to 80 minutes), then block 3 MAIN, block 3 HEAVY, then optional stretch only if time remains (the Ethernet-vs-Wi-Fi comparison and a TensorRT execution-provider test from the checkpoint's optional extensions are NOT approved to run; just note them). Incomplete blocks are reported as incomplete and excluded from paired statistics. Give the wall-clock cut-off rule and the per-block time estimate including preflight and drain.
+
+Owner update of 2026-11-29, relayed by the Orchestrator, which **supersedes the last decision above** (no stop rule and no cut-off are part of this design):
+
+> There is NO deadline and no wall-clock cut-off. Remove the clock-based stop rule and the 'incomplete blocks excluded because of time' language from the freeze doc and task list. Run the FULL design to completion even if it takes well beyond 8 hours: all 3 blocks for both MAIN and HEAVY, then E4. Keep the interleaved run order (block 1 main, block 1 heavy, block 2 main, block 2 heavy, E4, block 3 main, block 3 heavy) only because it keeps partial results balanced if a run is interrupted; quality takes priority over speed, so also allow repeating disrupted arms (once, per OD3) without any time-based skipping. Give total estimated board time without a cap. Everything else is unchanged.
+
+Earlier approvals this design builds on: OD1, OD2, OD3 and OD5 (2026-11-29, `docs/decisions-and-talking-points.md`), the CUDA pins, 1e-3 cross-provider tolerance, TF32 on and 25 W power mode (2026-11-27), and the drift-based clock model and its acceptance criteria (2026-11-27).
+
+## 3. Frozen settings
+
+"E3 57 ms" in OD4 is the B3 borrowed-service estimate `b3.service_estimate_ms`, not experiment E3.
+
+| Setting | Value | Source and derivation | Label |
+| --- | --- | --- | --- |
+| Requester deadline and freshness | 250 ms | Runtime profile, byte copy of the calibration profile (sha256 `cd10adb8...`) | OWNER |
+| Offered load | 8 per second as bursts of two 10 ms apart every 250 ms, 240 offers per arm | OD4; offsets 0, 10, 250, 260, ... ms | OWNER |
+| Arm shape | 30 s window, 60 s start lead, 10 s after-phase clock collection, 6 min hard timeout | Calibration plan `week3-board-plan-20261129T023637Z` | OWNER (30 s), calibration package |
+| Runtime limits | Week 2 test profile: in-flight cap 4, 1 local worker, 4 local threads, local max pending 11, local estimate 121 ms, validation 1 ms, handoff 25 ms, remote attempt estimate 100 ms, connect timeout 5000 ms, reconnect backoff 20 ms; helper 1 worker, 6 threads, max pending 25, ingress 52 (+2), waiter limit 2, dedup 1024 keys, cache 27 entries / 81432 bytes, 100 detections, 10000 ms RPC cap; 2 MiB JPEG and 4194304 pixel limits | Same runtime profile; its internal label stays `test-provisional` so the bytes stay identical (OQ11) | OWNER |
+| Scoring | Score threshold 0.35; IoU at least 0.5 with a non-crowd person annotation for a present image; an absent image is useful when no person detection at or above 0.35 remains after ignoring detections whose area share inside a crowd region is at least 0.5; every offered observation in the denominator; person class 0 | `scoring.json` (status approved, sha256 `18ee5ecc...`), rule in `evaluation.score_image`; threshold from the C4 table on the calibration split (`week3-calibration-split-20261129T0300Z/c4/quality.txt`: detection 0.924, false alarm 0.021), annotation sha256 `e8c7f790...` | OWNER |
+| Split | Calibration seed 20261129 (200 images), held-out seed 20261130 (300 images, sha256 `ed731aa1...`), smoke IDs excluded, Week 1 profiling images calibration-only, no crowd-only images | `week3-calibration-split-20261129T0300Z/split.json` (status approved) | OWNER |
+| Estimator | Window 16, minimum 4 samples, quantile 900 permille, stale after 2000 ms | Policy file | OWNER |
+| Nano estimate | 55 ms | Pi Nano p99 54.7 ms rounded up (`week1-cpu-warm-c0c22b3-20261126T205636Z`) | OWNER |
+| B3 | Window 1000 ms, service estimate 57 ms, allowances 100, 200 and 400 ms as three arms, none selected, no miss budget | Policy file plus per-arm `b3.allowance_ms` | OWNER |
+| B4 borrowed estimate E4 | 57 ms | Helper worker p99 56.03 ms at 8/s, rounded up (`week1-load-pilot-20261126T214615Z`), calibration package | MEASURED-before-freeze (calibration) |
+| B4 margin M4 | 5 ms | OD1, OD4 | OWNER |
+| B4 stale STALE4 and publish interval | 50 ms and 10 ms in both conditions | At most the minimum release gap (MAIN 60 ms for any seed, HEAVY 50 ms) and above the publish interval; section 4 | MEASURED-before-freeze |
+| B4 foreground estimate FG_E (primary) | MAIN 54 ms, HEAVY 47 ms | MAIN: frozen calibration value (pooled whole-job p99 53.35 ms). HEAVY: 50 ms steady whole-job p99 46.22 ms rounded up. Section 4 | OWNER (MAIN), MEASURED-before-freeze (HEAVY) |
+| B4-onnx sensitivity FG_E | MAIN 30 ms, HEAVY 29 ms | MAIN: frozen calibration value (pooled ONNX-only p99 29.06 ms). HEAVY: 50 ms steady ONNX-only p99 28.73 ms rounded up | OWNER (MAIN), MEASURED-before-freeze (HEAVY) |
+| Foreground | Deadline 100 ms, in-flight cap 2, state port 50071, one worker, CUDA provider first | Calibration policy file and deployment | OWNER |
+| MAIN schedule | Variable, 100 ms period, 40 ms jitter, seed 20261130, 303 releases in 30 s, gaps 60 to 140 ms | Seed OQ2 | OWNER (regime), OPEN (seed) |
+| HEAVY schedule | Steady, 50 ms period, 600 releases in 30 s | | OWNER |
+| Foreground inputs | The calibration three-image set (observation IDs 1 to 3), never held-out images | OQ4 | OPEN |
+| Clock rules | 5 s collectors before, during and after each arm; drift-based bound at most 5 ms and at most 10 percent of the 100 ms timing margin; no step, restart, reboot or source switch; reference `7F7F0101`; Pi minus Jetson wall offset under 1 s at preflight | Week 1 rules, calibration plan, preflight check `70dcccd` | OWNER |
+| Hardware and models | Jetson 25 W, onnxruntime-gpu 1.32.0, CUDA first, TF32 on; Tiny model manifest sha256 `52f6f0c5...`; the Nano artifact on the Pi as deployed for calibration; direct wired link, no shaping | Week 1 approvals, calibration `run_start` records | OWNER |
+| Fault injection | Inert in every E3 arm: no `--allow-fault-injection`, fault plan or proxy; helper and requester `run_start` `fault_plan_sha256` null, foreground `run_start` `limits.fault_injection_allowed` 0, requester target the helper address | Week 2 rule: hooks never for E1 to E3 | OWNER |
+
+## 4. Conditions and the B4 values per condition
+
+Inputs measured before the freeze (`derivation.md` in the design folder; script `derive.py`, output `derive-out.json`):
+
+- **Foreground service time** from the 18 Week 1 retained helper-only arms (`week1-paired-c0c22b3-20261126T235708Z`, `-20261127T003015Z`, `-20261127T014355Z`), the same source and nearest-rank rule as the calibration derivation (which this script reproduces exactly). 50 ms steady: whole-job p50 / p95 / p99 34.04 / 43.70 / 46.22 ms, ONNX-only p99 28.73 ms. 100 ms variable: whole-job p99 55.42 ms pooled (55.90 ms as the maximum of the per-run p99), ONNX-only p99 29.10 ms.
+- **Cross-check on the current foreground process** (Week 3 calibration helper-only controls, revision `885595b`): MAIN regime whole-job p99 49.17 ms, ONNX p99 29.08 ms (5 controls); HEAVY regime 45.42 ms and 28.91 ms (10 controls). The frozen estimates cover both.
+
+| Condition | Arm | FG_E | Idle check E4 + M4 + FG_E against 100 ms | Predicted admission (replay, Week 1 traces) | Replay on Week 3 controls | Measured in calibration |
+| --- | --- | --- | --- | --- | --- | --- |
+| MAIN | B4 | 54 ms | 116 ms: **does not hold** (B4 refuses even with an idle foreground for part of the timeline; conservative by design) | 38.4 % | 39.2 % | 27.6 % of requests (45 of 163, both repeats) |
+| MAIN | B4-onnx | 30 ms | 92 ms: holds | 86.8 % | 87.4 % | 53.0 % (114 of 215) |
+| HEAVY | B4 | 47 ms | 109 ms: **does not hold** | 11.2 % | 12.0 % | not measured |
+| HEAVY | B4-onnx | 29 ms | 91 ms: holds | 92.1 % | 92.3 % | not measured |
+
+- The replay is the calibration method: the real `ForegroundGuard`, a 1 ms grid of admission instants, snapshots every 10 ms and at every release, start and completion, STALE4 50 ms and an empty helper queue, so it is an upper bound. It reproduces the calibration replay exactly (MAIN 67826 of 176754).
+- In MAIN the boards admitted 0.72 times (B4) and 0.61 times (B4-onnx) the replay fraction, because requests arrive in bursts and the second request finds the first already committed. HEAVY B4 is therefore expected to admit fewer than about 11 percent of requests. These predictions are recorded before held-out data, are compared with the held-out measurement in the report, and tune nothing.
+- STALE4: the MAIN draw has a minimum release gap of 60 ms for any seed (jitter at most 40 ms; seed 20261130 and 7101 both give 60), HEAVY has 50 ms. STALE4 50 ms is at most both, and above the 10 ms publish interval (the loader relation), so the calibration stale and publish values fit both conditions unchanged.
+
+## 5. Arms, controls and policy files
+
+Nine policy arms per block per condition, each with its own helper-only control (same helper guard, policy file and foreground schedule, helper ready, foreground running, no requester): B0 (local only), B1 (remote only), B2 (estimated fastest), B3-A100, B3-A200, B3-A400 (fixed allowance 100, 200, 400 ms per 1000 ms window, guard `fixed-allowance`), B4 (foreground-informed, guard `foreground`, primary FG_E), **B4-onnx (labelled B4 SENSITIVITY: ONNX-only foreground estimate, MAIN 30 ms and HEAVY 29 ms; always reported next to B4, never in place of it)**, B5 (remote first). B0, B1, B2 and B5 use the `common` guard. B3 and B4 share one requester rule (parity).
+
+Each arm's policy file is the condition base (`policy-MAIN.json`, the calibration file `528defde...`; `policy-HEAVY.json`, `71704fd8...`, which changes only FG_E to 47) with the arm's override, written by the driver as `json.dumps(policy, indent=1)`. The expected `run_start.policy_config_sha256` of every arm (`arm-policies.json`):
+
+| Arm | MAIN | HEAVY |
+| --- | --- | --- |
+| B0, B1, B2, B3-A200, B4, B5 | `528defde` | `71704fd8` |
+| B3-A100 | `6a01ebb7` | `633357f9` |
+| B3-A400 | `73250668` | `1caab207` |
+| B4-onnx | `883659dc` | `2b1b3799` |
+
+The MAIN B3-A100, B4-onnx and base digests equal those the driver wrote for the calibration arms `b3-A100`, `b2s-b4-onnx` and `b2-b4`, which validates the rule. An arm whose recorded digest differs from this table is not part of the design and is excluded.
+
+Arm names: `<cond>-b<k>-<arm>` and `<cond>-b<k>-<arm>-control` with `<cond>` in `main`, `heavy` and block `k` in 1 to 3 (for example `heavy-b2-B3-A400-control`); a repeat appends `-a1`. Per block per condition: 18 arms; in total 108 E3 arms.
+
+## 6. Blocks, arm order and pair order
+
+PRE-DECLARED (`run-order.json`): the arm order comes from `evaluation.build_manifest` with the nine arms in place of its fixed six policies, seed 20261130 (OQ1), three blocks; the order is shuffled by the seed within each block, the control runs first in blocks 1 and 3 and second in block 2, and MAIN and HEAVY use the same order. The unmodified tool's own output (six policies, hard-coded draft label) is kept as `manifest-MAIN.json` and `manifest-HEAVY.json`.
+
+| Block | Pair order (each pair is control then policy in blocks 1 and 3, policy then control in block 2) |
+| --- | --- |
+| 1 | B1, B3-A100, B3-A200, B4-onnx, B3-A400, B4, B5, B0, B2 |
+| 2 | B5, B2, B3-A100, B4, B4-onnx, B1, B3-A400, B0, B3-A200 |
+| 3 | B4-onnx, B2, B3-A100, B0, B3-A400, B5, B4, B1, B3-A200 |
+
+Within a block all 18 arms share one offered trace and one foreground schedule. Both conditions in block k use the same offered trace (section 7).
+
+## 7. Held-out data handling
+
+- **IDs only until the run.** The 300 held-out images exist in this design only as the ID list of the approved split (`heldout-ids.json`, digest checked against `split.json`). No held-out image has been fetched, opened, run or scored, and none will be used for tuning: every setting is frozen above, and nothing is changed in response to held-out outcomes.
+- **Verified fetch (task T2).** Before deployment the Implementer fetches the 300 JPEGs from the COCO 2017 validation source on the workstation into a new private folder, checks each for the JPEG marker, the 2 MiB and 4194304-pixel limits and decoded dimensions equal to the annotation's width and height, records each SHA-256, and writes a COCO-format dataset manifest (IDs, `val2017/<file>` paths, digests, annotation entry with sha256 `e8c7f790...`). That manifest's digest is the held-out dataset digest; it is recorded before any arm and never changes during the run.
+- **Deployment.** The same bytes go to the Pi only (the requester reads them; the helper receives JPEG bytes over RPC; the foreground uses the calibration images). The requester verifies every digest at start (`artifacts.observations`), and the preflight compares the Pi's manifest digest with the recorded one.
+- **Offered trace (OQ3).** Offer i of block k uses `held_out[((k - 1) x 240 + i) mod 300]` in the split's ranked order (`offers-block-{1,2,3}.json`). Each block uses 240 distinct images; over three blocks every held-out image is offered, 120 three times and 180 twice. E4 uses the block 1 trace.
+- **Scoring** uses only `scoring.json` and the pinned annotation file, through `evaluation score` and `summarize` on retained traces, after the arms run.
+
+## 8. Session order and time estimate (no cap)
+
+PRE-DECLARED order: **B-0** (preflight and the Week 2 B01 regression at the held-out revision, calibration images), **H-M1**, **H-H1**, **H-M2**, **H-H2**, **E4**, **H-M3**, **H-H3** (H = held-out block, M = MAIN, H = HEAVY). The interleaving exists only so partial results stay balanced if the run is interrupted. There is no deadline, cut-off or time-based skipping: every stage runs to completion, an interrupted session resumes where it stopped, and a disrupted arm repeats once (section 9). The driver's budget gate is used only as a pause tool (any `paused-budget` exit is resumed, never skipped).
+
+Estimates use two rates: the **planning** rate of 2.8 min per arm (runbook) and the **expected** rate of 1.98 min per arm, MEASURED in calibration run `week3-board-885595b-20261129T041620Z` (arm median 116 s from stage start to acceptance, n=37, plus a 2.5 s median gap). Each arm includes the 60 s start lead, the 30 s window, the drain of the requester, foreground and helper, the 10 s after-phase clock collection, the trace fetch and the checks. A stage preflight (when a stage starts a new driver session) took at most 2.6 min in calibration (preflight plus B01).
+
+| Stage | Arms | Expected (min) | Planning (min) |
+| --- | --- | --- | --- |
+| S0 deployment, held-out dataset push and checks | none | 20 (estimate; the calibration deployment took about 8) | 20 |
+| B-0 preflight and B01 | 1 scenario | 2.6 | 15 |
+| One held-out block, including its own preflight and drains | 18 | 38.2 | 55.4 |
+| Six held-out blocks | 108 | 228.9 | 332.4 |
+| E4 policy-level arms, including preflight | 22 | 46.1 | 66.6 |
+| E4-W Week 2 contract cases (section 11.5) | up to 14 runs | 18 (estimate from the Week 2 core session, about 1.3 min per run) | 20 |
+| Repeats of disrupted arms | about 7 (calibration infrastructure rate: 2 of 39 arms) | 13.8 | 19.6 |
+| Cleanup after the session | none | 10 | 10 |
+| **Total board time** | 130 arms plus B01 and E4-W | **about 340 min (5.7 h)** | **about 484 min (8.1 h)** |
+
+## 9. Exclusions and repeats (OD3)
+
+- An arm is **disrupted** if any of these holds: the clock rule fails; any trace's `run_end` outcome is not `completed`; a drain fails; the Jetson power mode or either boot ID differs before and after the arm; a helper-only control shows any borrowed `admission` or `dispatch`. A disrupted arm keeps its raw data, is excluded and repeats once as `-a1`. An arm whose checker fails is treated the same way.
+- If the repeat is also disrupted, that pair is excluded and reported with both attempts; its cell then has fewer than three repeats, stated with n. No arm runs a third time unless the owner says so for that arm.
+- An arm whose recorded policy, runtime, schedule or offered-trace digest differs from the frozen design is excluded and reported.
+- Every exclusion is listed with arm, attempt, rule and evidence path. Exclusions never depend on policy outcomes.
+- **Infrastructure halts (not result-based).** The session pauses and the Orchestrator is asked when: a preflight fails (exit 3); a board is unreachable; a boot ID or the power mode changes; an arm's `-a1` repeat fails the clock rule again; or the Pi to Jetson wall offset reaches 1 s. Clocks are never changed without the owner.
+
+## 10. Analysis and reporting (E3)
+
+All quantities are recomputed from retained traces by a script, per condition, per block and per arm. Rates are over all offered observations (240 per arm): overflow, `NO_FEASIBLE_ROUTE`, refusals, expiry, late and invalid outcomes stay in the denominator. The foreground miss rate is over all scheduled jobs (MAIN 303, HEAVY 600).
+
+Per policy arm (treatment) and block:
+
+- **Requester:** timely useful rate (frozen scoring), timely valid rate, fallback rate, refusal rate by reason (helper refusals over offered), terminal reasons over offered, success latency p50 and p95 and terminal-failure latency, retry rate, losing work (count and service ms on the Pi and on the Jetson), borrowed service per second, estimator diagnostics.
+- **Foreground (paired with the arm's own control):** miss delta in pp (`100 x (miss_treatment - miss_control)`), p95 and p99 response deltas in ms, minimum slack of treatment and control, the clock bound.
+
+Aggregation (OD3): for each (condition, arm) the per-block values, their mean and their min-max over the accepted blocks, with n. No significance claims, no intervals, no selection, no miss budget. B0 against its control is the noise floor of the paired delta. B4-onnx is always shown beside B4.
+
+Pre-declared figures and tables:
+
+1. **Key plot (per condition):** timely useful rate (y) against incremental foreground misses, the miss delta in pp (x); one point per arm at the mean with min-max bars on both axes; B3-A100, B3-A200 and B3-A400 joined in allowance order; B4 and B4-onnx labelled; B0 the reference.
+2. The same with the p99 delta (ms) on x, and a minimum-slack chart per arm (treatment and control). In calibration the miss delta was 0.0 pp in every pair and the tail and slack carried the signal, so both figures are pre-declared.
+3. The B3 sweep table per condition (all three allowances, every block), with no point selected.
+4. **When simpler admission matches foreground-informed protection:** for B3-A100, B3-A200, B3-A400, B2 and B5 against B4, per condition, a table stating for each metric (timely useful rate, miss delta, p99 delta, treatment minimum slack) whether the min-max ranges over blocks overlap. "Matches" is stated only when they overlap on every metric; otherwise the table names the metric where they separate and in which direction. No threshold is used.
+5. **When offloading costs more than it saves:** per condition, each borrowing arm against B0 on timely useful rate and on foreground cost (miss delta, p99 delta). It is stated that offloading did not pay where the arm's timely useful min-max range overlaps or lies below B0's (no gain) while its miss delta or p99 delta range lies entirely above B0's (a cost).
+6. Exclusions, repeats, clock bounds, per-arm digests and the HEAVY and MAIN predicted-versus-measured B4 admission.
+
+## 12. Open questions (recommendation applied, confirm at gate G0)
+
+| ID | Question | Applied recommendation | Alternative |
+| --- | --- | --- | --- |
+| OQ1 | Seed for the arm order | 20261130, the owner-approved held-out seed | Any other integer, pre-declared |
+| OQ2 | Seed of the held-out MAIN foreground draw ("7101-style") | 20261130: a held-out draw distinct from the calibration schedule; any seed gives the 60 ms minimum gap | 7101, the calibration schedule itself |
+| OQ3 | Which held-out images each block offers (240 offers, 300 images) | Rotation by block, so all 300 are used; identical within a block for all arms and both conditions | The same first 240 in every block (pure repeats, 60 images never offered) |
+| OQ4 | Foreground input images | The calibration three-image set (IDs 1 to 3), unchanged from calibration | Held-out images in the foreground too |
+| OQ5 | MAIN uses the frozen pooled FG_E 54 while HEAVY uses a per-regime value | Keep 54 (OD4 freezes the calibration package; board-calibrated) | Per-regime 56 for MAIN (B4-onnx stays 30) |
+| OQ11 | The runtime profile keeps its internal `test-provisional` label | Keep the bytes identical to calibration | Relabel `approved` (new digest) |
+
+## 13. Not approved and not run
+
+- The Ethernet-versus-Wi-Fi comparison and a TensorRT execution-provider test (checkpoint optional extensions) are **not approved** and are not part of this design. So are MAXN power mode, the constrained link, a tighter foreground deadline, 16 borrowed requests per second in E3, Jetson queue polling and stricter all-class scoring.
+- The four calibration par-nano attempts stay excluded. No calibration result is reclassified by this design.
+- No significance claim, interval, ranking, B3 operating point or miss budget is produced.
+
+## 14. Evidence, reproduction and digests
+
+Design folder `runs/week3-heldout-design-20261129T090515Z/` (private). Reproduce from `runs/` with `fleetmesh` importable at this branch: `python week3-heldout-design-20261129T090515Z/derive.py <out.json>` and `python week3-heldout-design-20261129T090515Z/make-design.py`. Key digests (SHA-256, full values in its `digests.txt`):
+
+| File | SHA-256 |
+| --- | --- |
+| `heldout-design.json` | `14f05325b0e7f4f30dc2fb9e511d68904d7d0c80c0797e5200512b8f4b16c52f` |
+| `run-order.json` | `796820ead6885ae2451b4c8ed0f53fde5d7d98087199a18450b641d26807ec19` |
+| `arm-policies.json` | `290f4e0377c9cf9b01ec9bebd44b887fdfea0c6c6d202b630749d1ead2446389` |
+| `policy-MAIN.json` | `528defde6bd422ae185142666082aa6421e6a6c497846b23c377e5194cd25b09` |
+| `policy-HEAVY.json` | `71704fd845da647e17a3439901a6d6a9565526bfa9ee782be805de9683e423ad` |
+| `runtime-profile.json` | `cd10adb82ebab6e04f48b064736e78ba3f6c362a5403f7d42b5e990ce8f7c3f2` |
+| `scoring.json` | `18ee5ecc347009380d3e9b83051aec9f7872b6cc9b2597452e225d24c2860f44` |
+| `heldout-ids.json` | `7634b1991e092f6349f0b6c90b3780fd863aa96b6655f7af2c6624978b68995d` |
+| `offers-block-1.json` | `1d7d9d8f66a9845720b1dcd4a557c3f5eb8fd0a09753f37ef1f3cd4b35b02656` |
+| `offers-block-2.json` | `4c5af9da429805a3d71cb2d99bc90f65098953162700da9971b29c784ca0fe77` |
+| `offers-block-3.json` | `1532a2465e25f4387c0d6d04cde15f845976828de6599ec1ef1cb270b74702e2` |
+| `derive-out.json` | `1afc87b1e6429a56a8d590f8661323b82e1d4f467c99265aac77610e6d4736ca` |
