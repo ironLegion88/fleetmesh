@@ -214,6 +214,50 @@ class SweepManifestSplitTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ev.split(ids, seed=3, calibration=90, held_out=30)
 
+    def test_split_leaves_out_crowd_only_images_and_keeps_profiling_images_out_of_held_out(self):
+        self.assertEqual(ev.crowd_only_ids(TRUTH), [2])                        # image 2 has only a crowd person region
+        ids = list(range(1, 201))
+        profiling = list(range(1, 61))
+        crowd = [70, 71, 72]
+        out = ev.split(ids, seed=11, calibration=40, held_out=60, held_out_seed=12, calibration_only=profiling,
+                       crowd_only=crowd, exclude=[100, 101], status="approved")
+        self.assertEqual(out["status"], "approved")
+        self.assertFalse(set(out["held_out"]) & set(profiling))                 # calibration only
+        self.assertTrue(set(out["calibration"]) & set(profiling))               # but allowed in calibration
+        used = set(out["calibration"]) | set(out["held_out"])
+        self.assertFalse(used & set(crowd) | used & {100, 101})
+        self.assertEqual((out["excluded_crowd_only"], out["calibration_only"]), (crowd, profiling))
+        self.assertEqual((len(out["calibration"]), len(out["held_out"]), out["eligible"]), (40, 60, 195))
+        # distinct seeds: the held-out order comes from its own seed
+        same = ev.split(ids, seed=11, calibration=40, held_out=60, calibration_only=profiling, crowd_only=crowd,
+                        exclude=[100, 101])
+        self.assertEqual(same["calibration"], out["calibration"])
+        self.assertNotEqual(same["held_out"], out["held_out"])
+        with self.assertRaises(ValueError):
+            ev.split(ids, seed=11, calibration=40, held_out=60, held_out_seed=11)
+        with self.assertRaises(ValueError):                                     # too few images outside the profiling set
+            ev.split(ids, seed=11, calibration=40, held_out=150, calibration_only=profiling)
+
+    def test_split_cli_reads_annotations_smoke_and_profiling_manifests(self):
+        import contextlib, io, json, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            smoke = tmp / "smoke.json"
+            smoke.write_text(json.dumps({"images": [{"id": 1}]}))
+            profiling = tmp / "profiling.json"
+            profiling.write_text(json.dumps({"images": [{"id": 3}]}))
+            out = tmp / "split.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                ev.main(["split", "--annotations", str(FIXTURE), "--seed", "2", "--held-out-seed", "5",
+                         "--calibration", "1", "--held-out", "1", "--exclude-manifest", str(smoke),
+                         "--calibration-only-manifest", str(profiling), "--status", "approved", "--out", str(out)])
+            result = json.loads(out.read_text())
+        self.assertEqual(result["excluded"], [1])
+        self.assertEqual(result["excluded_crowd_only"], [2])
+        self.assertEqual(result["calibration_only"], [3])
+        self.assertEqual(result["held_out"], [4])                              # 1 and 2 are out, 3 is calibration only
+        self.assertEqual(result["calibration"], [3])                           # calibration may take a profiling image
+
 
 if __name__ == "__main__":
     unittest.main()

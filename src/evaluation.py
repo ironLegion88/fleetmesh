@@ -306,22 +306,44 @@ def fmt(value):
 # Split and manifest -------------------------------------------------------------------------------------
 
 
-def split(images, *, seed, calibration, held_out, exclude=()):
-    """Exclude listed IDs, sort by SHA-256 of `seed:id` (tie break numeric ID), take the calibration images
-    first and then the held-out images from the remainder: disjoint by construction, with digests."""
-    ids = [i for i in images if i not in set(exclude)]
-    ids.sort(key=lambda i: (hashlib.sha256(f"{seed}:{i}".encode()).digest(), i))
+def crowd_only_ids(annotations):
+    """Image ids whose person annotations are all crowd regions (at least one, none eligible): they can never
+    be scored as present, and their crowd regions make absent scoring ambiguous, so the split leaves them out."""
+    return sorted(i for i, truth in annotations.items() if truth["crowd"] and not truth["eligible"])
+
+
+def split(images, *, seed, calibration, held_out, exclude=(), held_out_seed=None, calibration_only=(),
+          crowd_only=(), status="draft"):
+    """Exclude listed IDs and crowd-only images, sort by SHA-256 of `seed:id` (tie break numeric ID) and take the
+    calibration images first. The held-out images come from the remainder, sorted by SHA-256 of `held_out_seed:id`
+    (default: the same seed), and never include a `calibration_only` image (the Week 1 profiling images, which
+    may be calibration but never held-out). Disjoint by construction, with digests."""
+    if held_out_seed is not None and held_out_seed == seed:
+        raise ValueError("the calibration and held-out seeds must differ")
+    out = set(exclude) | set(crowd_only)
+    ids = sorted(i for i in images if i not in out)
+
+    def ranked(pool, key):
+        return sorted(pool, key=lambda i: (hashlib.sha256(f"{key}:{i}".encode()).digest(), i))
+
     if calibration + held_out > len(ids):
         raise ValueError("not enough eligible images for both splits")
-    cal, held = ids[:calibration], ids[calibration:calibration + held_out]
-    if set(cal) & set(held):
-        raise ValueError("calibration and held-out overlap")
+    cal = ranked(ids, seed)[:calibration]
+    rest = [i for i in ids if i not in set(cal) and i not in set(calibration_only)]
+    if held_out > len(rest):
+        raise ValueError("not enough eligible images for the held-out split")
+    held = ranked(rest, seed if held_out_seed is None else held_out_seed)[:held_out]
+    if set(cal) & set(held) or set(held) & set(calibration_only) or (set(cal) | set(held)) & out:
+        raise ValueError("calibration and held-out overlap, or use an excluded or calibration-only image")
 
     def digest(part):
         return hashlib.sha256(json.dumps(part).encode()).hexdigest()
 
-    return {"status": "draft", "seed": seed, "calibration": cal, "held_out": held,
-            "calibration_sha256": digest(cal), "held_out_sha256": digest(held), "excluded": sorted(exclude)}
+    return {"status": status, "seed": seed, "calibration_seed": seed,
+            "held_out_seed": seed if held_out_seed is None else held_out_seed,
+            "calibration": cal, "held_out": held, "calibration_sha256": digest(cal), "held_out_sha256": digest(held),
+            "excluded": sorted(exclude), "excluded_crowd_only": sorted(crowd_only),
+            "calibration_only": sorted(calibration_only), "population": len(images), "eligible": len(ids)}
 
 
 PENDING = "pending"
@@ -427,11 +449,18 @@ def main(argv=None):
     s.add_argument("--points", type=Path, required=True, help="JSON list of per-point records")
     s.add_argument("--out-dir", type=Path, required=True)
     s = sub.add_parser("split")
-    s.add_argument("--dataset", type=Path, required=True)
-    s.add_argument("--seed", type=int, required=True)
+    s.add_argument("--dataset", type=Path, help="a dataset manifest; its images are the population")
+    s.add_argument("--annotations", type=Path, help="COCO instances file: population is its images and crowd-only "
+                   "images are excluded (use instead of --dataset)")
+    s.add_argument("--seed", type=int, required=True, help="calibration seed")
+    s.add_argument("--held-out-seed", type=int, help="held-out seed (must differ from --seed)")
     s.add_argument("--calibration", type=int, required=True)
     s.add_argument("--held-out", type=int, required=True)
     s.add_argument("--exclude", type=Path, help="JSON list of IDs to exclude")
+    s.add_argument("--exclude-manifest", type=Path, action="append", default=[], help="dataset manifests whose images are excluded (the smoke set)")
+    s.add_argument("--calibration-only-manifest", type=Path, action="append", default=[],
+                   help="dataset manifests whose images may be calibration but never held-out (the profiling images)")
+    s.add_argument("--status", default="draft", choices=("draft", "approved"))
     s.add_argument("--out", type=Path)
     s = sub.add_parser("manifest")
     s.add_argument("--design", type=Path, required=True)
@@ -461,9 +490,20 @@ def main(argv=None):
         (args.out_dir / "sweep.csv").write_text(sweep_csv(table))
         (args.out_dir / "sweep.txt").write_text(sweep_text(table, "B3 allowance sweep"))
     elif args.command == "split":
-        ids = [i["id"] for i in json.loads(args.dataset.read_text())["images"]]
+        if (args.dataset is None) == (args.annotations is None):
+            parser.error("give exactly one of --dataset and --annotations")
+        crowd = []
+        if args.annotations is not None:
+            truth = load_annotations(args.annotations)
+            ids, crowd = sorted(truth), crowd_only_ids(truth)
+        else:
+            ids = [i["id"] for i in json.loads(args.dataset.read_text())["images"]]
         exclude = json.loads(args.exclude.read_text()) if args.exclude else []
-        dump(split(ids, seed=args.seed, calibration=args.calibration, held_out=args.held_out, exclude=exclude), args.out)
+        exclude += [i["id"] for m in args.exclude_manifest for i in json.loads(m.read_text())["images"]]
+        only = sorted({i["id"] for m in args.calibration_only_manifest for i in json.loads(m.read_text())["images"]})
+        dump(split(ids, seed=args.seed, calibration=args.calibration, held_out=args.held_out, exclude=exclude,
+                   held_out_seed=args.held_out_seed, calibration_only=only, crowd_only=crowd, status=args.status),
+             args.out)
     elif args.command == "manifest":
         dump(build_manifest(json.loads(args.design.read_text())), args.out)
     elif args.command == "quality":
