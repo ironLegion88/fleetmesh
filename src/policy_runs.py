@@ -20,7 +20,8 @@ import sys
 import time
 
 from . import evaluation, policy_check, policy_scenarios as ps, trace_check
-from .acceptance import (OPENLY, ROOT, Env, LocalHost, build_workspace, git, new_rundir,
+from .faults import deterministic_request_id
+from .acceptance import (OPENLY, ROOT, Env, LocalHost, build_workspace, git, new_rundir, offers_sha256,
                          run_unit, schedule_bytes, sha256_file, write_common, wire_run_id)
 
 LAYER = "workstation loopback, fake-service model, harness exercised, not a result"
@@ -50,13 +51,21 @@ class ArmRun:
         self.config = copy.deepcopy(env.base_config)
         self.config["requester"].update(arm["requester"]["config"])
         self.config["helper"].update(arm["helper"]["config"])
-        self.policy = copy.deepcopy(env.policy_base)
+        self.policy = copy.deepcopy(arm.get("policy_base") or env.policy_base)      # a condition arm brings its own base
         for section, values in arm["policy_config"].items():
             self.policy[section].update(values)
         self.policy["foreground"]["state_port"] = self.ports["state"]
         self.uses_device = env.fake_device
         self.fg = arm["foreground"]
         self.timeout_s = env.arm_timeout_s
+        # E4 only: the Pi fault proxy, a helper fault plan and the flag that allows them (inert in every E3 arm)
+        self.fault = arm.get("fault") or {}
+        self.proxy_script = self.fault.get("proxy_script")
+        self.has_helper_plan = bool(self.fault.get("helper_faults"))
+        self.faulty = bool(self.proxy_script or self.has_helper_plan)
+        self.transport = ("fault-proxy" if self.proxy_script else "loopback" if env.bind.startswith("127.") else "direct")
+        if self.proxy_script:
+            self.ports["proxy"] = env.port("proxy")
 
     # ---- commands
     def _local_anchor(self):
@@ -68,9 +77,13 @@ class ArmRun:
                 if e.python_jet == sys.executable else "jetson", "--revision", e.revision,
                 "--config", self.jet.path("config.json"), "--run-id", self.run_hex,
                 "--closed-runs-file", self.jet.path("closed-runs.txt"), "--bind", e.bind, "--pi-ip", e.pi_ip,
-                "--port", str(self.ports["helper"]), "--detector", e.detector, "--transport-path", "loopback"
-                if e.bind.startswith("127.") else "direct", "--stop-file", self.jet.path("stop-helper"),
+                "--port", str(self.ports["helper"]), "--detector", e.detector, "--transport-path", self.transport,
+                "--stop-file", self.jet.path("stop-helper"),
                 "--drain-timeout-ms", "15000", "--guard", a["guard"], "--policy-config", self.jet.path("policy.json")]
+        if self.faulty and e.detector != "fake":
+            argv.append("--allow-fault-injection")
+        if self.has_helper_plan:
+            argv += ["--fault-plan", self.jet.path("helper-plan.json")]
         if e.detector == "fake":
             argv += ["--allow-fault-injection", "--fake-service-ms", str(a["helper"]["service_ms"]),
                      "--fake-jitter-ms", str(a["helper"]["jitter_ms"])]
@@ -102,16 +115,49 @@ class ArmRun:
                 argv += ["--fake-device", f"127.0.0.1:{self.ports['device']}"]
         return argv
 
+    def requester_sequence(self):
+        """The arm's explicit offered observation IDs (one per offer), or None for the calibration cycle."""
+        return self.arm["requester"].get("observation_ids")
+
+    def requester_dataset(self):
+        """The dataset the requester reads: the held-out manifest for an arm with an explicit offered sequence, else
+        the deployment dataset (calibration images 1 to 3, unchanged)."""
+        held_out = getattr(self.env, "requester_dataset", None)
+        return held_out if self.requester_sequence() and held_out else self.env.dataset
+
+    def client_endpoint(self):
+        """(host, port) the requester dials: the helper, or the Pi fault proxy (listening on 127.0.0.1) in an E4 proxy arm."""
+        if self.proxy_script:
+            return "127.0.0.1", self.ports["proxy"]
+        return self.env.target_ip, self.ports["helper"]
+
+    def proxy_argv(self):
+        e = self.env
+        return [e.python_pi, "-m", "fleetmesh.fault_proxy", "--listen-port", str(self.ports["proxy"]), "--upstream-host",
+                e.target_ip, "--upstream-port", str(self.ports["helper"]), "--source", e.pi_ip, "--script",
+                self.pi.path("proxy-script.json"), "--run-id", self.run_hex, "--ready-file", self.pi.path("proxy-ready"),
+                "--stop-file", self.pi.path("stop-proxy"), "--allow-fault-injection"]
+
+    def helper_plan_bytes(self):
+        """A fault entry for every offer, selected by the request ID the requester will derive from the wire run ID
+        and the schedule index (so the plan is generated per attempt, after the attempt's run ID is known)."""
+        spec = self.fault["helper_faults"]
+        faults = [{"hook": spec["hook"], "select": {"request_id": deterministic_request_id(self.run_hex, i)},
+                   "delay_ms": spec["delay_ms"]} for i in range(len(self.arm["requester"]["offsets_ms"]))]
+        return json.dumps({"faults": faults}).encode()
+
     def requester_argv(self, anchor):
         e, a = self.env, self.arm
         argv = [e.python_pi, "-m", "fleetmesh", "--root", e.pi_root, "requester", "--site", "workstation"
                 if e.python_pi == sys.executable else "pi", "--revision", e.revision,
                 "--config", self.pi.path("config.json"), "--policy", a["policy"],
-                "--policy-config", self.pi.path("policy.json"), "--dataset", e.dataset["manifest"],
+                "--policy-config", self.pi.path("policy.json"), "--dataset", self.requester_dataset()["manifest"],
                 "--schedule", self.pi.path("schedule.json"), "--run-id", self.run_hex,
-                "--target-ip", e.target_ip, "--port", str(self.ports["helper"]), "--detector", e.detector,
-                "--transport-path", "loopback" if e.bind.startswith("127.") else "direct",
+                "--target-ip", self.client_endpoint()[0], "--port", str(self.client_endpoint()[1]), "--detector", e.detector,
+                "--transport-path", self.transport,
                 "--start-at-unix-ns", str(anchor), "--drain-timeout-ms", "30000"]
+        if self.faulty and e.detector != "fake":
+            argv.append("--allow-fault-injection")
         if e.detector == "fake":
             argv += ["--allow-fault-injection", "--fake-service-ms", str(a["requester"]["local_service_ms"])]
         return argv
@@ -124,15 +170,28 @@ class ArmRun:
         for host in (self.pi, self.jet):
             host.put("config.json", config_bytes)
             host.put("policy.json", policy_bytes)
+        self.schedule_sha = {}
         if a["policy"] is not None:
-            self.pi.put("schedule.json", schedule_bytes(self.env, a["requester"]["offsets_ms"]))
+            requester_schedule = schedule_bytes(
+                self.env, a["requester"]["offsets_ms"], observation_ids=self.requester_sequence(),
+                dataset=self.requester_dataset())
+            self.pi.put("schedule.json", requester_schedule)
+            self.schedule_sha["requester"] = hashlib.sha256(requester_schedule).hexdigest()
         if self.fg and "script" in self.fg:
             self.jet.put("fg-script.json", json.dumps(self.fg["script"]))
         elif self.fg:
             offsets = self.fg.get("offsets_ms") or [n * self.fg["period_ms"] for n in range(self.fg["jobs"])]
-            self.jet.put("fg-schedule.json", schedule_bytes(
-                self.env, offsets, {k: self.fg[k] for k in ("regime", "period_ms", "jitter_ms", "seed") if k in self.fg}))
+            fg_schedule = schedule_bytes(
+                self.env, offsets, {k: self.fg[k] for k in ("regime", "period_ms", "jitter_ms", "seed") if k in self.fg},
+                observation_ids=self.fg.get("observation_ids"))
+            self.jet.put("fg-schedule.json", fg_schedule)
+            self.schedule_sha["foreground"] = hashlib.sha256(fg_schedule).hexdigest()
+        if self.has_helper_plan:
+            self.jet.put("helper-plan.json", self.helper_plan_bytes())
+        if self.proxy_script:
+            self.pi.put("proxy-script.json", json.dumps(self.proxy_script))
         self.sdir.mkdir(parents=True, exist_ok=True)
+        (self.sdir / "arm-manifest.json").write_text(json.dumps(self.arm_manifest(config_bytes, policy_bytes), indent=1))
         (self.sdir / "config.json").write_bytes(config_bytes)
         (self.sdir / "policy.json").write_bytes(policy_bytes)
         expect = dict(a["expect"])
@@ -142,6 +201,33 @@ class ArmRun:
             expect.setdefault("foreground_jobs", self.fg["jobs"])
         (self.sdir / "expect.json").write_text(json.dumps(expect, indent=1))
         self.expect = expect
+
+    def arm_manifest(self, config_bytes, policy_bytes):
+        """What this attempt offers and runs, with provenance: policy and runtime digests, the requester dataset
+        digest, the offered sequence (image ID and JPEG sha256 per offer, its digest and the block rotation rule)
+        and the foreground schedule digest and inputs. Written before the processes start."""
+        a, sha = self.arm, lambda b: hashlib.sha256(b).hexdigest()
+        out = {"arm": a["id"], "spec": a.get("spec"), "policy": a["policy"], "guard": a["guard"],
+               "policy_config_sha256": sha(policy_bytes), "runtime_config_sha256": sha(config_bytes),
+               **(a.get("provenance") or {})}
+        seq = self.requester_sequence()
+        if a["policy"] is not None and seq:
+            data = self.requester_dataset()
+            by_id = {o["id"]: o["sha256"] for o in data["observations"]}
+            offsets = a["requester"]["offsets_ms"]
+            out["requester"] = {
+                "dataset_sha256": data["sha256"], "schedule_sha256": self.schedule_sha.get("requester"), "offers": len(seq), "distinct_images": len(set(seq)),
+                "sequence_sha256": offers_sha256(offsets, seq),
+                "offered": [{"index": i, "observation_id": oid, "jpeg_sha256": by_id[oid]} for i, oid in enumerate(seq)]}
+        if self.fg and "offsets_ms" in self.fg:
+            out["foreground"] = {"regime": self.fg.get("regime"), "jobs": len(self.fg["offsets_ms"]),
+                                 "offsets_sha256": sha(json.dumps(self.fg["offsets_ms"]).encode()),
+                                 "inputs": ("deployment dataset observation IDs " + str(sorted(set(self.fg["observation_ids"]))))
+                                 if self.fg.get("observation_ids") else
+                                 "deployment dataset observations with ID at most 3 (calibration images)",
+                                 "schedule_sha256": self.schedule_sha.get("foreground"),
+                                 "dataset_sha256": self.env.dataset["sha256"]}
+        return out
 
     def spawn(self, name, host, argv, out, err):
         self.env.log("pi" if host is self.pi else "jetson", argv)
@@ -193,6 +279,9 @@ class ArmRun:
                 self.wait_for(self.jet, "device.out", b"listening", "device")
             self.spawn("helper", self.jet, self.helper_argv(), "jetson.jsonl", "jetson.err")
             self.wait_for(self.jet, "jetson.jsonl", b'"run_start"', "helper")
+            if self.proxy_script:
+                self.spawn("proxy", self.pi, self.proxy_argv(), "proxy.jsonl", "proxy.err")
+                self.wait_for(self.pi, "proxy-ready", None, "proxy")
             anchor = self.anchor_fn()
             if "anchored" in self.hooks:
                 self.hooks["anchored"](anchor)
@@ -203,6 +292,9 @@ class ArmRun:
                 self.wait_proc("requester", deadline)
             if self.fg:
                 self.wait_proc("foreground", deadline)
+            if self.proxy_script:
+                self.pi.put("stop-proxy", b"stop")
+                self.wait_proc("proxy", deadline)
             self.jet.put("stop-helper", b"stop")
             self.wait_proc("helper", deadline)
         except Exception as exc:                       # keep what exists; the arm is reported as failed
@@ -221,7 +313,7 @@ class ArmRun:
         return error
 
     def fetch(self):
-        for host, names in ((self.pi, ("pi.jsonl", "pi.err")),
+        for host, names in ((self.pi, ("pi.jsonl", "pi.err", "proxy.jsonl", "proxy.err")),
                             (self.jet, ("jetson.jsonl", "jetson.err", "foreground.jsonl", "foreground.err",
                                         "device.out", "device.err"))):
             if host.kind == "local":
@@ -239,6 +331,12 @@ class ArmRun:
         path = self.sdir / name
         return trace_check.load(path) if path.exists() else None
 
+    def proxy_used(self):
+        """A proxy arm is void if no connection ever reached the proxy."""
+        path = self.sdir / "proxy.jsonl"
+        return path.exists() and any(json.loads(line).get("event_type") == "fault"
+                                     for line in path.read_text().splitlines() if line)
+
     def check(self):
         """Run the checker; returns {'pass', 'violations', 'policy_violations', 'detail'}."""
         out = self.sdir / "check.json"
@@ -251,6 +349,12 @@ class ArmRun:
                     "--out", str(out)]
             if fg is not None:
                 argv += ["--foreground", str(self.sdir / "foreground.jsonl")]
+            if self.proxy_script:
+                if not self.proxy_used():
+                    (self.sdir / "check.txt").write_text("FAIL: no connection reached the fault proxy" + chr(10))
+                    return {"pass": False, "violations": 1, "policy_violations": 0,
+                            "detail": ["no connection reached the fault proxy (the arm bypassed it)"]}
+                argv += ["--proxy", str(self.sdir / "proxy.jsonl")]
             self.env.log("workstation", argv)
             done = subprocess.run(argv, capture_output=True, text=True, env={**os.environ, **OPENLY})
             (self.sdir / "check.txt").write_text(done.stdout + done.stderr)

@@ -52,6 +52,8 @@ The tail delta and the minimum slack grow from allowance 0 to 100 and then stay 
 
 B1 0.975, B2 0.983, B3 (allowance 200) 0.9875, B5 0.9875, `seq-nano` 0.9875 (timely valid over 240 offers each); foreground miss 0 in each. These are smoke outcomes, not a comparison.
 
+Diagnosis (`docs/week3-findings-diagnosis.md`, section 4.1): every request these smoke arms lost was released while the newly started helper ran its first inference (745 to 781 ms), at the start of the arm. The calibration repeats and exclusions are classified in section 3 of that document.
+
 ## par-nano (B-1), status stated honestly
 
 **MEASURED, calibration only, four attempts of one arm, no significance claims. No accepted arm; no par-nano result is claimed.** Attempts: `b1-par-nano` (33 unobserved sends), `b1-par-nano-a1` (30), `b1-par-nano-a2` (20) and `b1-par-nano-a3` (41), all with expectation 0 from the board scenario file. The owner's instruction (29 Nov): try par-nano once more and diagnose exactly why it failed, with no post hoc fix. `-a2` ran with identical settings, plan, deployment and revision (`885595b`) through the same driver and the unchanged policy checker. The only driver change is the opt-in `--extra-attempt ARM` flag (`e37071f`, tested), which lets a named arm run one more attempt as `-a2`; it touches no checker, policy, expectation or evaluation rule. Boot IDs (Pi `5e1bb991`, Jetson `b480a882`) were unchanged, the direct link `fleetmesh-direct` was active, the wall offset was under 1 s (preflight measured 0.36 s), the Jetson stayed at 25 W. The Jetson UDP 123 allow-from-the-Pi/drop rules were not re-added (the Pi followed the Jetson over the direct link without them; the preflight passed).

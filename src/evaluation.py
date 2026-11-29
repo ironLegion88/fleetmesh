@@ -352,16 +352,19 @@ PENDING = "pending"
 POLICIES = ("B0", "B1", "B2", "B3", "B4", "B5")
 
 
-def build_manifest(design):
-    """A held-out run manifest from a design file. Every block repeats each policy B0-B5 once; each policy arm has
-    its own helper-only control; policy order is shuffled by the seed and control-first alternates by repeat.
-    Fields that depend on OD1 to OD3 stay explicit `pending` markers. The output is a draft only."""
+def build_manifest(design, arms=None):
+    """A held-out run manifest from a design file. Every block repeats each policy arm once (B0-B5 by default, or the
+    arm list `arms`, or the design's `arm_list`, for example the nine frozen E3 arms); each policy arm has its own
+    helper-only control; arm order is shuffled by the seed and control-first alternates by block. Fields that depend on
+    OD1 to OD3 stay explicit `pending` markers. The output is a draft unless the design has `status: approved` and no
+    pending marker anywhere (seed, blocks, digests and the other design fields)."""
+    names = tuple(arms or design.get("arm_list") or POLICIES)
     seed, blocks = design.get("seed", PENDING), design.get("blocks", PENDING)
     seeded = seed != PENDING
     rng = random.Random(seed) if seeded else None
     arms = []
     for block in range(1, (blocks if blocks != PENDING else 1) + 1):    # a pending block count shows one template block
-        order = list(POLICIES)
+        order = list(names)
         if seeded:
             rng.shuffle(order)
         for position, policy in enumerate(order, 1):
@@ -374,7 +377,15 @@ def build_manifest(design):
                 arms.append({"arm_id": arm_id, "block": block, "position": position, "pair": pair_id, "kind": kind,
                              "policy": policy if kind == "policy" else None, "slot": slot,
                              "wire_run_id": f"derived: wire_run_id(<run name>, {arm_id})"})
-    return {"status": "draft", "layer": "draft manifest: not an approved or frozen design",
+    fields = ("runtime_config_sha256", "policy_config_sha256", "dataset_sha256", "schedule_sha256",
+              "model_manifest_sha256", "link_condition", "held_out_split", "approved_settings", "foreground_schedule",
+              "repeats_per_policy", "uncertainty_rule", "disrupted_run_rule", "miss_budget")
+    has_pending = not seeded or blocks == PENDING or any(
+        design.get(name, PENDING) == PENDING or str(design.get(name)).startswith(PENDING) for name in fields)
+    approved = design.get("status") == "approved" and not has_pending
+    return {"status": "approved" if approved else "draft",
+            "layer": "approved manifest from a design with no pending marker" if approved
+            else "draft manifest: not an approved or frozen design",
             "seed": seed, "blocks": blocks,
             "order": "shuffled by the seed within each block" if seeded else
                      "canonical placeholder order; shuffled by the seed once it is set (OD3)",
@@ -566,6 +577,12 @@ def main(argv=None):
     s = sub.add_parser("manifest")
     s.add_argument("--design", type=Path, required=True)
     s.add_argument("--out", type=Path)
+    s = sub.add_parser("heldout-dataset", help="verified fetch of the approved held-out JPEGs (task T2); refuses, never drops")
+    s.add_argument("--ids", type=Path, required=True, help="heldout-ids.json (the approved IDs; no image is read before this)")
+    s.add_argument("--annotations", type=Path, required=True, help="the pinned instances_val2017.json")
+    s.add_argument("--root", type=Path, required=True, help="a NEW private directory for the images (val2017/ is created in it)")
+    s.add_argument("--out", type=Path, required=True, help="the COCO-format manifest to write")
+    s.add_argument("--profile", type=Path, required=True, help="the runtime profile (shared.max_jpeg_bytes, shared.max_pixels)")
     s = sub.add_parser("quality", help="C4: Tiny detector (CPU) over the calibration images of an approved split")
     s.add_argument("--split", type=Path, required=True)
     s.add_argument("--annotations", type=Path, required=True)
@@ -613,6 +630,15 @@ def main(argv=None):
              args.out)
     elif args.command == "manifest":
         dump(build_manifest(json.loads(args.design.read_text())), args.out)
+    elif args.command == "heldout-dataset":
+        from . import heldout_dataset
+        limits = json.loads(args.profile.read_text(encoding="utf-8"))["shared"]
+        try:
+            record = heldout_dataset.build_dataset(args.ids, args.annotations, args.root, args.out,
+                                                   max_jpeg_bytes=limits["max_jpeg_bytes"], max_pixels=limits["max_pixels"])
+        except heldout_dataset.HeldoutFetchError as exc:
+            parser.exit(2, chr(10).join(exc.failures) + chr(10))
+        print(json.dumps({k: record[k] for k in ("sha256", "count", "annotation_sha256")}))
     elif args.command == "quality":
         try:
             run_quality(args.split, args.annotations, args.root, args.out_dir, scores=args.scores,

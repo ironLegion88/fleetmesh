@@ -24,10 +24,11 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 
-from . import evaluation, policy_scenarios as ps
-from .acceptance import (ROOT, SshHost, Env, LocalHost, build_workspace, evaluate_preflight, git, load_deployment,
-                         new_rundir, sha256_file, wire_run_id, write_common)
+from . import arm_verify, evaluation, policy_scenarios as ps
+from .acceptance import (ROOT, SshHost, Env, LocalHost, build_requester_workspace, build_workspace, evaluate_preflight,
+                         git, load_deployment, new_rundir, offers_sha256, sha256_file, wire_run_id, write_common)
 from .policy_config import SCHEMA
 
 EXIT_OK, EXIT_FAILED, EXIT_PREFLIGHT, EXIT_PAUSED = 0, 1, 3, 4
@@ -61,6 +62,10 @@ def validate_plan(plan, *, stand_in=False):
         extra = set(plan.get("policy", {}).get(section, {})) ^ set(SCHEMA[section])
         if extra:
             problems.append(f"policy.{section}: unexpected or missing keys {sorted(extra)}")
+    unknown = set(plan) - PLAN_KEYS
+    if unknown:
+        problems.append(f"unknown plan keys {sorted(unknown)}")
+    problems += heldout_plan_problems(plan)
     ids = [s.get("id") for s in plan.get("stages", [])]
     if len(ids) != len(set(ids)):
         problems.append("stage ids must be unique")
@@ -68,6 +73,58 @@ def validate_plan(plan, *, stand_in=False):
     for stage in plan.get("stages", []):
         if stage.get("foreground"):
             problems += regime_problems(foreground_regime(plan, stage), f"stage {stage.get('id')} foreground")
+    return problems
+
+
+PLAN_KEYS = {"status", "window_s", "start_lead_s", "arm_estimate_min", "arm_timeout_min", "gate_margin_min", "requester",
+             "foreground", "clock", "grid_ms", "policy", "stages",
+             # held-out (E3) and fault (E4) additions
+             "conditions", "arm_table", "run_order", "offers", "requester_dataset", "foreground_inputs", "runtime_profile",
+             "e4", "design"}
+
+
+CONDITION_KEYS = {"foreground", "policy", "jobs", "foreground_offsets_sha256"}
+
+
+def heldout_plan_problems(plan):
+    """Checks for the held-out additions: conditions, arm table, run order, offered sequences, stage references and
+    the B4 stale interval against each condition's own minimum release gap."""
+    problems = []
+    stages = plan.get("stages", [])
+    kinds = {s.get("kind") for s in stages}
+    if not ({"heldout-block", "fault"} & kinds):
+        return problems
+    for key in ("conditions", "arm_table", "run_order", "offers"):
+        if key not in plan:
+            problems.append(f"a held-out plan needs {key}")
+    if problems:
+        return problems
+    for name, cond in plan["conditions"].items():
+        if set(cond) - CONDITION_KEYS:
+            problems.append(f"condition {name}: unexpected keys {sorted(set(cond) - CONDITION_KEYS)}")
+            continue
+        problems += regime_problems({**FG_DEFAULTS, **cond["foreground"]}, f"condition {name} foreground")
+        for section in ("estimator", "variants", "b3", "b4", "foreground"):
+            extra = set(cond["policy"].get(section, {})) ^ set(SCHEMA[section])
+            if extra:
+                problems.append(f"condition {name} policy.{section}: unexpected or missing keys {sorted(extra)}")
+        gap = min_gap_ms(foreground_offsets({**FG_DEFAULTS, **cond["foreground"]}, plan["window_s"]))
+        stale = cond["policy"].get("b4", {}).get("stale_ms")
+        if gap is not None and stale is not None and stale > gap:
+            problems.append(f"condition {name}: STALE4 {stale} ms exceeds the minimum release gap {gap} ms")
+    for stage in stages:
+        if stage.get("kind") == "heldout-block":
+            if stage.get("condition") not in plan["conditions"]:
+                problems.append(f"stage {stage.get('id')}: unknown condition {stage.get('condition')!r}")
+            block = str(stage.get("block"))
+            if block not in plan["offers"] or block not in plan["run_order"]:
+                problems.append(f"stage {stage.get('id')}: block {block} has no offers or run order")
+            elif stage.get("condition") in plan["conditions"]:
+                for row in plan["run_order"][block]:
+                    if row["pair"] not in plan["arm_table"].get(stage["condition"], {}):
+                        problems.append(f"stage {stage['id']}: arm {row['pair']} is not in the arm table")
+        if stage.get("kind") == "fault" and not plan.get("e4"):
+            problems.append(f"stage {stage.get('id')}: a fault stage needs the plan's e4 section")
     return problems
 
 
@@ -163,6 +220,10 @@ def expand_plan(plan, stages=None):
             for i, ms in enumerate(order):
                 key = "b3-REF" if ms is None else f"b3-A{ms}"
                 out += pair_specs(stage["id"], key, stage["policy"], repeat, reverse != (i % 2 == 1), ms, ms is None)
+        elif kind == "heldout-block":
+            out += heldout_block_specs(plan, stage)
+        elif kind == "fault":
+            out += fault_specs(plan, stage)
         elif kind == "smoke":
             for policy in stage["policies"]:
                 out.append(dict(name=f"b1-{policy}", stage=stage["id"], kind="smoke", policy=policy,
@@ -172,8 +233,9 @@ def expand_plan(plan, stages=None):
 
     for stage in plan["stages"]:
         if stage["kind"] == "regression":
-            by_stage[stage["id"]] = [dict(name=stage["scenario"], stage=stage["id"], kind="regression", policy=None,
-                                          guard=None, pair=None, estimate_min=stage["estimate_min"], repeat=1)]
+            by_stage[stage["id"]] = [dict(name=name, stage=stage["id"], kind="regression", policy=None, guard=None,
+                                          pair=None, estimate_min=stage["estimate_min"], repeat=1)
+                                     for name in (stage.get("scenarios") or [stage["scenario"]])]
         elif stage["kind"] != "repeat":
             by_stage[stage["id"]] = stage_arms(stage)
     for stage in plan["stages"]:
@@ -188,9 +250,90 @@ def expand_plan(plan, stages=None):
     return specs
 
 
+def condition_fg(plan, name):
+    return {**FG_DEFAULTS, **plan["conditions"][name]["foreground"]}
+
+
+def heldout_block_specs(plan, stage):
+    """The 18 arms of one held-out block of one condition, in the frozen run order (control first in blocks 1 and 3),
+    named `<cond>-b<k>-<arm>[-control]`. Each carries its condition's foreground and policy base, the arm's own
+    overrides and the digests the finished attempt is verified against."""
+    cond, block = stage["condition"], str(stage["block"])
+    base = plan["conditions"][cond]["policy"]
+    offers = {**plan["offers"][block], "observation_ids": list(plan["offers"][block]["observation_ids"])}
+    runtime = (plan.get("runtime_profile") or {}).get("sha256")
+    out = []
+    for row in plan["run_order"][block]:
+        arm = plan["arm_table"][cond][row["pair"]]
+        name = f"{cond.lower()}-b{block}-{row['pair']}" + ("-control" if row["kind"] == "control" else "")
+        expected = {"policy_config_sha256": arm.get("policy_config_sha256"), "runtime_config_sha256": runtime,
+                    "offers_sha256": offers["sequence_sha256"],
+                    "foreground_offsets_sha256": plan["conditions"][cond].get("foreground_offsets_sha256"),
+                    "dataset_sha256": (plan.get("requester_dataset") or {}).get("sha256"),
+                    "requester_schedule_sha256": offers.get("schedule_sha256")}
+        out.append(dict(name=name, stage=stage["id"], kind=row["kind"], policy=arm["policy"] if row["kind"] == "policy" else None,
+                        guard=arm["guard"], allowance_ms=None, pair=f"{cond.lower()}-b{block}-{row['pair']}", reference=False,
+                        repeat=1, arm=row["pair"], condition=cond, block=int(block), label=arm.get("label"),
+                        policy_overrides=copy.deepcopy(arm.get("overrides") or {}), policy_base=copy.deepcopy(base),
+                        fg=condition_fg(plan, cond), offers=copy.deepcopy(offers),
+                        expected={k: v for k, v in expected.items() if v is not None}))
+        if out[-1]["kind"] == "policy":
+            out[-1]["kind"] = "treatment"
+    return out
+
+
+def fault_specs(plan, stage):
+    """The E4 arms in the design's order: MAIN foreground and policy, the block 1 offered trace, one arm per cell,
+    no controls. Each carries its case's fault settings and the case's expected runtime config digest."""
+    e4 = plan["e4"]
+    offers = {**plan["offers"][str(e4["offers_block"])]}
+    offers["observation_ids"] = list(offers["observation_ids"])
+    cond = e4["condition"]
+    out = []
+    for arm in e4["arms"]:
+        case = e4["cases"][arm["case"]]
+        expected = {"runtime_config_sha256": case.get("expected_runtime_config_sha256"), "offers_sha256": offers["sequence_sha256"],
+                    "foreground_offsets_sha256": plan["conditions"][cond].get("foreground_offsets_sha256"),
+                    "dataset_sha256": (plan.get("requester_dataset") or {}).get("sha256"),
+                    "requester_schedule_sha256": offers.get("schedule_sha256")}
+        spec = dict(name=arm["name"], stage=stage["id"], kind="treatment", policy=arm["policy"], guard=arm["guard"],
+                    allowance_ms=None, pair=None, reference=False, repeat=1, arm=arm["name"], condition=cond,
+                    block=e4["offers_block"], case=arm["case"], label=arm.get("label"), policy_overrides={},
+                    policy_base=copy.deepcopy(plan["conditions"][cond]["policy"]), fg=condition_fg(plan, cond),
+                    offers=offers, expected={k: v for k, v in expected.items() if v is not None},
+                    expect_extra=copy.deepcopy(arm.get("expect") or {}),
+                    fault={k: copy.deepcopy(v) for k, v in case.items()
+                           if k in ("helper_config", "requester_config", "proxy_script", "helper_faults", "expect_require")})
+        out.append(spec)
+    return out
+
+
+def spec_policy(spec, plan):
+    """The policy dict an arm runs with: its condition's policy (else the plan's), the arm's overrides on top."""
+    policy = copy.deepcopy(spec.get("policy_base") or plan["policy"])
+    for section, values in (spec.get("policy_overrides") or {}).items():
+        policy[section].update(values)
+    if spec.get("allowance_ms") is not None:
+        policy["b3"]["allowance_ms"] = spec["allowance_ms"]
+    return policy
+
+
 def spec_offsets(spec, plan):
     """The foreground release offsets (ms) of an arm spec: its own regime, else the plan's."""
     return foreground_offsets(spec.get("fg") or foreground_regime(plan), plan["window_s"])
+
+
+def arm_requires(spec):
+    """The case's required trace events that apply to this arm's policy (rev 3). An item with `except_policies` is
+    dropped for those policies: par-nano withdraws its remote attempt after a local win, so the DEADLINE_EXCEEDED
+    requirement of the timeout and expiry cases applies to the arms whose remote attempt is not withdrawn, and par-nano
+    carries `par_remote_outcome` instead. The key itself never reaches the checker."""
+    out = []
+    for item in (spec.get("fault") or {}).get("expect_require", []):
+        if spec.get("policy") in item.get("except_policies", ()):
+            continue
+        out.append({k: copy.deepcopy(v) for k, v in item.items() if k != "except_policies"})
+    return out
 
 
 def build_arm(spec, plan, attempt):
@@ -205,16 +348,42 @@ def build_arm(spec, plan, attempt):
           "jitter_ms": fgc["jitter_ms"], "seed": fgc["seed"]}
     if spec.get("pause_publish_ms"):
         fg["pause_publish_ms"] = spec["pause_publish_ms"]
+    inputs = (plan.get("foreground_inputs") or {}).get("observation_ids")
+    if inputs:                                                   # OQ4: the foreground cycles the calibration images
+        fg["observation_ids"] = [inputs[i % len(inputs)] for i in range(jobs)]
     offsets = plan_offsets(plan)
+    requester = {"offsets_ms": offsets, "local_service_ms": 0, "config": {}}
+    extra = {}
+    offers = spec.get("offers")
+    if offers:
+        ids = list(offers["observation_ids"])
+        if len(ids) != len(offsets) or offers_sha256(offsets, ids) != offers["sequence_sha256"]:
+            raise ValueError(f"arm {spec['name']}: the offered sequence differs from the planned digest")
+        if spec["policy"] is not None:
+            requester["observation_ids"] = ids
+        extra["provenance"] = {"heldout": {"condition": spec.get("condition"), "block": spec.get("block"),
+                                           "arm": spec.get("arm"), "label": spec.get("label"),
+                                           "rotation": offers.get("rule"),
+                                           "planned_sequence_sha256": offers["sequence_sha256"]}}
+    if spec.get("policy_base"):
+        extra["policy_base"] = copy.deepcopy(spec["policy_base"])
+    helper_config = {}
+    if spec.get("fault"):                                        # E4: runtime overrides, proxy and helper fault plan
+        requester["config"].update(spec["fault"].get("requester_config") or {})
+        helper_config.update(spec["fault"].get("helper_config") or {})
+        extra["fault"] = copy.deepcopy(spec["fault"])
     expect = {"foreground_jobs": jobs}
+    expect.update(copy.deepcopy(spec.get("expect_extra") or {}))
+    for item in arm_requires(spec):
+        expect.setdefault("require", []).append(item)
     if spec["policy"] is not None:
         expect["offers"] = len(offsets)
     if spec.get("reference"):
         expect["guard_pairing_override"] = "common"
     return {"id": attempt, "policy": spec["policy"], "guard": spec["guard"], "seconds": plan["window_s"],
-            "requester": {"offsets_ms": offsets, "local_service_ms": 0, "config": {}},
-            "helper": {"service_ms": 0, "jitter_ms": 0, "config": {}}, "foreground": fg,
-            "policy_config": overrides, "expect": expect, "spec": spec["name"]}
+            "requester": requester,
+            "helper": {"service_ms": 0, "jitter_ms": 0, "config": helper_config}, "foreground": fg,
+            "policy_config": overrides, "expect": expect, "spec": spec["name"], **extra}
 
 
 # Preflight ----------------------------------------------------------------------------------------------------
@@ -241,15 +410,15 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
         want = "common" if spec.get("reference") else ps.HELPER_GUARD.get(spec["policy"] or "", "common")
         if spec["policy"] is not None and spec["guard"] != want:
             problems.append(f"arm {spec['name']}: policy {spec['policy']} needs guard {want}, planned {spec['guard']}")
-    stale = plan["policy"]["b4"]["stale_ms"]
     regimes = {}
     for spec in specs:
         if spec.get("fg"):
-            regimes.setdefault(tuple(sorted(spec["fg"].items())), spec)
-    for key, spec in (regimes or {(): {"name": "plan"}}).items():
+            regimes.setdefault((tuple(sorted(spec["fg"].items())), spec_policy(spec, plan)["b4"]["stale_ms"]), spec)
+    for (key, stale), spec in (regimes or {((), plan["policy"]["b4"]["stale_ms"]): {"name": "plan"}}).items():
         gap_ms = min_gap_ms(spec_offsets(spec, plan))              # the minimum release gap of the actual schedule
         if gap_ms is not None and stale > gap_ms:
             problems.append(f"STALE4 {stale} ms exceeds the foreground minimum release gap {gap_ms} ms ({dict(key)})")
+    problems += requester_dataset_problems(facts, deployment, plan, specs, stand_in)
     dedup = profile["helper"]["dedup_max_keys"] if profile else facts.get("dedup_max_keys")
     offers = len(plan_offsets(plan))
     if dedup is not None and dedup < 2 * offers:
@@ -265,10 +434,46 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
         offset = facts.get("clock_offset_s")
         if offset is None or abs(offset) > MAX_WALL_OFFSET_S:
             problems.append(f"Pi minus Jetson wall-clock offset {offset!r} s exceeds {MAX_WALL_OFFSET_S} s: the start anchor would never arrive")
+        for node in ("pi", "jetson"):
+            if not facts.get(f"{node}_hostname"):
+                problems.append(f"ssh to the {node} alias {facts.get(f'{node}_ssh_target')!r} did not answer `hostname` "
+                                "(a -wifi fallback alias is used only after the owner is told)")
+        if deployment.get("ssh_config_sha256") and facts.get("ssh_config_sha256") != deployment["ssh_config_sha256"]:
+            problems.append("~/.ssh/config differs from the baseline sha256 recorded in the deployment (the aliases are "
+                            "permanent now; cleanup must not restore over them)")
         if not facts.get("udp_probe_ok"):
             problems.append("the Jetson loopback UDP state-channel probe failed")
         if facts.get("chrony_reference_id") != plan["clock"]["reference_id"]:
             problems.append(f"chrony reference {facts.get('chrony_reference_id')!r} is not {plan['clock']['reference_id']!r}")
+    return problems
+
+
+def requester_dataset_problems(facts, deployment, plan, specs, stand_in=False):
+    """Held-out dataset checks (task T1). A plan with `requester_dataset` (sha256, count, annotation_sha256) needs the
+    deployment's `requester_dataset` and the Pi's copy to match it: the manifest digest, the entry count, the annotation
+    digest, and every offered observation listed in the manifest. A stand-in compares only the Pi copy with the
+    deployment (its synthetic dataset has its own digest)."""
+    want = plan.get("requester_dataset")
+    offered = {i for spec in specs for i in (spec.get("offers") or {}).get("observation_ids", [])}
+    if not want and not offered:
+        return []
+    problems, dep = [], deployment.get("requester_dataset") or {}
+    if not dep:
+        return ["the deployment lacks requester_dataset (the held-out manifest the requester reads)"]
+    if not stand_in and want:
+        for key, label in (("sha256", "manifest digest"), ("count", "entry count"), ("annotation_sha256", "annotation digest")):
+            if dep.get(key) != want.get(key):
+                problems.append(f"deployment requester_dataset {label} {dep.get(key)!r} differs from the plan {want.get(key)!r}")
+    for key, label in (("sha256", "manifest digest"), ("count", "entry count"), ("annotation_sha256", "annotation digest")):
+        if facts.get(f"pi_requester_dataset_{key}") != dep.get(key) or dep.get(key) is None:
+            problems.append(f"the Pi's held-out {label} {facts.get(f'pi_requester_dataset_{key}')!r} differs from the "
+                            f"deployment {dep.get(key)!r}")
+    if dep.get("count") is not None and len(dep.get("observations", [])) != dep["count"]:
+        problems.append("deployment requester_dataset lists a different number of observations than its count")
+    listed = {o["id"] for o in dep.get("observations", [])}
+    if offered - listed:
+        problems.append(f"{len(offered - listed)} offered observation(s) are not in the held-out manifest "
+                        f"(first {sorted(offered - listed)[:3]})")
     return problems
 
 
@@ -277,17 +482,17 @@ def idle_admission_notes(plan, specs):
     (with the arm's own policy overrides). A failing arm still runs: B4 then refuses borrowed work even with an
     idle foreground, which is reported as its conservative behaviour and not tuned away."""
     notes, seen = [], set()
-    deadline = plan["policy"]["foreground"]["deadline_ms"]
     for spec in specs:
         if spec.get("policy") != "B4" or spec["kind"] == "control":
             continue
-        b4 = {**plan["policy"]["b4"], **(spec.get("policy_overrides") or {}).get("b4", {})}
+        policy = spec_policy(spec, plan)
+        b4, deadline = policy["b4"], policy["foreground"]["deadline_ms"]
         idle = b4["service_estimate_ms"] + b4["margin_ms"] + b4["foreground_service_estimate_ms"]
-        key = (idle, spec.get("label"))
+        key = (idle, spec.get("label"), spec.get("condition"))
         if key in seen:
             continue
         seen.add(key)
-        label = f" [{spec['label']}]" if spec.get("label") else ""
+        label = (f" [{spec['label']}]" if spec.get("label") else "") + (f" ({spec['condition']})" if spec.get("condition") else "")
         verdict = "holds" if idle < deadline else "does NOT hold: B4 refuses borrowed work even when the foreground is idle"
         notes.append(f"idle-admission check{label}, first seen in {spec['name']}: E4 {b4['service_estimate_ms']} + M4 "
                      f"{b4['margin_ms']} + FG_E {b4['foreground_service_estimate_ms']} = {idle} ms vs foreground "
@@ -335,6 +540,22 @@ def collect_board_facts(env, deployment, plan, rundir):
     facts["udp_probe_ok"] = rc == 0 and out.strip() == "True"
     rc, out, _ = jet.run(["chronyc", "-n", "tracking"])           # the Jetson is the local reference (7F7F0101); the Pi's own ID names the Jetson address
     facts["chrony_reference_id"] = chrony_reference_id(out) if rc == 0 else None
+    rd = deployment.get("requester_dataset")
+    if rd:                                            # the Pi's own copy of the held-out manifest and annotation
+        rc, out, _ = pi.run(["sha256sum", rd["manifest"], rd["annotation_path"]])
+        digests = [line.split()[0] for line in out.splitlines()] if rc == 0 else [None, None]
+        facts["pi_requester_dataset_sha256"], facts["pi_requester_dataset_annotation_sha256"] = (digests + [None, None])[:2]
+        rc, text, _ = pi.run(["cat", rd["manifest"]])
+        try:
+            facts["pi_requester_dataset_count"] = len(json.loads(text)["images"]) if rc == 0 else None
+        except (ValueError, KeyError):
+            facts["pi_requester_dataset_count"] = None
+    for node, host in (("pi", pi), ("jetson", jet)):           # the ssh alias answers (the USB route aliases, no fallback)
+        rc, out, _ = host.run(["hostname"])
+        facts[f"{node}_hostname"] = out.strip() if rc == 0 else None
+        facts[f"{node}_ssh_target"] = deployment[node].get("target")        # which alias was used (recorded, never an address)
+    config = Path.home() / ".ssh" / "config"
+    facts["ssh_config_sha256"] = hashlib.sha256(config.read_bytes()).hexdigest() if config.exists() else None
     facts["foreground_providers"] = facts.get("session_providers")
     facts["local_config_sha256"], _ = local_digests(deployment, plan)
     return facts
@@ -484,13 +705,16 @@ class BoardSession:
                     try:
                         result = self.run_arm(spec, attempt)
                     except Exception as exc:                  # an orchestration error is a failed attempt, raw data kept
-                        result = {"pass": False, "rejected": None, "error": f"{type(exc).__name__}: {exc}"}
+                        result = {"pass": False, "rejected": None, "error": f"{type(exc).__name__}: {exc}",
+                                  "traceback": traceback.format_exc()}
                     entry = self.entry(spec)
                     status = "done" if result["pass"] and not result.get("rejected") else (
                         "rejected" if result.get("rejected") else "failed")
                     entry["attempts"].append({"name": attempt, "status": status, "reason": result.get("rejected")
                                               or result.get("error"), "dir": f"arms/{attempt}",
-                                              "seconds": round(self.clock() - t0, 1)})
+                                              "seconds": round(self.clock() - t0, 1),
+                                              **({"correctness_finding": result["finding"]} if result.get("finding") else {}),
+                                              **({"traceback": result["traceback"]} if result.get("traceback") else {})})
                     entry["status"] = "done" if status == "done" else status
                     if status == "done":
                         (self.rundir / "arms" / attempt).mkdir(parents=True, exist_ok=True)
@@ -603,9 +827,12 @@ def build_env(args, deployment, plan, rundir, stand_in):
     detector = "fake" if stand_in else "tiny"
     if stand_in:
         workspace = build_workspace(rundir / "workspace")
+        offered = sorted({i for o in (plan.get("offers") or {}).values() for i in o["observation_ids"]})
+        requester_dataset = build_requester_workspace(workspace["root"], offered) if offered else None
         env = Env(name=rundir.name, rundir=rundir, make_pi=LocalHost, make_jet=LocalHost, base_config=standin_runtime(plan),
                   revision=deployment["revision"], detector="fake", dataset=workspace, pi_root=workspace["root"],
                   jet_root=workspace["root"], ready_timeout=60, run_timeout=180)
+        env.requester_dataset = requester_dataset
         env.fake_device = True
         env.standin_state_port = env.port("state")      # one port for the whole run: a pair shares one policy file
     else:
@@ -623,7 +850,7 @@ def build_env(args, deployment, plan, rundir, stand_in):
                   bind=deployment.get("bind", "127.0.0.1"), pi_ip=deployment.get("pi_ip", "127.0.0.1"),
                   target_ip=deployment.get("target_ip", "127.0.0.1"), manifest_sha=deployment.get("manifest_sha256"),
                   warmup_calls=deployment.get("warmup_calls", 3), ready_timeout=deployment.get("ready_timeout_s", 600),
-                  run_timeout=deployment.get("run_timeout_s", 600))
+                  run_timeout=deployment.get("run_timeout_s", 600), requester_dataset=deployment.get("requester_dataset"))
         env.fake_device = False
         env.fg_providers = deployment.get("foreground_providers", ["CUDAExecutionProvider", "CPUExecutionProvider"])
         env.fg_warmup = deployment.get("warmup_calls", 3)
@@ -649,6 +876,19 @@ def run_regression(rundir, deployment_path, spec, attempt, arm_timeout_min):
         if (runs / name).is_dir():
             shutil.move(str(runs / name), str(sdir / name))
     return {"pass": done.returncode == 0, "rejected": None, "error": None if done.returncode == 0 else f"rc {done.returncode}"}
+
+
+def read_node_state(deployment, pi, jet, stand_in):
+    """Both boot IDs and the Jetson power mode, read before and after each arm (a change disrupts the arm)."""
+    if stand_in:
+        return {"stand_in": True}
+    state = {}
+    for key, host in (("pi_boot_id", pi), ("jetson_boot_id", jet)):
+        rc, out, _ = host.run(["cat", "/proc/sys/kernel/random/boot_id"])
+        state[key] = out.strip() if rc == 0 else None
+    rc, out, _ = jet.run(deployment["power_query"].split())
+    state["power_mode"] = out.strip() if rc == 0 else None
+    return state
 
 
 def make_arm_runner(env, plan, deployment, rundir, stand_in, ledger):
@@ -681,8 +921,22 @@ def make_arm_runner(env, plan, deployment, rundir, stand_in, ledger):
         if not stand_in:
             clock = BoardClock(env, plan, deployment, pi_host, env.make_jet(rundir / "arms" / attempt), attempt)
             hooks = {"before": clock.before, "anchored": clock.anchored, "end": clock.end}
+        jet_host = env.make_jet(rundir / "arms" / attempt)
+        state_before = read_node_state(deployment, pi_host, jet_host, stand_in)
         res = run_arm(env, arm, "arms", state_port=env.standin_state_port if stand_in else plan["policy"]["foreground"]["state_port"],
                       run_hex=wire, anchor_fn=anchor_fn_for(pi_host), hooks=hooks)
+        expected = dict(spec.get("expected") or {})
+        if stand_in:             # the stand-in's foreground state port differs from the board's 50071, so the policy bytes do too
+            expected.pop("policy_config_sha256", None)
+        verified = arm_verify.verify_arm(rundir / "arms" / attempt, expected, control=spec["kind"] == "control",
+                                         fault_allowed=bool(spec.get("fault")) or env.detector == "fake", state_before=state_before,
+                                         state_after=read_node_state(deployment, pi_host, jet_host, stand_in))
+        (rundir / "arms" / attempt / "verification.json").write_text(json.dumps(verified, indent=1))
+        why = arm_verify.reason(verified)
+        if not res["pass"] and verified["findings"]:                  # a checker failure is a correctness finding
+            head = arm_verify.reason({"mismatches": [], "disruptions": [], "findings": verified["findings"]})
+            others = f" | also: {why}" if verified["mismatches"] or verified["disruptions"] else ""
+            return {"pass": False, "rejected": None, "error": head + others, "finding": verified["findings"]}
         rejected = None
         if res["pass"]:
             if clock is not None:
@@ -692,6 +946,7 @@ def make_arm_runner(env, plan, deployment, rundir, stand_in, ledger):
                 (rundir / "arms" / attempt / "clock-bound.json").write_text(json.dumps(
                     {"synthetic": True, "note": "stand-in clock result, not board evidence", "CLOCK_UNCERTAINTY_MS": 1}))
             rejected = None if ok else f"clock rule: {reason}"
+            rejected = rejected or why
         return {"pass": res["pass"], "rejected": rejected, "error": res["error"] or (None if res["pass"] else "checker failed")}
     return runner
 
@@ -744,9 +999,9 @@ def dry_run(args, deployment, plan, specs, stand_in):
 
 
 def cmd_boards(args, facts_fn=None):
-    runs_dir = Path(args.runs_dir)
+    runs_dir = Path(args.runs_dir).resolve()
     if args.resume:
-        rundir = Path(args.resume)
+        rundir = Path(args.resume).resolve()          # processes run in the arm directory: a relative path would break
         state = json.loads((rundir / "state.json").read_text())
         deployment_path, plan_path = Path(state["deployment"]["path"]), Path(state["plan"]["path"])
         for item, path in (("deployment", deployment_path), ("plan", plan_path)):
@@ -785,6 +1040,8 @@ def cmd_boards(args, facts_fn=None):
     layer = "loopback stand-in (orchestration only, not board evidence)" if stand_in else "boards"
     env = build_env(args, deployment, plan, rundir, stand_in)
     env.deployment_path = deployment_path
+    if stand_in and env.requester_dataset:                      # the stand-in's synthetic held-out dataset
+        deployment = {**deployment, "requester_dataset": env.requester_dataset}
     resumes = 0
     if args.resume:
         # a helper refuses a wire run ID it has already closed, so a resumed session derives fresh ones (the preflight
@@ -802,6 +1059,8 @@ def cmd_boards(args, facts_fn=None):
         facts = {"pi_revision": deployment["revision"], "jetson_revision": deployment["revision"], "stand_in": True,
                  "pi_config_sha256": digest, "jetson_config_sha256": digest, "pi_policy_sha256": policy_digest,
                  "jetson_policy_sha256": policy_digest}
+        if env.requester_dataset:
+            facts.update({f"pi_requester_dataset_{k}": env.requester_dataset[k] for k in ("sha256", "count", "annotation_sha256")})
         facts.update(deployment.get("facts_override", {}))        # test-only: simulate a mismatch
     else:
         facts = collect_board_facts(env, deployment, plan, rundir)
@@ -835,11 +1094,38 @@ def cmd_boards(args, facts_fn=None):
     return code
 
 
+def stage_report(specs, state):
+    """Per stage: arm counts and, for stages with pairs, each pair's outcome and the control's position. A pair is
+    `complete` when both arms have an accepted attempt, `excluded` when an arm used its repeats without one (the pair
+    then has fewer than three repeats, stated with n), else `pending`. Reads no performance metric."""
+    stages = {}
+    for spec in specs:
+        entry = state["arms"].get(spec["name"], {"status": "pending", "attempts": []})
+        row = stages.setdefault(spec["stage"], {"arms": 0, "accepted": 0, "excluded": 0, "pending": 0, "pairs": {}})
+        row["arms"] += 1
+        excluded = entry["status"] != "done" and len(entry["attempts"]) >= 2
+        row["accepted" if entry["status"] == "done" else "excluded" if excluded else "pending"] += 1
+        if spec.get("pair") and spec["kind"] in ("treatment", "control"):
+            pair = row["pairs"].setdefault(spec["pair"], {"arms": {}})
+            pair["arms"][spec["kind"]] = "accepted" if entry["status"] == "done" else "excluded" if excluded else "pending"
+            pair.setdefault("order", []).append(spec["kind"])
+    for row in stages.values():
+        for pair in row["pairs"].values():
+            states = set(pair["arms"].values())
+            pair["outcome"] = ("complete" if states == {"accepted"} and len(pair["arms"]) == 2 else
+                               "excluded" if "excluded" in states else "pending")
+            pair["control_position"] = pair.pop("order")[0] == "control" and "first" or "second"
+        row["complete_pairs"] = sum(p["outcome"] == "complete" for p in row["pairs"].values())
+        row["stage_complete"] = row["pending"] == 0 and row["excluded"] == 0
+    return stages
+
+
 def write_summary(rundir, session, specs, pairs, notes, layer, code):
     state = session.state
     not_run = [s["name"] for s in specs if state["arms"].get(s["name"], {}).get("status", "pending") != "done"]
     (rundir / "summary.json").write_text(json.dumps({"run": rundir.name, "layer": layer, "status": state["status"],
                                                      "exit": code, "arms": state["arms"], "pairs": sorted(pairs),
+                                                     "stages": stage_report(specs, state),
                                                      "not_run": not_run, "notes": notes}, indent=1))
     lines = [f"# Week 3 {'stand-in' if 'stand-in' in layer else 'board'} run ({rundir.name})", "",
              f"Layer: **{layer}**. Status: **{state['status']}** (exit {code}).", ""]
@@ -849,8 +1135,17 @@ def write_summary(rundir, session, specs, pairs, notes, layer, code):
     stages = {}
     for spec in specs:
         stages.setdefault(spec["stage"], []).append(spec["name"])
+    report = stage_report(specs, state)
     for stage, names in stages.items():
+        row = report[stage]
         lines.append(f"## Stage {stage}")
+        if row["pairs"]:
+            lines.append(f"Stage boundary: {row['accepted']} of {row['arms']} arms accepted, {row['excluded']} excluded after "
+                         f"their repeat, {row['pending']} pending; {row['complete_pairs']} of {len(row['pairs'])} pairs complete "
+                         f"({'stage complete' if row['stage_complete'] else 'stage not complete'}).")
+            lines.append("Control position per pair (control first in blocks 1 and 3, second in block 2; tied to the "
+                         "block, so a B0 delta measures this order effect with noise): "
+                         + ", ".join(f"{p} {v['control_position']}" for p, v in row["pairs"].items()))
         for name in names:
             entry = state["arms"].get(name, {"status": "pending", "attempts": []})
             attempts = ", ".join(f"{a['name']}: {a['status']}" + (f" ({a['reason']})" if a.get("reason") else "")
