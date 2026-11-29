@@ -779,6 +779,12 @@ def cmd_boards(args, facts_fn=None):
     layer = "loopback stand-in (orchestration only, not board evidence)" if stand_in else "boards"
     env = build_env(args, deployment, plan, rundir, stand_in)
     env.deployment_path = deployment_path
+    resumes = 0
+    if args.resume:
+        # a helper refuses a wire run ID it has already closed, so a resumed session derives fresh ones (the preflight
+        # probe and any arm that was interrupted) from a distinct name
+        resumes = state.get("resumes", 0) + 1
+        env.name = f"{rundir.name}-resume{resumes}"
     write_common(rundir, env, {"policy_plan.json": hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()})
     (rundir / "deployment-redacted.json").write_text(json.dumps(redacted(deployment, deployment_path), indent=1))
     local_config, local_policy = local_digests(deployment, plan) if not stand_in else (None, None)
@@ -797,7 +803,8 @@ def cmd_boards(args, facts_fn=None):
     notes = idle_admission_notes(plan, specs)
     (rundir / "preflight.json").write_text(json.dumps({"facts": facts, "problems": problems, "notes": notes}, indent=1))
     if problems:
-        (rundir / "state.json").write_text(json.dumps({"status": "preflight-failed", "problems": problems}, indent=1))
+        failed_path = rundir / ("preflight-failed.json" if args.resume else "state.json")     # never overwrite a resumable state
+        failed_path.write_text(json.dumps({"status": "preflight-failed", "problems": problems}, indent=1))
         print("preflight failed:\n  " + "\n  ".join(problems))
         return EXIT_PREFLIGHT
     meta = {"run": rundir.name, "layer": layer, "revision": deployment["revision"], "preflight_notes": notes,
@@ -808,6 +815,9 @@ def cmd_boards(args, facts_fn=None):
         plan_path = rundir / "plan.json"
         plan_path.write_text(json.dumps(plan, indent=1))
         meta["plan"] = {"path": str(plan_path), "sha256": sha256_file(plan_path)}
+    if args.resume:
+        meta = {**state, "resumes": resumes}
+        (rundir / "state.json").write_text(json.dumps(meta, indent=1, sort_keys=True))
     ledger = Ledger(rundir / "wire-run-ids.txt")
     session = BoardSession(rundir, specs, make_arm_runner(env, plan, deployment, rundir, stand_in, ledger),
                            budget_min=args.budget_min, gate_margin_min=plan["gate_margin_min"], meta=meta)

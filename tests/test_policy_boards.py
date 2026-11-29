@@ -467,6 +467,25 @@ class DriverGateTests(unittest.TestCase):
             self.assertEqual(code, pb.EXIT_PREFLIGHT)
             self.assertIn("the deployment file changed", out)
 
+    def test_a_failed_preflight_on_resume_keeps_the_resumable_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            args = write_deployment(runs, facts_override={"jetson_policy_sha256": "f" * 64})
+            plan_path = runs / "plan.json"
+            plan_path.write_text(json.dumps(pb.standin_plan()))
+            rundir = runs / "week3-standin-rrrrrrr-20260101T000000Z"
+            rundir.mkdir()
+            original = {"status": "running", "arms": {"B01": {"status": "done", "attempts": [], "stage": "B-0"}},
+                        "deployment": {"path": str(args.deployment), "sha256": pb.sha256_file(args.deployment)},
+                        "plan": {"path": str(plan_path), "sha256": pb.sha256_file(plan_path)}}
+            (rundir / "state.json").write_text(json.dumps(original))
+            resume = SimpleNamespace(runs_dir=runs, deployment=None, plan=None, resume=rundir, budget_min=30,
+                                     stages=None, dry_run=False)
+            code, out = self.run_quiet(resume)
+            self.assertEqual(code, pb.EXIT_PREFLIGHT)
+            self.assertEqual(json.loads((rundir / "state.json").read_text()), original)      # the arm records survive
+            self.assertEqual(json.loads((rundir / "preflight-failed.json").read_text())["status"], "preflight-failed")
+
     def test_a_reused_wire_run_id_is_refused_even_across_ledger_instances(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "wire-run-ids.txt"
