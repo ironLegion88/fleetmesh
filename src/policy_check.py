@@ -6,7 +6,9 @@ and writes one `check.json`. The Week 2 module is unchanged; this one is applied
 `run_start.guard`. Expectation keys used here: `guard_pairing_override` (a deliberate reference arm, for example the
 B3 requester rule with the common helper guard), `foreground_jobs` (the schedule length) and `foreground_scripted`
 (a canned-snapshot monitor with no jobs), and `unobserved_send_rule: withdrawn_after_local_win` (par-nano only: an
-unobserved send is allowed exactly when its attempt was withdrawn after the local result won; see `apply_unobserved_rule`).
+unobserved send is allowed exactly when its attempt was withdrawn after the local result won; see `apply_unobserved_rule`),
+`unobserved_send_reset_rule: tied_to_proxy_reset` (the disconnect arms only: an unobserved send is allowed only for an
+attempt the fault proxy reset, tied one to one by time window; see `tie_to_resets`).
 """
 
 import argparse
@@ -181,7 +183,9 @@ def check_policy(pi=None, jetson=None, foreground=None, expect=None):
 
 
 UNOBSERVED_RULES = ("withdrawn_after_local_win",)
+RESET_RULES = ("tied_to_proxy_reset",)
 RULE_POLICY = "par-nano"
+RESET_TIE_SLACK_NS = 50_000_000      # a connection may be accepted this long before the Pi logs the attempt's rpc_start
 
 
 def _key(event):
@@ -207,46 +211,104 @@ def withdrawn_after_local_win(pi):
     return out
 
 
-def apply_unobserved_rule(report, pi, jetson, expect):
-    """Apply the owner-approved prospective par-nano rule (`unobserved_send_rule: withdrawn_after_local_win`) to a
-    `trace_check` report in place and return the extra policy violations. U, the unobserved sends, must be a subset of
-    W, the withdrawn attempts; only then is the `unobserved_send` expectation failure cleared. Any other policy keeps
-    the default expectation of 0, and the key is refused there. Raises ValueError for an unknown rule name or for the
-    key combined with `unobserved_send` or `unobserved_send_max`."""
-    rule = expect.get("unobserved_send_rule")
-    if rule is None:
+def proxy_reset_events(proxy):
+    """The fault proxy's reset events: one `fault` event per connection scripted `reset_after` (`action` `reset_after#n`),
+    in time order. The proxy runs on the Pi, so their `monotonic_ns` is in the Pi trace's clock."""
+    return sorted((e for e in proxy or [] if e.get("event_type") == "fault" and e.get("hook") == "proxy"
+                   and str(e.get("action", "")).startswith("reset_after#") and e.get("monotonic_ns") is not None),
+                  key=lambda e: e["monotonic_ns"])
+
+
+def tie_to_resets(keys, pi, proxy):
+    """Tie unobserved sends to proxy resets one to one by time window. A key is tied when its Pi attempt ended
+    UNAVAILABLE (the requester saw the connection lost) and a distinct reset event lies in `[rpc_start -
+    RESET_TIE_SLACK_NS, rpc_end]`. The proxy trace carries no request ID, so this is a time-window tie, not an
+    identifier tie. Greedy by attempt end time, earliest free reset first, which is optimal for point-in-interval
+    matching. Returns (tied key -> reset event, number of reset events)."""
+    resets = proxy_reset_events(proxy)
+    starts = {_key(e): e for e in pi if e.get("event_type") == "rpc_start"}
+    ends = {_key(e): e for e in pi if e.get("event_type") == "rpc_end"}
+    eligible = [k for k in keys if k in starts and k in ends and ends[k].get("status") == "UNAVAILABLE"
+                and starts[k].get("monotonic_ns") is not None and ends[k].get("monotonic_ns") is not None]
+    used, tied = set(), {}
+    for k in sorted(eligible, key=lambda k: (ends[k]["monotonic_ns"], str(k))):
+        low, high = starts[k]["monotonic_ns"] - RESET_TIE_SLACK_NS, ends[k]["monotonic_ns"]
+        for i, r in enumerate(resets):
+            if i not in used and low <= r["monotonic_ns"] <= high:
+                used.add(i)
+                tied[k] = r
+                break
+    return tied, len(resets)
+
+
+def apply_unobserved_rule(report, pi, jetson, expect, proxy=None):
+    """Apply the prospective unobserved-send rules to a `trace_check` report in place and return the extra policy
+    violations. Two keys, each clearing only the `unobserved_send` expectation failure and only when every unobserved
+    send is explained:
+
+    - `unobserved_send_rule: withdrawn_after_local_win` (par-nano only, owner-approved rev 2): U, the unobserved
+      sends, must be a subset of W, the withdrawn attempts.
+    - `unobserved_send_reset_rule: tied_to_proxy_reset` (rev 3, the disconnect arms only, any policy): an unobserved
+      send is a helper reply to an attempt whose connection the fault proxy reset, so each one must be tied
+      one to one to a distinct proxy reset event (`tie_to_resets`), and the count not covered by W cannot exceed the
+      number of reset events. On the par-nano disconnect arm both keys are given and U must be covered by W plus ties.
+
+    Any other arm keeps the default expectation of 0. Raises ValueError for an unknown rule name or for either key
+    combined with `unobserved_send` or `unobserved_send_max`."""
+    par_rule, reset_rule = expect.get("unobserved_send_rule"), expect.get("unobserved_send_reset_rule")
+    if par_rule is None and reset_rule is None:
         return []
-    if rule not in UNOBSERVED_RULES:
-        raise ValueError(f"unknown unobserved_send_rule {rule!r}; known: {UNOBSERVED_RULES}")
+    if par_rule is not None and par_rule not in UNOBSERVED_RULES:
+        raise ValueError(f"unknown unobserved_send_rule {par_rule!r}; known: {UNOBSERVED_RULES}")
+    if reset_rule is not None and reset_rule not in RESET_RULES:
+        raise ValueError(f"unknown unobserved_send_reset_rule {reset_rule!r}; known: {RESET_RULES}")
     clash = [k for k in ("unobserved_send", "unobserved_send_max") if k in expect]
     if clash:
-        raise ValueError(f"unobserved_send_rule cannot be combined with {clash}")
+        raise ValueError(f"the unobserved send rules cannot be combined with {clash}")
     policy = _start(pi).get("policy")
-    if policy != RULE_POLICY:
+    if par_rule is not None and policy != RULE_POLICY:
         return [{"rule": "unobserved_send_rule_not_applicable",
-                 "message": f"unobserved_send_rule {rule!r} applies to {RULE_POLICY} only, not {policy!r}"}]
+                 "message": f"unobserved_send_rule {par_rule!r} applies to {RULE_POLICY} only, not {policy!r}"}]
     unobserved = {(u["request_id"], u["attempt_number"]) for u in report.get("unobserved_send", [])}
-    withdrawn = withdrawn_after_local_win(pi)
-    explained, unexplained = unobserved & set(withdrawn), unobserved - set(withdrawn)
+    withdrawn = withdrawn_after_local_win(pi) if par_rule is not None else {}
+    explained, remaining = unobserved & set(withdrawn), unobserved - set(withdrawn)
+    tied, resets = tie_to_resets(remaining, pi, proxy) if reset_rule is not None else ({}, 0)
+    unexplained = remaining - set(tied)
     starts = {_key(e): e for e in pi if e.get("event_type") == "rpc_start"}
     sends = {_key(e): e for e in jetson if e.get("event_type") == "waiter_end" and e.get("outcome") == "sent_ok"}
-    report["par_withdrawal"] = {
-        "rule": rule, "unobserved_send": len(unobserved), "explained": len(explained),
-        "unexplained": [{"request_id": r, "attempt_number": n} for r, n in sorted(unexplained, key=str)],
-        "withdrawn_after_local_win": len(withdrawn),
-        "diagnostic_not_a_pass_criterion": [
-            {"request_id": r, "attempt_number": n,
-             "pi_attempt_ms_at_cancel": round((withdrawn[(r, n)]["monotonic_ns"] - starts[(r, n)]["monotonic_ns"]) / 1e6, 3)
-             if (r, n) in starts and "monotonic_ns" in withdrawn[(r, n)] and "monotonic_ns" in starts[(r, n)] else None,
-             "helper_send_check_ns": sends.get((r, n), {}).get("send_check_ns")}
-            for r, n in sorted(explained, key=str)]}
+    if par_rule is not None:
+        report["par_withdrawal"] = {
+            "rule": par_rule, "unobserved_send": len(unobserved), "explained": len(explained),
+            "unexplained": [{"request_id": r, "attempt_number": n} for r, n in sorted(unexplained, key=str)],
+            "withdrawn_after_local_win": len(withdrawn),
+            "diagnostic_not_a_pass_criterion": [
+                {"request_id": r, "attempt_number": n,
+                 "pi_attempt_ms_at_cancel": round((withdrawn[(r, n)]["monotonic_ns"] - starts[(r, n)]["monotonic_ns"]) / 1e6, 3)
+                 if (r, n) in starts and "monotonic_ns" in withdrawn[(r, n)] and "monotonic_ns" in starts[(r, n)] else None,
+                 "helper_send_check_ns": sends.get((r, n), {}).get("send_check_ns")}
+                for r, n in sorted(explained, key=str)]}
+    out = []
+    if reset_rule is not None:
+        report["disconnect_reset"] = {
+            "rule": reset_rule, "unobserved_send": len(unobserved), "explained_by_withdrawal": len(explained),
+            "proxy_reset_events": resets, "tied_to_reset": len(tied),
+            "unexplained": [{"request_id": r, "attempt_number": n} for r, n in sorted(unexplained, key=str)],
+            "tie": "time window, one to one (the proxy trace carries no request ID)"}
+        if len(remaining) > resets:
+            out.append({"rule": "unobserved_send_exceeds_resets",
+                        "message": f"{len(remaining)} unobserved send(s) not withdrawn but only {resets} proxy reset event(s)"})
     if unexplained:
-        return [{"rule": "unobserved_send_unexplained",
-                 "message": f"{len(unexplained)} unobserved send(s) not withdrawn after a local win: "
-                            + ", ".join(f"{r} attempt {n}" for r, n in sorted(unexplained, key=str)[:5])}]
+        what = "withdrawn after a local win" if reset_rule is None else "tied to a proxy reset"
+        if reset_rule is not None and par_rule is not None:
+            what = "withdrawn after a local win or tied to a proxy reset"
+        return out + [{"rule": "unobserved_send_unexplained",
+                       "message": f"{len(unexplained)} unobserved send(s) not {what}: "
+                                  + ", ".join(f"{r} attempt {n}" for r, n in sorted(unexplained, key=str)[:5])}]
+    if out:
+        return out
     for result in report.get("expectations", []):
         if result.get("expect") == "unobserved_send" and not result.get("ok"):
-            result.update(ok=True, cleared_by=rule)
+            result.update(ok=True, cleared_by=par_rule if reset_rule is None else reset_rule)
     report["violations"] = [v for v in report["violations"]
                             if not (v["rule"] == "expectation" and '"unobserved_send"' in v["message"])]
     report["pass"] = not report["violations"]
@@ -262,7 +324,7 @@ def full_report(pi, jetson, foreground=None, expect=None, proxy=None):
         report["violations"] = [v for v in report["violations"]
                                 if not (v["rule"] == "expectation" and '"unobserved_send"' in v["message"])]
         report["pass"] = not report["violations"]
-    extra = apply_unobserved_rule(report, pi, jetson, expect) + check_policy(pi, jetson, foreground, expect)
+    extra = apply_unobserved_rule(report, pi, jetson, expect, proxy) + check_policy(pi, jetson, foreground, expect)
     report["policy_violations"] = extra
     report["pass"] = report["pass"] and not extra
     return report
