@@ -29,10 +29,10 @@ Idle-admission check for the primary arm: 57 + 5 + 54 = 116 ms against the 100 m
 | B4 primary `b2-b4` (repeat 1) | 45 of 163 (27.6 percent) | 0.9875 | 0 pp | +0.21 ms | 42.1 ms |
 | B4 primary `b2-b4-rep2` (repeat 2) | 45 of 163 (27.6 percent) | 0.9875 | 0 pp | +0.21 ms | 49.8 ms |
 | **Sensitivity** `b2s-b4-onnx` (one repeat) | 114 of 215 (53.0 percent) | 0.983 | 0 pp | +12.5 ms | 34.5 ms |
-| B4 stale-signal `b2-stale` / `-rep2` | 32 of 150 / 32 of 149 | 0.9875 / 0.9875 | 0 pp | n/a (own control is the primary) | 48.95 / see pairs |
+| B4 stale-signal `b2-stale` / `-rep2` | 32 of 150 / 32 of 149 | 0.9875 / 0.9875 | 0 pp | n/a (own control is the primary) | 49.0 / 47.9 ms |
 | B0 noise floor `b2-b0-a1` / `b2-b0-rep2` | no helper admission (all local) | 1.0 / 1.0 | 0 pp | +0.12 / -0.19 ms | 47.7 / 49.9 ms |
 
-The measured helper admission fraction of the primary arm (27.6 percent) is below the 38 percent predicted by the derivation; the sensitivity arm (53.0 percent) is below the predicted 87 percent. Both predictions assumed the replay of the plan, the boards admit less. The sensitivity arm borrows more and its tail delta and minimum slack show it (the foreground stays at 0 misses). The foreground miss delta is 0.0 pp in every pair; the visible signal is the tail and the slack.
+The measured helper admission fraction of the primary arm (27.6 percent) is below the 38 percent predicted by the derivation; the sensitivity arm (53.0 percent) is below the predicted 87 percent. Both predictions come from the replay in the plan derivation; the boards admitted less than predicted in both arms. The sensitivity arm borrows more and its tail delta and minimum slack show it (the foreground stays at 0 misses). The foreground miss delta is 0.0 pp in every pair; the visible signal is the tail and the slack.
 
 ## B3 allowance sweep (B-3), steady 50 ms foreground
 

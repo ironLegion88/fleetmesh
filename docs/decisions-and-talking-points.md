@@ -156,3 +156,10 @@ A running record of owner decisions with the options considered and the reasons,
 - **B4 arms.** The primary B4 arm uses the derived values. A labelled ONNX-only sensitivity arm (foreground estimate 30 ms) is always reported next to it, never in place of it.
 - **Stages.** B-0, B-2, B-2S, B-3, B-1 and B-4 with `--budget-min 135`; the run is resumable.
 - **Talking point.** The board numbers from this run are calibration only and measured at one repeat, so they carry no significance claims and are not held-out results.
+
+## Week 3 board run: owner instructions and outcome (29 Nov)
+
+- **Clock fix before the run.** The first board attempts failed because the Pi and Jetson wall clocks were 56.9 years apart (the Jetson has no battery clock). The owner allowed setting the Jetson clock once to UTC, re-adding the Jetson UDP 123 allow-from-the-Pi rule pair and `chronyc makestep` on the Pi, before any measured window. A preflight check that the Pi to Jetson wall offset is under 1 s now guards this.
+- **Pi dropout instruction.** The owner reported the Pi was off the laptop hotspot for a while during the run and told us to treat it as an infrastructure fault: find the overlapping arms, rerun them as `-aN`, exclude the originals and do not change the checker or any rule to make `par-nano` pass. Evidence (journal, uptime, boot ID, arm times) is in `docs/week3-board-results.md`: only `b2-b0` overlapped an ssh timeout (repeated and passed); `par-nano` did not overlap one, so it stays excluded with a read-only analysis.
+- **Resume approved, B-4 run.** The owner approved resuming for B-4. Resuming exposed two driver bugs (a failed preflight overwrote the resumable state, and the preflight probe reused a closed wire run ID), fixed in `135515e`.
+- **Talking point.** The first real board session found four driver bugs and one testbed state problem that the workstation layer could not show, each with a test added; the results stayed provisional and the evidence of every excluded arm is kept.
