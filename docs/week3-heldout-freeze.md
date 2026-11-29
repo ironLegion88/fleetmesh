@@ -1,6 +1,6 @@
 # Held-out policy comparison (E3) and policy-level fault runs (E4): frozen design
 
-**Status: frozen and pre-declared on 2026-11-29 under owner decision OD4, before any held-out data exists. Nothing in this document is a held-out result.** Issues: #3 (E3) and #4 (E4). The private design folder `runs/week3-heldout-design-20261129T090515Z/` (ignored by Git, no board address, user, key or password) holds the machine-readable design, the derivation script and its output, and the digests listed in section 14. The implementer work needed before the boards run is in [the implementer task list](week3-heldout-implementer-tasks.md).
+**Status: frozen and pre-declared on 2026-11-29 under owner decision OD4, before any held-out data exists (rev 2, applied reviewer findings, before any held-out data; see the revision history in section 14). Nothing in this document is a held-out result.** Issues: #3 (E3) and #4 (E4). The private design folder `runs/week3-heldout-design-20261129T093033Z/` (ignored by Git, no board address, user, key or password) holds the machine-readable design, the derivation script and its output, and the digests listed in section 14. The implementer work needed before the boards run is in [the implementer task list](week3-heldout-implementer-tasks.md).
 
 ## 1. Labels and scope
 
@@ -10,6 +10,8 @@ Every value carries one label:
 - **MEASURED-before-freeze**: computed from retained calibration evidence (Week 1 and Week 3 calibration runs) before any held-out data exists, with its run ID. These are inputs, not results.
 - **PRE-DECLARED**: a design rule fixed here before the run (order, naming, analysis, E4 parameters).
 - **OPEN**: a value the owner decisions do not give and the evidence cannot derive. A recommendation is applied so the design is complete; each is listed in section 12 with its alternative and must be confirmed at gate G0 (task list) before any held-out arm. A changed answer produces a new design folder; this one is never overwritten.
+
+**Post hoc rule.** Every change made after the first held-out arm has run is labelled post hoc wherever it appears. The rev 2 changes were made before any held-out image existed on disk and are not post hoc.
 
 In scope: E3, the six primary policies B0 to B5 with B3 at three allowances and a labelled B4 sensitivity arm, each paired with its own helper-only control, under two foreground conditions with three blocks each; E4, policy-level fault and stress arms and the sequential-versus-parallel Nano fallback comparison, kept separate from E3. Out of scope: anything in section 13.
 
@@ -29,7 +31,7 @@ Approved 2026-11-29, as relayed by the Orchestrator:
 
 > E4 (policy-level fault and stress, issue #4): overload, unavailability, disconnect, timeout (blackhole), cancellation and expiry at policy level with per-attempt traces; compare sequential Nano fallback with parallel local+remote execution SEPARATELY from E3. The owner APPROVED a PROSPECTIVE par-nano checker expectation: for parallel variants an `unobserved_send` is allowed ONLY when the helper reply belongs to a remote attempt the requester withdrew after the local result won (up to the number of such withdrawn attempts); any unobserved send NOT explained by a withdrawal is still a violation. Define it precisely (the rule, the evidence fields, the unit tests, how seq arms remain at 0) and require it to be committed and pushed BEFORE the E4 par-nano arm is run, with the four earlier failed attempts (b1-par-nano, -a1, -a2, -a3) staying excluded as recorded and the new arm separately labelled. Use only faults the existing proxy/fault tools and board driver can already produce (list which); anything needing new tooling goes in the task list with a size estimate.
 
-> Priority and stop rule (predeclared, clock-based, not result-based): total board time available about 6.5 hours; run order interleaved so partial results stay balanced: block 1 MAIN, block 1 HEAVY, block 2 MAIN, block 2 HEAVY, then E4 (target 60 to 80 minutes), then block 3 MAIN, block 3 HEAVY, then optional stretch only if time remains (the Ethernet-vs-Wi-Fi comparison and a TensorRT execution-provider test from the checkpoint's optional extensions are NOT approved to run; just note them). Incomplete blocks are reported as incomplete and excluded from paired statistics. Give the wall-clock cut-off rule and the per-block time estimate including preflight and drain.
+Priority and stop rule (clock-based cut-off, incomplete blocks excluded): withdrawn by the owner, see the update below. No deadline and no wall-clock cut-off are part of this design.
 
 Owner update of 2026-11-29, relayed by the Orchestrator, which **supersedes the last decision above** (no stop rule and no cut-off are part of this design):
 
@@ -81,6 +83,8 @@ Inputs measured before the freeze (`derivation.md` in the design folder; script 
 
 - The replay is the calibration method: the real `ForegroundGuard`, a 1 ms grid of admission instants, snapshots every 10 ms and at every release, start and completion, STALE4 50 ms and an empty helper queue, so it is an upper bound. It reproduces the calibration replay exactly (MAIN 67826 of 176754).
 - In MAIN the boards admitted 0.72 times (B4) and 0.61 times (B4-onnx) the replay fraction, because requests arrive in bursts and the second request finds the first already committed. HEAVY B4 is therefore expected to admit fewer than about 11 percent of requests. These predictions are recorded before held-out data, are compared with the held-out measurement in the report, and tune nothing.
+- **MAIN FG_E 54 ms against the Week 1 MAIN regime.** 54 ms is below the MAIN-regime Week 1 whole-job p99 of 55.42 ms (pooled); it covers only the Week 3 value of 49.17 ms. It is the frozen calibration value (OD4) and is kept (OQ5).
+- **MAIN and HEAVY use different estimation rules.** MAIN uses the frozen calibration value; HEAVY is derived here as the nearest-rank p99 of the 50 ms steady helper-only arms (n = 900), rounded up to 47 ms, a margin of 1.6 ms over the Week 3 HEAVY value of 45.42 ms. HEAVY therefore rests on 900 samples and a thin margin.
 - STALE4: the MAIN draw has a minimum release gap of 60 ms for any seed (jitter at most 40 ms; seed 20261130 and 7101 both give 60), HEAVY has 50 ms. STALE4 50 ms is at most both, and above the 10 ms publish interval (the loader relation), so the calibration stale and publish values fit both conditions unchanged.
 
 ## 5. Arms, controls and policy files
@@ -109,6 +113,8 @@ PRE-DECLARED (`run-order.json`): the arm order comes from `evaluation.build_mani
 | 1 | B1, B3-A100, B3-A200, B4-onnx, B3-A400, B4, B5, B0, B2 |
 | 2 | B5, B2, B3-A100, B4, B4-onnx, B1, B3-A400, B0, B3-A200 |
 | 3 | B4-onnx, B2, B3-A100, B0, B3-A400, B5, B4, B1, B3-A200 |
+
+The control runs first in two of the three blocks (1 and 3) and second in one (2), tied to the block, so B0's delta (B0 against its own control) measures this order effect together with noise.
 
 Within a block all 18 arms share one offered trace and one foreground schedule. Both conditions in block k use the same offered trace (section 7).
 
@@ -140,10 +146,10 @@ Estimates use two rates: the **planning** rate of 2.8 min per arm (runbook) and 
 
 ## 9. Exclusions and repeats (OD3)
 
-- An arm is **disrupted** if any of these holds: the clock rule fails; any trace's `run_end` outcome is not `completed`; a drain fails; the Jetson power mode or either boot ID differs before and after the arm; a helper-only control shows any borrowed `admission` or `dispatch`. A disrupted arm keeps its raw data, is excluded and repeats once as `-a1`. An arm whose checker fails is treated the same way.
+- An arm is **disrupted** if any of these holds: the clock rule fails; any trace's `run_end` outcome is not `completed`; a drain fails; the Jetson power mode or either boot ID differs before and after the arm; a helper-only control shows any borrowed `admission` or `dispatch`. A disrupted arm keeps its raw data, is excluded and repeats once as `-a1`. An arm whose checker fails is treated the same way, and the checker failure is also reported as a correctness finding with the failing rule and keys.
 - If the repeat is also disrupted, that pair is excluded and reported with both attempts; its cell then has fewer than three repeats, stated with n. No arm runs a third time unless the owner says so for that arm.
 - An arm whose recorded policy, runtime, schedule or offered-trace digest differs from the frozen design is excluded and reported.
-- Every exclusion is listed with arm, attempt, rule and evidence path. Exclusions never depend on policy outcomes.
+- Every exclusion is listed with arm, attempt, rule and evidence path. Exclusions never depend on performance metrics (useful rate, miss rate, latency, slack). A checker failure is a disruption by rule, not by outcome, and its failing rule and keys are reported as a correctness finding.
 - **Infrastructure halts (not result-based).** The session pauses and the Orchestrator is asked when: a preflight fails (exit 3); a board is unreachable; a boot ID or the power mode changes; an arm's `-a1` repeat fails the clock rule again; or the Pi to Jetson wall offset reaches 1 s. Clocks are never changed without the owner.
 
 ## 10. Analysis and reporting (E3)
@@ -162,8 +168,8 @@ Pre-declared figures and tables:
 1. **Key plot (per condition):** timely useful rate (y) against incremental foreground misses, the miss delta in pp (x); one point per arm at the mean with min-max bars on both axes; B3-A100, B3-A200 and B3-A400 joined in allowance order; B4 and B4-onnx labelled; B0 the reference.
 2. The same with the p99 delta (ms) on x, and a minimum-slack chart per arm (treatment and control). In calibration the miss delta was 0.0 pp in every pair and the tail and slack carried the signal, so both figures are pre-declared.
 3. The B3 sweep table per condition (all three allowances, every block), with no point selected.
-4. **When simpler admission matches foreground-informed protection:** for B3-A100, B3-A200, B3-A400, B2 and B5 against B4, per condition, a table stating for each metric (timely useful rate, miss delta, p99 delta, treatment minimum slack) whether the min-max ranges over blocks overlap. "Matches" is stated only when they overlap on every metric; otherwise the table names the metric where they separate and in which direction. No threshold is used.
-5. **When offloading costs more than it saves:** per condition, each borrowing arm against B0 on timely useful rate and on foreground cost (miss delta, p99 delta). It is stated that offloading did not pay where the arm's timely useful min-max range overlaps or lies below B0's (no gain) while its miss delta or p99 delta range lies entirely above B0's (a cost).
+4. **When simpler admission is not separated from foreground-informed protection:** for B3-A100, B3-A200, B3-A400, B2 and B5 against B4, per condition, the within-block differences (arm minus B4) of each metric (timely useful rate, miss delta, p99 delta, treatment minimum slack), with their mean and min-max over the blocks. Absolute ranges are not compared: each block offers different images, which at 240 offers alone moves a rate by about plus or minus 2 pp, the size of the arm differences seen in calibration (0.975 to 0.996), so overlapping absolute ranges would almost always read as a match. A metric is called separated only when all three within-block differences have the same sign; otherwise the text is "not separated at n=3". The word "matches" is never used. A full 3-versus-3 separation happens by chance with p = 0.1, so about 4 of 40 comparisons will separate by chance; a separation is a lead, not a finding. No threshold is used.
+5. **When offloading costs more than it saves:** per condition, each borrowing arm against B0 as within-block differences (arm minus B0) on timely useful rate and on foreground cost (miss delta, p99 delta), with mean and min-max. It is stated that offloading did not pay only where the within-block useful-rate differences are all at or below zero (no gain) while the miss-delta or p99-delta differences are all above zero (a cost); otherwise "not separated at n=3". B0 carries the control-order effect (section 6), and the chance caveat of item 4 applies.
 6. Exclusions, repeats, clock bounds, per-arm digests and the HEAVY and MAIN predicted-versus-measured B4 admission.
 
 ## 11. E4 design (issue #4)
@@ -180,10 +186,14 @@ MAIN foreground and `policy-MAIN.json`; the block 1 offered trace (held-out imag
 | --- | --- | --- | --- | --- |
 | NOM | No fault, baseline for the variants | none | none | none beyond the defaults |
 | OVL | Overload: capacity-limited helper, admission rejection | Helper runtime override `max_pending` | 0, the Week 2/3 catalog value (F7c, P1, VS, VP3): the second request of each burst pair finds the single worker busy and is refused `WORKER_CAPACITY` (OQ8) | helper `admission` refuse `WORKER_CAPACITY` at least once; Pi `rpc_end` `RESOURCE_EXHAUSTED` at least once |
-| UNA | Helper unavailable for the whole arm | Pi fault proxy (`src/fault_proxy.py`) | `refuse_window` 100000 ms on every connection with requester `connect_timeout_ms` 100: `ALWAYS_REFUSE` and `FAST_CONNECT` of the Week 2 catalog (board scenarios F10b, F10c) | Pi `rpc_end` `UNAVAILABLE` at least once; zero helper admissions |
+| UNA | Helper unavailable for the whole arm | Pi fault proxy (`src/fault_proxy.py`) | Mode `refuse` (the proxy default, no window) on every connection with requester `connect_timeout_ms` 100: `ALWAYS_REFUSE` and `FAST_CONNECT` of the Week 2 catalog (board scenarios F10b, F10c). Rev 2: a 100000 ms `refuse_window` starts at the requester's startup connect about 60 s before the first offer, so it would end only about 10 s after the last cutoff; `refuse` has no window to expire | Pi `rpc_end` `UNAVAILABLE` at least once; zero helper admissions |
 | DIS | Disconnect after the request reached the helper, every connection | Pi fault proxy | `reset_after` 0 ms: reset 5 ms (the proxy quiet period) after the request is forwarded, below the measured minimum board helper worker time of 23.8 ms, so the reset always precedes the reply (F11 used 30 ms with a 400 ms padded helper) (OQ6) | Pi `rpc_end` `UNAVAILABLE` at least once; at least one helper admission |
-| TMO | Timeout: blackholed connection | Pi fault proxy | `blackhole` on every connection | Pi `rpc_end` `DEADLINE_EXCEEDED` at least once; zero helper admissions |
+| TMO | Timeout: blackholed connection | Pi fault proxy | `blackhole` on every connection | Pi `rpc_end` `DEADLINE_EXCEEDED` at least once; zero helper admissions. The statuses will mix `DEADLINE_EXCEEDED` and `UNAVAILABLE`, reported as observed |
 | EXP | Expiry: helper work stretched past every cutoff, queued work expires at the queue head | Helper fault hook `after_inference_delay` (`src/faults.py`) | 250 ms on every offer, selected by `request_id` = `deterministic_request_id(wire run ID, schedule index)`; the delay equals the frozen 250 ms deadline, so no delayed request can finish before its cutoff (OQ7) | helper `fault` event `after_inference_delay` at least once; Pi `rpc_end` `DEADLINE_EXCEEDED` at least once |
+
+**Reset race in DIS.** A reset delay of 0 ms narrows the reply-versus-reset race (the reset comes 5 ms after the request is forwarded, below the measured minimum helper worker time of 23.8 ms) but does not remove it.
+
+**Expected runtime digest per case (rev 2).** The OVL override (helper `max_pending` 0) and the UNA override (requester `connect_timeout_ms` 100) change `config.json`, so the E3 frozen-runtime-digest check would reject those arms. `e4-design.json` records `expected_runtime_config_sha256` per case: NOM, DIS, TMO and EXP `cd10adb8...` (the frozen profile), OVL `d5b99c58...`, UNA `6978310b...` (full values in section 14). An E4 arm is checked against its case value, never against the frozen profile digest alone. The EXP fault plan and the proxy cases make the E3 rule "`fault_plan_sha256` null" an E3-only rule.
 
 Cancellation is exercised in every par-nano arm (the requester cancels the remote attempt after a local win; the helper completes the cancelled work, which is the designed losing work), in DIS (the helper sees the call cancelled by the reset and keeps the charged work) and in the E4-W contract cases. Expiry is exercised in EXP and E4-W.
 
@@ -195,6 +205,8 @@ All of these mechanisms exist and passed on the boards in Week 2 (proxy modes, h
 2. B1 (remote only, no fallback) and B5 (remote first, with the local Tiny fallback) under OVL, UNA, DIS, TMO and EXP (OQ8). Names `e4-<case>-B1`, `e4-<case>-B5`.
 
 Every E4 arm also carries the Week 2 checker and the Week 3 policy and foreground invariants unchanged, `offers` 240 and the foreground job count. Non-parallel arms keep the default `unobserved_send` expectation of 0.
+
+Limitations, stated in the report and not fixed by adding arms: B1 and B5 have no no-fault (NOM) E4 arm, so their fault results have no E4 baseline of their own; and E4 Nano winners are scored with the 0.35 threshold calibrated for Tiny.
 
 ### 11.4 The prospective par-nano expectation (owner-approved, defined here)
 
@@ -229,6 +241,11 @@ Every E4 arm also carries the Week 2 checker and the Week 3 policy and foregroun
 11. B1 with the key: fail as not applicable.
 12. Combining the key with `unobserved_send` or `unobserved_send_max`: rejected.
 13. The CLI writes the `par_withdrawal` block to `check.json`.
+14. par-nano without the key and with an unobserved send: still fails on the default 0 (this protects the four excluded attempts).
+15. par-nano with a withdrawn attempt-2 key (attempt number 2 explained by a local win): passes; the same key failing a condition of W fails.
+16. The rule passes but an unrelated violation remains: the arm still fails; only the `unobserved_send` expectation failure is cleared.
+
+Optional diagnostic (not a pass criterion): per explained key, the time from the helper's send to the Pi's cancel.
 
 A read-only check (QA, not a unit test) runs the new checker over the four retained calibration attempts and must report explained 33, 30, 20 and 41 with unexplained 0, matching the published diagnosis. Those four attempts (`b1-par-nano`, `-a1`, `-a2`, `-a3`) **stay excluded as recorded**: they are never relabelled, re-checked into evidence or paired.
 
@@ -251,7 +268,7 @@ Per arm: every terminal reason over offered, the per-attempt status table (statu
 | OQ3 | Which held-out images each block offers (240 offers, 300 images) | Rotation by block, so all 300 are used; identical within a block for all arms and both conditions | The same first 240 in every block (pure repeats, 60 images never offered) |
 | OQ4 | Foreground input images | The calibration three-image set (IDs 1 to 3), unchanged from calibration | Held-out images in the foreground too |
 | OQ5 | MAIN uses the frozen pooled FG_E 54 while HEAVY uses a per-regime value | Keep 54 (OD4 freezes the calibration package; board-calibrated) | Per-regime 56 for MAIN (B4-onnx stays 30) |
-| OQ6 | DIS reset delay | 0 ms (reset always precedes the reply) | 30 ms (F11's board-verified value; a reply can race the reset, which could fail an arm on an unexplained unobserved send) |
+| OQ6 | DIS reset delay | 0 ms (narrows the reply-versus-reset race, does not remove it) | 30 ms (F11's board-verified value; a reply can race the reset, which could fail an arm on an unexplained unobserved send) |
 | OQ7 | EXP delay and selection | 250 ms on every offer | 250 ms on the second request of each burst pair only |
 | OQ8 | E4 overload mechanism and the B policies under faults | `max_pending` 0; B1 and B5 | Offered 16/s (the Week 1 approved stress rate); B2 and B4 as well (+10 arms) |
 | OQ9 | E4 condition and images | MAIN and the block 1 held-out trace | The calibration images |
@@ -266,12 +283,12 @@ Per arm: every terminal reason over offered, the per-attempt status table (statu
 
 ## 14. Evidence, reproduction and digests
 
-Design folder `runs/week3-heldout-design-20261129T090515Z/` (private). Reproduce from `runs/` with `fleetmesh` importable at this branch: `python week3-heldout-design-20261129T090515Z/derive.py <out.json>` and `python week3-heldout-design-20261129T090515Z/make-design.py`. Key digests (SHA-256, full values in its `digests.txt`):
+Design folder `runs/week3-heldout-design-20261129T093033Z/` (private; rev 2, superseding the unchanged rev 1 folder `runs/week3-heldout-design-20261129T090515Z/`). Reproduce from `runs/` with `fleetmesh` importable at this branch: `python week3-heldout-design-20261129T093033Z/derive.py <out.json>` and `python week3-heldout-design-20261129T093033Z/make-design.py`. Key digests (SHA-256, full values in its `digests.txt`):
 
 | File | SHA-256 |
 | --- | --- |
 | `heldout-design.json` | `14f05325b0e7f4f30dc2fb9e511d68904d7d0c80c0797e5200512b8f4b16c52f` |
-| `e4-design.json` | `38ea0f71f380070b06d2736d38c69e6d1288e5cc9067e60b195f8a5d9a43083b` |
+| `e4-design.json` (rev 2) | `dee1007f28c99111cd2d9891b5c1f4d8fe32e85e8bc088611094d6c6419b7a1c` |
 | `run-order.json` | `796820ead6885ae2451b4c8ed0f53fde5d7d98087199a18450b641d26807ec19` |
 | `arm-policies.json` | `290f4e0377c9cf9b01ec9bebd44b887fdfea0c6c6d202b630749d1ead2446389` |
 | `policy-MAIN.json` | `528defde6bd422ae185142666082aa6421e6a6c497846b23c377e5194cd25b09` |
@@ -283,3 +300,10 @@ Design folder `runs/week3-heldout-design-20261129T090515Z/` (private). Reproduce
 | `offers-block-2.json` | `4c5af9da429805a3d71cb2d99bc90f65098953162700da9971b29c784ca0fe77` |
 | `offers-block-3.json` | `1532a2465e25f4387c0d6d04cde15f845976828de6599ec1ef1cb270b74702e2` |
 | `derive-out.json` | `1afc87b1e6429a56a8d590f8661323b82e1d4f467c99265aac77610e6d4736ca` |
+
+Expected `config.json` digests per E4 case (also in `e4-design.json`): NOM, DIS, TMO, EXP `cd10adb82ebab6e04f48b064736e78ba3f6c362a5403f7d42b5e990ce8f7c3f2`; OVL `d5b99c58a284902b8f4e6584f65afd99e715a72086a166b3fbbcb9785b35527d`; UNA `6978310b84ccb3509354a26246f2788e888d84f5709a91bf368bcb31502ee196`. Also new in rev 2: `make-design.py` `56f8d79465fc2be60332bfc768dadcfd5e3a4b2a63646e3112768bbe662e9c2d` and `README.md` `b32511664b574e48d4b5fe30499209ac18afe080fef3603db07436c51c1b3b41`; every other digest above is unchanged from rev 1.
+
+### Revision history
+
+- rev 1 (`runs/week3-heldout-design-20261129T090515Z/`): the frozen design of 2026-11-29.
+- rev 2 (`runs/week3-heldout-design-20261129T093033Z/`): applied the independent Reviewer's must-fix and should-fix items before any held-out data exists on disk, so it is not post hoc. Value changes: UNA proxy mode `refuse` instead of a 100000 ms `refuse_window`; per-case expected runtime config digests. Text changes: held-out provenance checks (task list), block-paired analysis (section 10), exclusion wording (section 9), the withdrawn stop rule (section 2), three added tests (section 11.4), and the notes in sections 4, 6 and 11. Any later change is labelled post hoc if made after the first held-out arm.
