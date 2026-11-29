@@ -11,13 +11,15 @@ import time
 import unittest
 from unittest import mock
 
-from fleetmesh import acceptance
+from fleetmesh import acceptance, run_layout
 from fleetmesh.acceptance_scenarios import BASE_CONFIG, BOARD_REPEATS, CATALOG, CORE_IDS, SCENARIOS, W_ONLY
 from fleetmesh.dedup_probe import parse_steps
 from fleetmesh.fault_proxy import parse_script
 from fleetmesh.faults import parse_plan
 from fleetmesh.runtime_config import parse_config
 import copy
+
+from layout_fixture import make_runs
 
 RUN = "ab" * 16
 
@@ -364,6 +366,56 @@ class StandInTests(unittest.TestCase):
             self.assertTrue(summary["pass"], summary)
             self.assertEqual(summary["layer"], "loopback stand-in (orchestration only)")
             self.assertTrue((rundir / "commands.txt").read_text().strip())
+
+
+class GroupedRunsTests(unittest.TestCase):
+    """New runs go to their group when the runs folder has a layout marker, and stay flat otherwise."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name) / "runs"
+        make_runs(self.root, grouped=True)
+        run_layout.clear_cache()
+
+    def test_new_rundir_places_workstation_and_board_runs_in_their_groups(self):
+        for prefix, group in (("week2-workstation", "runtime/workstation"), ("week2-direct", "runtime/boards"),
+                              ("week2-standin", "runtime/standin")):
+            rundir = acceptance.new_rundir(self.root, prefix, "abc1234")
+            self.assertEqual(rundir.parent, self.root / group)
+            self.assertTrue(rundir.is_dir())
+        self.assertEqual(acceptance.new_rundir(self.root, "week2-direct", "abc1235", "runtime/standin").parent,
+                         self.root / "runtime" / "standin")
+        flat = Path(self._tmp.name) / "flat"
+        self.assertEqual(acceptance.new_rundir(flat, "week2-direct", "abc1234").parent, flat)
+
+    def test_boards_resolve_an_old_flat_deployment_path_and_place_the_run_in_its_group(self):
+        deploy = self.root / "policies" / "calibration" / "week3-board-deploy-885595b-20261129T033014Z" / "deployment.json"
+        deploy.parent.mkdir(parents=True, exist_ok=True)
+        deploy.write_text(json.dumps({"kind": "stand-in", "revision": "abcdef1234", "port": 1, "connect_allowance_ms": 1,
+                                      "config": "unused", "scale": 1, "dataset": {}}))
+        old = self.root / "week3-board-deploy-885595b-20261129T033014Z" / "deployment.json"
+        self.assertFalse(old.exists())
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
+            code = acceptance.main(["--runs-dir", str(self.root), "boards", "--deployment", str(old), "--only", "B01"])
+        self.assertEqual(code, 0)
+        self.assertIn("runs path relocated", err.getvalue())
+        (rundir,) = list((self.root / "runtime" / "standin").glob("week2-standin-abcdef1-*"))
+        self.assertTrue((rundir / "summary.json").is_file())
+        self.assertEqual([p.name for p in self.root.glob("week2-*")], [])               # nothing new at the root
+
+    def test_the_group_option_overrides_the_prefix_rule_and_a_bad_group_is_refused(self):
+        deploy = self.root / "designs" / "dep.json"
+        deploy.write_text(json.dumps({"kind": "stand-in", "revision": "abcdef1234", "port": 1, "connect_allowance_ms": 1,
+                                      "config": "unused", "scale": 1, "dataset": {}}))
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = acceptance.main(["--runs-dir", str(self.root), "--group", "runtime/boards", "boards",
+                                    "--deployment", str(deploy), "--only", "B01"])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(list((self.root / "runtime" / "boards").glob("week2-standin-abcdef1-*"))), 1)
+        with self.assertRaises(run_layout.LayoutError):
+            acceptance.main(["--runs-dir", str(self.root), "--group", "nonsense", "boards", "--deployment", str(deploy),
+                             "--only", "B01"])
 
 
 class ConnectTimeoutTrapTests(unittest.TestCase):

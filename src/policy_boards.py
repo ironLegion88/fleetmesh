@@ -1,10 +1,11 @@
 """Week 3 resumable board driver (the `boards` subcommand of `policy_runs`) and its loopback stand-in.
 
-    python -m fleetmesh.policy_runs boards --deployment runs/<private>.json --plan runs/<private>/week3-board-plan.json --budget-min N
-    python -m fleetmesh.policy_runs boards --resume runs/week3-board-<rev>-<UTC> --budget-min N
+    python -m fleetmesh.policy_runs boards --deployment runs/<group>/<item>-deploy-<rev>-<UTC>/deployment.json
+        --plan runs/<group>/<item>-plan-<UTC>/plan.json --budget-min N
+    python -m fleetmesh.policy_runs boards --resume <run ID or path> --budget-min N
     python -m fleetmesh.policy_runs boards --deployment ... --plan ... --dry-run
 
-The deployment file and the plan stay under `runs/` (private). The run ID is `week3-board-<rev>-<UTC>` (`week3-standin-...`
+The deployment file and the plan stay in their directories under `runs/` (private). The run ID is `week3-board-<rev>-<UTC>` (`week3-standin-...`
 for the loopback stand-in, which is orchestration only and never board evidence). The run directory holds `state.json`
 (per-arm status), `arms/<arm>/` and a `.done` marker per accepted arm. A failed or rejected arm keeps its raw data and
 repeats once as `<arm>-a1`. Before each arm the driver checks that the remaining budget covers the arm estimate plus a
@@ -26,7 +27,7 @@ import threading
 import time
 import traceback
 
-from . import arm_verify, evaluation, policy_scenarios as ps
+from . import arm_verify, evaluation, policy_scenarios as ps, run_layout
 from .acceptance import (ROOT, SshHost, Env, LocalHost, build_requester_workspace, build_workspace, evaluate_preflight,
                          git, load_deployment, new_rundir, offers_sha256, sha256_file, wire_run_id, write_common)
 from .policy_config import SCHEMA
@@ -500,8 +501,17 @@ def idle_admission_notes(plan, specs):
     return notes
 
 
-def local_digests(deployment, plan):
-    config = Path(deployment["config"]).read_bytes() if deployment.get("config") and Path(deployment["config"]).exists() else b""
+def deployment_config(deployment, root):
+    """The runtime profile named in a private deployment file, mapped to where it is now (the deployment file itself
+    is never edited, and its sha256 is pinned in `state.json`). Raises when the file is missing."""
+    path = run_layout.relocate(deployment["config"], root) if root else Path(deployment["config"])
+    if not path.is_file():
+        raise FileNotFoundError(f"the runtime profile named in the deployment is missing: {path}")
+    return path
+
+
+def local_digests(deployment, plan, root=None):
+    config = deployment_config(deployment, root).read_bytes() if deployment.get("config") else b""
     return (hashlib.sha256(config).hexdigest() if config else None,
             hashlib.sha256(json.dumps(plan["policy"], indent=1).encode()).hexdigest())
 
@@ -557,7 +567,7 @@ def collect_board_facts(env, deployment, plan, rundir):
     config = Path.home() / ".ssh" / "config"
     facts["ssh_config_sha256"] = hashlib.sha256(config.read_bytes()).hexdigest() if config.exists() else None
     facts["foreground_providers"] = facts.get("session_providers")
-    facts["local_config_sha256"], _ = local_digests(deployment, plan)
+    facts["local_config_sha256"], _ = local_digests(deployment, plan, run_layout.runs_root_of(rundir) or rundir.parent)
     return facts
 
 
@@ -819,7 +829,7 @@ def standin_runtime(plan):
 def redacted(deployment, path):
     out = {k: deployment[k] for k in REDACTED_KEYS if k in deployment}
     out["deployment_file_sha256"] = sha256_file(path)
-    out["note"] = "addresses, users, keys, paths and board commands are kept out of this record (private file under runs/)"
+    out["note"] = "addresses, users, keys, paths and board commands are kept out of this record (private file in its deploy directory under runs/)"
     return out
 
 
@@ -841,7 +851,7 @@ def build_env(args, deployment, plan, rundir, stand_in):
             return lambda sdir: SshHost(cfg["target"], posixpath.join(cfg["workdir"], rundir.name, sdir.name), cfg.get("key"))
         port = deployment["port"]
         env = Env(name=rundir.name, rundir=rundir, make_pi=maker("pi"), make_jet=maker("jetson"),
-                  base_config=json.loads(Path(deployment["config"]).read_text()), revision=deployment["revision"],
+                  base_config=json.loads(deployment_config(deployment, getattr(args, "runs_dir", None)).read_text()), revision=deployment["revision"],
                   detector=detector, dataset=deployment["dataset"], pi_root=deployment["pi"]["root"],
                   jet_root=deployment["jetson"]["root"], python_pi=deployment["pi"]["python"],
                   python_jet=deployment["jetson"]["python"], scale=deployment["scale"],
@@ -862,11 +872,12 @@ def build_env(args, deployment, plan, rundir, stand_in):
 
 def run_regression(rundir, deployment_path, spec, attempt, arm_timeout_min):
     """Run the Week 2 scenario through `acceptance boards`. The acceptance tool insists that the deployment file lives
-    under its `--runs-dir`, so it gets the shared runs directory (rundir's parent); the run directory it creates there
-    is moved into this arm's directory afterwards."""
-    runs = rundir.parent
+    under its `--runs-dir`, so it gets the runs root (the folder with `_layout.json`, else rundir's parent); the run
+    directory it creates in the `week2-direct` group is moved into this arm's directory afterwards."""
+    root = run_layout.runs_root_of(rundir) or rundir.parent
+    runs = run_layout.parent_for_new(root, "week2-direct")
     before = {path.name for path in runs.iterdir()}
-    argv = [sys.executable, "-m", "fleetmesh.acceptance", "--runs-dir", str(runs), "boards",
+    argv = [sys.executable, "-m", "fleetmesh.acceptance", "--runs-dir", str(root), "boards",
             "--deployment", str(deployment_path), "--only", spec["name"]]
     done = subprocess.run(argv, capture_output=True, text=True, timeout=int(arm_timeout_min * 60) * 3)
     sdir = rundir / "arms" / attempt
@@ -983,7 +994,7 @@ def dry_run(args, deployment, plan, specs, stand_in):
         env.name, env.rundir = "dry", Path("dry")
         env.make_pi = env.make_jet = lambda sdir: DryHost(f"dry/{sdir.name}")
         for key, value in dict(base_config=standin_runtime(plan) if stand_in else json.loads(
-                Path(deployment["config"]).read_text()), revision=deployment["revision"],
+                deployment_config(deployment, getattr(args, "runs_dir", None)).read_text()), revision=deployment["revision"],
                 detector="fake" if stand_in else "tiny", python_pi="python", python_jet="python", bind="127.0.0.1",
                 pi_ip="127.0.0.1", target_ip="127.0.0.1", policy_base=plan["policy"], fake_device=False,
                 dataset={"manifest": "<dataset.json>"}, pi_root="<pi-root>", jet_root="<jetson-root>",
@@ -1001,9 +1012,13 @@ def dry_run(args, deployment, plan, specs, stand_in):
 def cmd_boards(args, facts_fn=None):
     runs_dir = Path(args.runs_dir).resolve()
     if args.resume:
-        rundir = Path(args.resume).resolve()          # processes run in the arm directory: a relative path would break
+        resume = Path(args.resume)
+        if not resume.exists() and len(resume.parts) == 1:        # a run ID: find it through the layout
+            resume = run_layout.locate(runs_dir, resume.name) or resume
+        rundir = run_layout.resolve_arg(resume, runs_dir if run_layout.load(runs_dir) else None).resolve()  # processes run in the arm directory: a relative path would break
         state = json.loads((rundir / "state.json").read_text())
-        deployment_path, plan_path = Path(state["deployment"]["path"]), Path(state["plan"]["path"])
+        deployment_path = run_layout.relocate(state["deployment"]["path"], runs_dir)    # recorded before any move
+        plan_path = run_layout.relocate(state["plan"]["path"], runs_dir)
         for item, path in (("deployment", deployment_path), ("plan", plan_path)):
             if sha256_file(path) != state[item]["sha256"]:
                 print(f"the {item} file changed since the run started; refusing to resume")
@@ -1013,10 +1028,11 @@ def cmd_boards(args, facts_fn=None):
             print("--deployment is required (or --resume)")
             return EXIT_PREFLIGHT
         deployment_path, plan_path, rundir, state = Path(args.deployment), None, None, None
+        deployment_path = run_layout.resolve_arg(deployment_path, runs_dir if run_layout.load(runs_dir) else None)
     deployment = load_deployment(deployment_path, runs_dir)
     stand_in = deployment["kind"] == "stand-in"
     if plan_path is None:
-        plan_path = Path(args.plan) if args.plan else None
+        plan_path = run_layout.resolve_arg(args.plan, runs_dir if run_layout.load(runs_dir) else None) if args.plan else None
     if plan_path is not None:
         if runs_dir.resolve() not in plan_path.resolve().parents:
             print("the plan file must live under runs/ (private)")
@@ -1036,7 +1052,7 @@ def cmd_boards(args, facts_fn=None):
         return dry_run(args, deployment, plan, specs, stand_in)
     if rundir is None:
         short = deployment["revision"][:7]
-        rundir = new_rundir(runs_dir, "week3-standin" if stand_in else "week3-board", short)
+        rundir = new_rundir(runs_dir, "week3-standin" if stand_in else "week3-board", short, getattr(args, "group", None))
     layer = "loopback stand-in (orchestration only, not board evidence)" if stand_in else "boards"
     env = build_env(args, deployment, plan, rundir, stand_in)
     env.deployment_path = deployment_path
@@ -1050,7 +1066,7 @@ def cmd_boards(args, facts_fn=None):
         env.name = f"{rundir.name}-resume{resumes}"
     write_common(rundir, env, {"policy_plan.json": hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()})
     (rundir / "deployment-redacted.json").write_text(json.dumps(redacted(deployment, deployment_path), indent=1))
-    local_config, local_policy = local_digests(deployment, plan) if not stand_in else (None, None)
+    local_config, local_policy = local_digests(deployment, plan, runs_dir) if not stand_in else (None, None)
     if facts_fn is not None:
         facts = facts_fn(env, deployment, plan, rundir)
     elif stand_in:

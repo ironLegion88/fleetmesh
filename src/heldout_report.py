@@ -1,7 +1,7 @@
 """Read-only analysis of a held-out (E3) and fault (E4) run directory, from retained traces only.
 
-    python -m fleetmesh.heldout_report --run runs/week3-board-<rev>-<UTC> --plan <plan.json> --annotations <instances_val2017.json>
-        --scoring <scoring.json> --out runs/week3-heldout-analysis-<UTC>
+    python -m fleetmesh.heldout_report --run <session folder under runs/policies/> --plan <plan.json> --annotations <instances_val2017.json>
+        --scoring <scoring.json> --out runs/policies/heldout/week3-heldout-analysis-<UTC>
 
 For every accepted held-out arm: the frozen scoring (`scoring.json`, the pinned annotation file) over all offered
 observations, the requester summary, the foreground summary paired with the arm's own helper-only control, then per-block
@@ -19,7 +19,7 @@ import json
 from pathlib import Path
 import sys
 
-from . import evaluation, policy_boards as pb
+from . import evaluation, policy_boards as pb, run_layout
 
 METRICS = ("timely_useful_rate_pp", "miss_delta_pp", "p99_delta_ms", "min_slack_treatment_ms")
 SIMPLE_VS_B4 = ("B3-A100", "B3-A200", "B3-A400", "B2", "B5")
@@ -347,6 +347,8 @@ def main(argv=None):
     parser.add_argument("--scoring", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True, help="a new directory (never overwritten)")
     args = parser.parse_args(argv)
+    for name in ("run", "plan", "design", "annotations", "scoring"):          # an old flat path is mapped and printed
+        setattr(args, name, run_layout.resolve_arg(getattr(args, name)))
     plan = json.loads(args.plan.read_text())
     design = json.loads((args.design / "heldout-design.json").read_text())
     report = analyse(args.run, plan, design, evaluation.load_annotations(args.annotations), evaluation.load_scoring(args.scoring))
