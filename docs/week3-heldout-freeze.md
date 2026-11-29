@@ -166,6 +166,82 @@ Pre-declared figures and tables:
 5. **When offloading costs more than it saves:** per condition, each borrowing arm against B0 on timely useful rate and on foreground cost (miss delta, p99 delta). It is stated that offloading did not pay where the arm's timely useful min-max range overlaps or lies below B0's (no gain) while its miss delta or p99 delta range lies entirely above B0's (a cost).
 6. Exclusions, repeats, clock bounds, per-arm digests and the HEAVY and MAIN predicted-versus-measured B4 admission.
 
+## 11. E4 design (issue #4)
+
+E4 is fault evidence, separate from E3, and pre-declared here before any E4 or held-out data. Machine-readable form: `e4-design.json`.
+
+### 11.1 Setup
+
+MAIN foreground and `policy-MAIN.json`; the block 1 offered trace (held-out images, so the Nano and Tiny winners can be scored); one arm per cell, no helper-only controls; a disrupted arm repeats once (section 9). Per-attempt traces on both nodes, plus the proxy trace where the proxy is used. Fault hooks and the proxy are enabled only in E4 arms.
+
+### 11.2 Fault cases and the existing mechanisms that produce them
+
+| Case | What | Mechanism (existing tool) | Parameters and source | Pre-declared "fault produced" expectation |
+| --- | --- | --- | --- | --- |
+| NOM | No fault, baseline for the variants | none | none | none beyond the defaults |
+| OVL | Overload: capacity-limited helper, admission rejection | Helper runtime override `max_pending` | 0, the Week 2/3 catalog value (F7c, P1, VS, VP3): the second request of each burst pair finds the single worker busy and is refused `WORKER_CAPACITY` (OQ8) | helper `admission` refuse `WORKER_CAPACITY` at least once; Pi `rpc_end` `RESOURCE_EXHAUSTED` at least once |
+| UNA | Helper unavailable for the whole arm | Pi fault proxy (`src/fault_proxy.py`) | `refuse_window` 100000 ms on every connection with requester `connect_timeout_ms` 100: `ALWAYS_REFUSE` and `FAST_CONNECT` of the Week 2 catalog (board scenarios F10b, F10c) | Pi `rpc_end` `UNAVAILABLE` at least once; zero helper admissions |
+| DIS | Disconnect after the request reached the helper, every connection | Pi fault proxy | `reset_after` 0 ms: reset 5 ms (the proxy quiet period) after the request is forwarded, below the measured minimum board helper worker time of 23.8 ms, so the reset always precedes the reply (F11 used 30 ms with a 400 ms padded helper) (OQ6) | Pi `rpc_end` `UNAVAILABLE` at least once; at least one helper admission |
+| TMO | Timeout: blackholed connection | Pi fault proxy | `blackhole` on every connection | Pi `rpc_end` `DEADLINE_EXCEEDED` at least once; zero helper admissions |
+| EXP | Expiry: helper work stretched past every cutoff, queued work expires at the queue head | Helper fault hook `after_inference_delay` (`src/faults.py`) | 250 ms on every offer, selected by `request_id` = `deterministic_request_id(wire run ID, schedule index)`; the delay equals the frozen 250 ms deadline, so no delayed request can finish before its cutoff (OQ7) | helper `fault` event `after_inference_delay` at least once; Pi `rpc_end` `DEADLINE_EXCEEDED` at least once |
+
+Cancellation is exercised in every par-nano arm (the requester cancels the remote attempt after a local win; the helper completes the cancelled work, which is the designed losing work), in DIS (the helper sees the call cancelled by the reset and keeps the charged work) and in the E4-W contract cases. Expiry is exercised in EXP and E4-W.
+
+All of these mechanisms exist and passed on the boards in Week 2 (proxy modes, helper hooks, runtime overrides). The policy board driver cannot yet use them in a policy arm: routing the requester through the Pi proxy, helper runtime and requester runtime overrides, and helper fault plans are implementer task T8 (size L). No new fault type is introduced.
+
+### 11.3 Arms (22, in this order)
+
+1. seq-nano and par-nano under each case, as pairs: NOM (seq first), OVL (par first), UNA (seq first), DIS (par first), TMO (seq first), EXP (par first). Names `e4-<case>-seq-nano` and `e4-<case>-par-nano-wr`.
+2. B1 (remote only, no fallback) and B5 (remote first, with the local Tiny fallback) under OVL, UNA, DIS, TMO and EXP (OQ8). Names `e4-<case>-B1`, `e4-<case>-B5`.
+
+Every E4 arm also carries the Week 2 checker and the Week 3 policy and foreground invariants unchanged, `offers` 240 and the foreground job count. Non-parallel arms keep the default `unobserved_send` expectation of 0.
+
+### 11.4 The prospective par-nano expectation (owner-approved, defined here)
+
+**Rule name** `withdrawn_after_local_win`, expectation key `unobserved_send_rule`, implemented in `src/policy_check.py` (the Week 2 `trace_check.py` stays unchanged).
+
+**Evidence fields.**
+
+- Helper trace: `waiter_end` with `request_id`, `attempt_number`, `outcome`.
+- Pi trace: `run_start` with `role` and `policy`; `rpc_start` with `request_id`, `attempt_number`; `rpc_end` with `request_id`, `attempt_number`, `status`, `requester_cancelled`, `event_seq`; `result_validation` with `request_id`, `route`, `committed`, `event_seq`; `app_terminal` with `request_id`, `reason`, `winner_route`.
+
+**Definition.**
+
+- U, the unobserved sends: keys (request ID, attempt number) with a helper `waiter_end` `outcome=sent_ok`, a Pi `rpc_start`, and no Pi `rpc_end` with status `OK` (exactly the set `trace_check.check_join` counts). A `sent_ok` with no Pi attempt stays a join violation.
+- W, the attempts withdrawn after the local result won: keys whose Pi `rpc_end` has `status=CANCELLED` and `requester_cancelled=true`, whose request has a `result_validation` with `committed=true` and `route=local` whose `event_seq` is below that `rpc_end`'s, and whose `app_terminal` has `reason=SUCCESS` and `winner_route=local`.
+- **Pass if and only if U is a subset of W.** The allowance is therefore at most the number of withdrawn attempts, and every unobserved send not explained by a withdrawal is a violation. When the rule passes, only the `unobserved_send` expectation failure of `trace_check` is cleared; every other violation stands.
+- `check.json` gains `par_withdrawal`: `unobserved_send` (size of U), `explained` (U and W), `unexplained` (U minus W, with the keys), `withdrawn_after_local_win` (size of W).
+
+**Scope, so sequential arms stay at 0.** The rule applies only when the Pi `run_start.policy` is `par-nano`. The key on any other policy is a violation (`unobserved_send_rule_not_applicable`), and it cannot be combined with `unobserved_send` or `unobserved_send_max`. The driver writes the key only for the E4 `-par-nano-wr` arms. seq-nano, B0 to B5 and the Week 2 modes keep the default expectation of 0, unchanged.
+
+**Unit tests** (in `tests/test_policy_check.py`, synthetic traces):
+
+1. par-nano, three unobserved sends, all withdrawn after a local win: pass, explained 3, unexplained 0.
+2. par-nano, one unobserved send whose `rpc_end` is `DEADLINE_EXCEEDED`: fail, unexplained 1.
+3. par-nano, `CANCELLED` but `requester_cancelled` false or absent: fail.
+4. par-nano, `CANCELLED` with `requester_cancelled` but the committed winner is remote: fail.
+5. par-nano, `CANCELLED` with `requester_cancelled` but no commit (`ALL_ROUTES_FAILED`): fail.
+6. par-nano, the local commit's `event_seq` is after the cancelled `rpc_end`: fail.
+7. par-nano, withdrawals present and no unobserved send: pass, all counts 0 except W.
+8. par-nano with explained and unexplained sends mixed: fail, the unexplained keys listed.
+9. par-nano, a helper `sent_ok` with no Pi `rpc_start`: the join violation is still reported.
+10. seq-nano with one unobserved send, with the key: fail as not applicable; without the key: fail on the default 0, as before.
+11. B1 with the key: fail as not applicable.
+12. Combining the key with `unobserved_send` or `unobserved_send_max`: rejected.
+13. The CLI writes the `par_withdrawal` block to `check.json`.
+
+A read-only check (QA, not a unit test) runs the new checker over the four retained calibration attempts and must report explained 33, 30, 20 and 41 with unexplained 0, matching the published diagnosis. Those four attempts (`b1-par-nano`, `-a1`, `-a2`, `-a3`) **stay excluded as recorded**: they are never relabelled, re-checked into evidence or paired.
+
+**Order of work.** The rule, its tests and the driver change are committed and pushed to `origin/feat/3-heldout-and-fault-runs` before the deployment revision is cut (gate G1), so the whole session, including the first par-nano arm `e4-nom-par-nano-wr`, runs on a revision that has it. Every new par-nano arm carries the label "par-nano under the prospective withdrawal rule (new arm, separately labelled)".
+
+### 11.5 E4-W: helper-level contract cases
+
+The checkpoint's E4 cases 1 to 3 (cancel then attach before expiry, the completion and publication expiry boundary, replay within retention and no replay after expiry) are the Week 2 board scenarios F2, F3, F4, F13, F14 and F22, which passed on the boards at `ef30efa`. They are rerun once at the held-out revision through `acceptance boards --only F2,F3,F4,F13,F14,F22` as regression evidence, after the policy-level arms (OQ10).
+
+### 11.6 E4 reporting
+
+Per arm: every terminal reason over offered, the per-attempt status table (statuses, status sources, retries, dispositions including `ATTACHED`), fallback rate and winner route and model, timely valid and timely useful (frozen scoring), success and terminal-failure latency, helper refusals by reason, queue bounds against the limits, queue expiries, cancellations and withdrawals, losing work on the Pi and the Jetson (count and service ms), unobserved sends (explained and unexplained for par arms) and the foreground outcomes (descriptive; there is no control). Per case: seq-nano against par-nano (useful rate, winner shares, losing work, terminal-failure latency) and B1 against B5. One repeat, no significance claims.
+
 ## 12. Open questions (recommendation applied, confirm at gate G0)
 
 | ID | Question | Applied recommendation | Alternative |
@@ -175,6 +251,11 @@ Pre-declared figures and tables:
 | OQ3 | Which held-out images each block offers (240 offers, 300 images) | Rotation by block, so all 300 are used; identical within a block for all arms and both conditions | The same first 240 in every block (pure repeats, 60 images never offered) |
 | OQ4 | Foreground input images | The calibration three-image set (IDs 1 to 3), unchanged from calibration | Held-out images in the foreground too |
 | OQ5 | MAIN uses the frozen pooled FG_E 54 while HEAVY uses a per-regime value | Keep 54 (OD4 freezes the calibration package; board-calibrated) | Per-regime 56 for MAIN (B4-onnx stays 30) |
+| OQ6 | DIS reset delay | 0 ms (reset always precedes the reply) | 30 ms (F11's board-verified value; a reply can race the reset, which could fail an arm on an unexplained unobserved send) |
+| OQ7 | EXP delay and selection | 250 ms on every offer | 250 ms on the second request of each burst pair only |
+| OQ8 | E4 overload mechanism and the B policies under faults | `max_pending` 0; B1 and B5 | Offered 16/s (the Week 1 approved stress rate); B2 and B4 as well (+10 arms) |
+| OQ9 | E4 condition and images | MAIN and the block 1 held-out trace | The calibration images |
+| OQ10 | Include E4-W (Week 2 contract cases) | Include, after the policy-level arms | Leave out |
 | OQ11 | The runtime profile keeps its internal `test-provisional` label | Keep the bytes identical to calibration | Relabel `approved` (new digest) |
 
 ## 13. Not approved and not run
@@ -190,6 +271,7 @@ Design folder `runs/week3-heldout-design-20261129T090515Z/` (private). Reproduce
 | File | SHA-256 |
 | --- | --- |
 | `heldout-design.json` | `14f05325b0e7f4f30dc2fb9e511d68904d7d0c80c0797e5200512b8f4b16c52f` |
+| `e4-design.json` | `38ea0f71f380070b06d2736d38c69e6d1288e5cc9067e60b195f8a5d9a43083b` |
 | `run-order.json` | `796820ead6885ae2451b4c8ed0f53fde5d7d98087199a18450b641d26807ec19` |
 | `arm-policies.json` | `290f4e0377c9cf9b01ec9bebd44b887fdfea0c6c6d202b630749d1ead2446389` |
 | `policy-MAIN.json` | `528defde6bd422ae185142666082aa6421e6a6c497846b23c377e5194cd25b09` |
