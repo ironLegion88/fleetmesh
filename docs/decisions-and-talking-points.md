@@ -146,3 +146,13 @@ A running record of owner decisions with the options considered and the reasons,
 - **OD3, analysis rules.** Per-repeat paired deltas in percentage points with their mean and min-max over at least 3 repeats, no significance claims, and disrupted arms excluded and repeated once as `-aN` with the exclusions reported.
 - **OD5, outage behaviour.** Keep the tested Week 2 behaviour, so no code change.
 - **Talking point.** Approving a calibration package while leaving the freeze open lets the board stage run without turning any provisional number into a result.
+
+## Week 3 board run approvals, values and stages (29 Nov)
+
+- **Approved, all provisional.** Nothing is frozen and OD4 stays open. The owner approved OD1 (the recommended parameter package) with the extra values below, OD2 with the seeds and threshold, OD3, OD5, the B4 arms and the stage list for the board run.
+- **Extra OD1 values.** E3 57 ms; base B3 allowance 200 ms; state port 50071; stale-arm pause 10 s to 20 s into the arm; clock timing margin 100 ms plus a 10 s after-phase; B-1 smoke on the main regime; Nano estimate 55 ms.
+- **OD2 seeds and threshold.** Split seeds 20261129 (calibration) and 20261130 (held-out). The C4 score threshold 0.35 is recorded as the approved proposal for the calibration split, not as a frozen setting.
+- **OD3 and OD5.** Paired deltas with mean and min-max, disrupted arms excluded and repeated once as `-a1`. The tested outage behaviour stays, with no code change.
+- **B4 arms.** The primary B4 arm uses the derived values. A labelled ONNX-only sensitivity arm (foreground estimate 30 ms) is always reported next to it, never in place of it.
+- **Stages.** B-0, B-2, B-2S, B-3, B-1 and B-4 with `--budget-min 135`; the run is resumable.
+- **Talking point.** The board numbers from this run are calibration only and measured at one repeat, so they carry no significance claims and are not held-out results.
