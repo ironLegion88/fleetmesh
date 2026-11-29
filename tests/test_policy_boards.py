@@ -166,6 +166,17 @@ class StandInTests(unittest.TestCase):
             self.assertNotIn("10.9.9.9", private)
             self.assertNotIn("secret-key", private)
 
+    def test_the_stand_in_ledger_grows_with_a_real_plans_offers_so_its_preflight_matches_a_board_run(self):
+        plan = pb.standin_plan()
+        self.assertEqual(pb.standin_runtime(plan)["helper"]["dedup_max_keys"], pb.ps.FIXTURE_RUNTIME["helper"]["dedup_max_keys"])
+        plan["window_s"] = 30                                              # 240 offers per arm
+        config = pb.standin_runtime(plan)
+        self.assertEqual(config["helper"]["dedup_max_keys"], 480)
+        self.assertEqual(pb.ps.FIXTURE_RUNTIME["helper"]["dedup_max_keys"], 64)    # the shared fixture is not edited
+        facts = {"pi_revision": "r" * 40, "jetson_revision": "r" * 40, "pi_config_sha256": "d" * 64,
+                 "jetson_config_sha256": "d" * 64, "pi_policy_sha256": "e" * 64, "jetson_policy_sha256": "e" * 64}
+        self.assertEqual(pb.evaluate_board_preflight(facts, {"revision": "r" * 40}, plan, pb.expand_plan(plan), config, True), [])
+
     def test_template_plan_cannot_run_and_expansion_alternates_pair_order(self):
         template = json.loads((Path(__file__).parent.parent / "configs" / "week3-board-plan.template.json").read_text())
         self.assertTrue(pb.validate_plan(template))

@@ -558,6 +558,14 @@ def standin_plan():
                        {"id": "B-1", "kind": "smoke", "policies": ["B1"]}]}
 
 
+def standin_runtime(plan):
+    """The stand-in's fixture runtime profile, with the helper dedup ledger raised to twice the plan's offers per arm
+    when the fixture's is smaller, so a real plan's 30 s arms pass the same dedup preflight a board run does."""
+    config = copy.deepcopy(ps.FIXTURE_RUNTIME)
+    config["helper"]["dedup_max_keys"] = max(config["helper"]["dedup_max_keys"], 2 * len(plan_offsets(plan)))
+    return config
+
+
 def redacted(deployment, path):
     out = {k: deployment[k] for k in REDACTED_KEYS if k in deployment}
     out["deployment_file_sha256"] = sha256_file(path)
@@ -569,7 +577,7 @@ def build_env(args, deployment, plan, rundir, stand_in):
     detector = "fake" if stand_in else "tiny"
     if stand_in:
         workspace = build_workspace(rundir / "workspace")
-        env = Env(name=rundir.name, rundir=rundir, make_pi=LocalHost, make_jet=LocalHost, base_config=ps.FIXTURE_RUNTIME,
+        env = Env(name=rundir.name, rundir=rundir, make_pi=LocalHost, make_jet=LocalHost, base_config=standin_runtime(plan),
                   revision=deployment["revision"], detector="fake", dataset=workspace, pi_root=workspace["root"],
                   jet_root=workspace["root"], ready_timeout=60, run_timeout=180)
         env.fake_device = True
@@ -681,7 +689,7 @@ def dry_run(args, deployment, plan, specs, stand_in):
         env = type("E", (), {})()
         env.name, env.rundir = "dry", Path("dry")
         env.make_pi = env.make_jet = lambda sdir: DryHost(f"dry/{sdir.name}")
-        for key, value in dict(base_config=ps.FIXTURE_RUNTIME if stand_in else json.loads(
+        for key, value in dict(base_config=standin_runtime(plan) if stand_in else json.loads(
                 Path(deployment["config"]).read_text()), revision=deployment["revision"],
                 detector="fake" if stand_in else "tiny", python_pi="python", python_jet="python", bind="127.0.0.1",
                 pi_ip="127.0.0.1", target_ip="127.0.0.1", policy_base=plan["policy"], fake_device=False,
@@ -745,7 +753,7 @@ def cmd_boards(args, facts_fn=None):
     if facts_fn is not None:
         facts = facts_fn(env, deployment, plan, rundir)
     elif stand_in:
-        digest = hashlib.sha256(json.dumps(ps.FIXTURE_RUNTIME, indent=1).encode()).hexdigest()
+        digest = hashlib.sha256(json.dumps(standin_runtime(plan), indent=1).encode()).hexdigest()
         policy_digest = hashlib.sha256(json.dumps(plan["policy"], indent=1).encode()).hexdigest()
         facts = {"pi_revision": deployment["revision"], "jetson_revision": deployment["revision"], "stand_in": True,
                  "pi_config_sha256": digest, "jetson_config_sha256": digest, "pi_policy_sha256": policy_digest,
