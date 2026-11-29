@@ -10,6 +10,8 @@ from pathlib import Path
 
 from fleetmesh import reproduce as R
 
+from layout_fixture import make_runs
+
 
 def write_jsonl(path, rows, encoding="utf-8"):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -221,6 +223,68 @@ class WholeTool(unittest.TestCase):
                 code = R.main(["--evidence-root", str(root), "--out-dir", str(root / "week1-x" / "reproduce")])
             self.assertEqual(code, 2)
             self.assertFalse((root / "week1-x" / "reproduce").exists())
+
+
+class GroupedRoot(unittest.TestCase):
+    """The tool finds its inputs by run ID in a grouped root and in the flat twin, and reports the same sources."""
+
+    def roots(self, tmp):
+        flat, grouped = Path(tmp) / "flat", Path(tmp) / "grouped"
+        make_runs(flat, grouped=False)
+        make_runs(grouped, grouped=True)
+        return flat, grouped
+
+    def test_need_and_rel_work_in_both_layouts_and_agree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            flat, grouped = self.roots(tmp)
+            name = "week1-load-pilot-20261126T214615Z"
+            for root in (flat, grouped):
+                ev = R.Evidence(root)
+                path = ev.need(name, "sub", "data.txt")
+                self.assertEqual(path.read_text(), f"data of {name}\n")
+                self.assertEqual(ev.rel(path), f"{name}/sub/data.txt")
+            self.assertEqual(R.Evidence(grouped).need(name), grouped / "foundations" / "load" / name)
+            with self.assertRaises(R.MissingEvidence):
+                R.Evidence(grouped).need("week1-nothing-20261126T000000Z")
+            with self.assertRaises(R.MissingEvidence):
+                R.Evidence(grouped).need(name, "absent.json")
+
+    def test_a_saved_flat_clock_path_maps_into_a_group(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, grouped = self.roots(tmp)
+            name = "week1-load-pilot-20261126T214615Z"
+            saved = r"D:\Ashoka\Final Project\fleetmesh\runs" + "\\" + name + r"\sub\data.txt"
+            self.assertEqual(R.resolve_clock_path(saved, Path("/elsewhere"), grouped), grouped / "foundations/load" / name / "sub/data.txt")
+            doubled = saved.replace(chr(92), chr(92) * 2)
+            self.assertEqual(R.resolve_clock_path(doubled, Path("/elsewhere"), grouped), grouped / "foundations/load" / name / "sub/data.txt")
+            self.assertEqual(R.resolve_clock_path("pi.jsonl", grouped / "x", grouped), grouped / "x" / "pi.jsonl")
+
+    def test_the_output_guard_allows_a_new_run_in_the_reproduction_group(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, grouped = self.roots(tmp)
+            self.assertFalse(R.inside_evidence(grouped, grouped / "reproduction" / "reproduce-20261201T000000Z"))
+            self.assertFalse(R.inside_evidence(grouped, Path(tmp) / "elsewhere"))
+            run = grouped / "foundations" / "load" / "week1-load-pilot-20261126T214615Z"
+            for refused in (run, run / "reproduce", grouped, grouped / "foundations", grouped / "foundations" / "load",
+                            grouped / "reproduction"):
+                self.assertTrue(R.inside_evidence(grouped, refused), refused)
+
+    def test_main_refuses_a_group_folder_and_a_run_in_a_grouped_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, grouped = self.roots(tmp)
+            run = grouped / "foundations" / "load" / "week1-load-pilot-20261126T214615Z"
+            for target in (grouped / "foundations" / "load", run / "reproduce", grouped):
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(R.main(["--evidence-root", str(grouped), "--out-dir", str(target)]), 2)
+
+    def test_a_grouped_root_without_evidence_reports_it_missing_and_writes_to_a_new_group_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, grouped = self.roots(tmp)
+            out = grouped / "reproduction" / "reproduce-20261201T000000Z"
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = R.main(["--evidence-root", str(grouped), "--out-dir", str(out)])
+            self.assertEqual(code, 1)                       # the synthetic runs lack the real IDs
+            self.assertTrue((out / "reproduction.json").is_file())
 
 
 def tree_hashes(root):

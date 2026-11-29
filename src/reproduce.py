@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import clock_qualification, profile_summary
+from . import clock_qualification, profile_summary, run_layout
 
 TOOL_VERSION = 1
 IDS = {
@@ -86,14 +86,17 @@ class Evidence:
         self.root = Path(root)
 
     def need(self, *parts):
-        path = self.root.joinpath(*parts)
+        """A file or folder of the run named by `parts[0]`, found through the run layout (grouped or flat)."""
+        base = run_layout.locate(self.root, parts[0]) or self.root / parts[0]
+        path = base.joinpath(*parts[1:])
         if not path.exists():
             raise MissingEvidence(f"missing evidence: {path}")
         return path
 
     def rel(self, path):
+        """The path relative to the run's parent (`<run ID>/...`), the same in a flat and a grouped root."""
         try:
-            return Path(path).relative_to(self.root).as_posix()
+            return run_layout.rel_from_run(self.root, path)
         except ValueError:
             return str(path)
 
@@ -408,10 +411,9 @@ def resolve_clock_path(raw, base, root):
     text = str(raw).replace("\\", "/")
     if re.match(r"^[A-Za-z]:/", text) or text.startswith("/"):
         parts = text.split("/")
-        indexes = [i for i, p in enumerate(parts) if p.lower() == "runs"]
-        if not indexes:
+        if not any(p.lower() == "runs" for p in parts):
             raise MissingEvidence(f"cannot map the saved path {raw} under the evidence root")
-        return root.joinpath(*parts[indexes[-1] + 1:])
+        return run_layout.relocate(text, root, strict_root=True)      # the run's current folder, grouped or flat
     return base / text
 
 
@@ -1069,6 +1071,22 @@ def render_console(report, width=34):
     return "\n".join(out)
 
 
+def inside_evidence(root, out_dir):
+    """True when `out_dir` is the root, a group folder, or an existing run directory or a place inside one."""
+    try:
+        out_dir.relative_to(root)
+    except ValueError:
+        return False
+    if out_dir == root:
+        return True
+    layout = run_layout.load(root)
+    rel = out_dir.relative_to(root).as_posix()
+    if layout and (run_layout.group_matches(layout, rel) or run_layout.is_container(layout, rel)):
+        return True                                    # a group folder, even one with no run in it yet
+    group, name, _ = run_layout.split(root, out_dir)
+    return (root / group / name).exists()
+
+
 def default_root():
     here = Path(__file__).resolve().parents[1]
     sibling = here.parent / "fleetmesh" / "runs"
@@ -1104,18 +1122,15 @@ def main(argv=None):
     sibling = here.parent / "fleetmesh-wt-presentation"
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--evidence-root", type=Path, default=None, help="directory holding the run directories (default: main checkout runs/)")
-    parser.add_argument("--out-dir", type=Path, default=None, help="where to write reproduction.json and .md (default runs/reproduce-<UTC>)")
+    parser.add_argument("--out-dir", type=Path, default=None,
+                        help="where to write reproduction.json and .md (default runs/reproduction/reproduce-<UTC>)")
     parser.add_argument("--report-data", type=Path, default=None, help="report/data.json to compare against (auto-detected when present)")
     parser.add_argument("--deck-data", type=Path, default=None, help="deck data/results.json to compare against (auto-detected when present)")
     args = parser.parse_args(argv)
     root = (args.evidence_root or default_root()).resolve()
     started = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out_dir = (args.out_dir or (here / "runs" / f"reproduce-{started}")).resolve()
-    try:
-        inside = out_dir.relative_to(root)
-    except ValueError:
-        inside = None
-    if inside is not None and len(inside.parts) >= 1 and (root / inside.parts[0]).exists():
+    out_dir = (args.out_dir or run_layout.new_run_path(here / "runs", "reproduce", stamp=started)).resolve()
+    if inside_evidence(root, out_dir):
         print(f"refusing to write inside the evidence root: {out_dir}", file=sys.stderr)
         return 2
     report_data, report_path = load_optional(args.report_data, sibling / "report" / "data.json")
