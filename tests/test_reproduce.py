@@ -8,7 +8,7 @@ import unittest
 import uuid
 from pathlib import Path
 
-from fleetmesh import reproduce as R
+from fleetmesh import reproduce as R, run_layout
 
 from layout_fixture import make_runs
 
@@ -315,24 +315,32 @@ class NoWritesIntoEvidence(unittest.TestCase):
 REAL = R.default_root()
 
 
-@unittest.skipUnless((REAL / R.IDS["load"]).exists() and (REAL / R.IDS["week2"][0]).exists(),
-                     "saved evidence is not present (ignored, local only)")
+def evidence_present():
+    """The saved evidence is local only. Skip when the root is missing or empty, never because runs moved into groups."""
+    return REAL.is_dir() and any(REAL.iterdir())
+
+
+@unittest.skipUnless(evidence_present(), "saved evidence is not present (ignored, local only)")
 class RealEvidence(unittest.TestCase):
     def test_no_file_under_any_week2_run_changes(self):
-        runs = sorted(REAL.glob("week2-*"))
+        runs = [p for p in run_layout.iter_runs(REAL, "week2-") if p.is_dir()]
+        self.assertGreaterEqual(len(runs), 40)
         before = {str(d): tree_hashes(d) for d in runs}
-        before_top = sorted(p.name for p in REAL.iterdir())
+        before_top = [(e.group, e.name) for e in run_layout.iter_entries(REAL)]
         R.run(REAL)
         self.assertEqual({str(d): tree_hashes(d) for d in runs}, before)
-        self.assertEqual(sorted(p.name for p in REAL.iterdir()), before_top)
+        self.assertEqual([(e.group, e.name) for e in run_layout.iter_entries(REAL)], before_top)
 
     def test_real_evidence_is_complete_and_unchanged(self):
-        before = {p: p.stat().st_mtime_ns for p in REAL.glob("week1-load-pilot-*/*.json")}
+        pilots = [p for p in run_layout.iter_runs(REAL, "week1-load-pilot-") if p.is_dir()]
+        files = [f for p in pilots for f in p.glob("*.json")]
+        self.assertTrue(files, "no load pilot summaries found")
+        before = {f: f.stat().st_mtime_ns for f in files}
         report = R.run(REAL)
         counts = report.counts()
         self.assertNotIn("MISSING", counts, [r["claim"] for r in report.rows if r["status"] == "MISSING"])
         self.assertGreater(counts.get("PASS", 0), 250)
-        self.assertEqual({p: p.stat().st_mtime_ns for p in REAL.glob("week1-load-pilot-*/*.json")}, before)
+        self.assertEqual({f: f.stat().st_mtime_ns for f in files}, before)
         by_id = {r["id"]: r for r in report.rows}
         self.assertNotIn("MISMATCH", counts, [r["claim"] for r in report.rows if r["status"] == "MISMATCH"])
         self.assertEqual(by_id["warm.pi.tiny.t4.CPU.service.p50"]["status"], "PASS")
