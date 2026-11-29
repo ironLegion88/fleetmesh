@@ -5,7 +5,8 @@
 and writes one `check.json`. The Week 2 module is unchanged; this one is applied per `run_start.policy` and
 `run_start.guard`. Expectation keys used here: `guard_pairing_override` (a deliberate reference arm, for example the
 B3 requester rule with the common helper guard), `foreground_jobs` (the schedule length) and `foreground_scripted`
-(a canned-snapshot monitor with no jobs).
+(a canned-snapshot monitor with no jobs), and `unobserved_send_rule: withdrawn_after_local_win` (par-nano only: an
+unobserved send is allowed exactly when its attempt was withdrawn after the local result won; see `apply_unobserved_rule`).
 """
 
 import argparse
@@ -179,26 +180,109 @@ def check_policy(pi=None, jetson=None, foreground=None, expect=None):
     return out
 
 
+UNOBSERVED_RULES = ("withdrawn_after_local_win",)
+RULE_POLICY = "par-nano"
+
+
+def _key(event):
+    return (event.get("request_id"), event.get("attempt_number"))
+
+
+def withdrawn_after_local_win(pi):
+    """W: the attempts the requester withdrew after the local result won. Keys (request ID, attempt number) whose Pi
+    `rpc_end` has status CANCELLED with `requester_cancelled` true, whose request has a committed local
+    `result_validation` with an `event_seq` below that `rpc_end`'s, and whose `app_terminal` is SUCCESS won by local."""
+    local_commit = defaultdict(list)
+    for e in pi:
+        if e.get("event_type") == "result_validation" and e.get("committed") is True and e.get("route") == "local":
+            local_commit[e.get("request_id")].append(e.get("event_seq"))
+    won = {e.get("request_id") for e in pi if e.get("event_type") == "app_terminal"
+           and e.get("reason") == "SUCCESS" and e.get("winner_route") == "local"}
+    out = {}
+    for e in pi:
+        if (e.get("event_type") == "rpc_end" and e.get("status") == "CANCELLED" and e.get("requester_cancelled") is True
+                and e.get("request_id") in won and e.get("event_seq") is not None
+                and any(s is not None and s < e["event_seq"] for s in local_commit.get(e.get("request_id"), ()))):
+            out[_key(e)] = e
+    return out
+
+
+def apply_unobserved_rule(report, pi, jetson, expect):
+    """Apply the owner-approved prospective par-nano rule (`unobserved_send_rule: withdrawn_after_local_win`) to a
+    `trace_check` report in place and return the extra policy violations. U, the unobserved sends, must be a subset of
+    W, the withdrawn attempts; only then is the `unobserved_send` expectation failure cleared. Any other policy keeps
+    the default expectation of 0, and the key is refused there. Raises ValueError for an unknown rule name or for the
+    key combined with `unobserved_send` or `unobserved_send_max`."""
+    rule = expect.get("unobserved_send_rule")
+    if rule is None:
+        return []
+    if rule not in UNOBSERVED_RULES:
+        raise ValueError(f"unknown unobserved_send_rule {rule!r}; known: {UNOBSERVED_RULES}")
+    clash = [k for k in ("unobserved_send", "unobserved_send_max") if k in expect]
+    if clash:
+        raise ValueError(f"unobserved_send_rule cannot be combined with {clash}")
+    policy = _start(pi).get("policy")
+    if policy != RULE_POLICY:
+        return [{"rule": "unobserved_send_rule_not_applicable",
+                 "message": f"unobserved_send_rule {rule!r} applies to {RULE_POLICY} only, not {policy!r}"}]
+    unobserved = {(u["request_id"], u["attempt_number"]) for u in report.get("unobserved_send", [])}
+    withdrawn = withdrawn_after_local_win(pi)
+    explained, unexplained = unobserved & set(withdrawn), unobserved - set(withdrawn)
+    starts = {_key(e): e for e in pi if e.get("event_type") == "rpc_start"}
+    sends = {_key(e): e for e in jetson if e.get("event_type") == "waiter_end" and e.get("outcome") == "sent_ok"}
+    report["par_withdrawal"] = {
+        "rule": rule, "unobserved_send": len(unobserved), "explained": len(explained),
+        "unexplained": [{"request_id": r, "attempt_number": n} for r, n in sorted(unexplained, key=str)],
+        "withdrawn_after_local_win": len(withdrawn),
+        "diagnostic_not_a_pass_criterion": [
+            {"request_id": r, "attempt_number": n,
+             "pi_attempt_ms_at_cancel": round((withdrawn[(r, n)]["monotonic_ns"] - starts[(r, n)]["monotonic_ns"]) / 1e6, 3)
+             if (r, n) in starts and "monotonic_ns" in withdrawn[(r, n)] and "monotonic_ns" in starts[(r, n)] else None,
+             "helper_send_check_ns": sends.get((r, n), {}).get("send_check_ns")}
+            for r, n in sorted(explained, key=str)]}
+    if unexplained:
+        return [{"rule": "unobserved_send_unexplained",
+                 "message": f"{len(unexplained)} unobserved send(s) not withdrawn after a local win: "
+                            + ", ".join(f"{r} attempt {n}" for r, n in sorted(unexplained, key=str)[:5])}]
+    for result in report.get("expectations", []):
+        if result.get("expect") == "unobserved_send" and not result.get("ok"):
+            result.update(ok=True, cleared_by=rule)
+    report["violations"] = [v for v in report["violations"]
+                            if not (v["rule"] == "expectation" and '"unobserved_send"' in v["message"])]
+    report["pass"] = not report["violations"]
+    return []
+
+
+def full_report(pi, jetson, foreground=None, expect=None, proxy=None):
+    """The Week 2 report plus the policy, guard, parallel and foreground rules (what the CLI writes)."""
+    expect = expect or {}
+    report = trace_check.check(pi, jetson, proxy, expect)
+    limit = expect.get("unobserved_send_max")       # a cross-clock late result is allowed, within this bound
+    if limit is not None and report["counts"].get("unobserved_send", 0) <= limit:
+        report["violations"] = [v for v in report["violations"]
+                                if not (v["rule"] == "expectation" and '"unobserved_send"' in v["message"])]
+        report["pass"] = not report["violations"]
+    extra = apply_unobserved_rule(report, pi, jetson, expect) + check_policy(pi, jetson, foreground, expect)
+    report["policy_violations"] = extra
+    report["pass"] = report["pass"] and not extra
+    return report
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Week 2 checker plus Week 3 policy and foreground invariants")
     parser.add_argument("--pi", type=Path, required=True)
     parser.add_argument("--jetson", type=Path, required=True)
     parser.add_argument("--foreground", type=Path)
+    parser.add_argument("--proxy", type=Path)
     parser.add_argument("--expect", type=Path)
     parser.add_argument("--out", type=Path, default=Path("check.json"))
     args = parser.parse_args(argv)
     expect = json.loads(args.expect.read_text()) if args.expect else {}
     pi, jetson = trace_check.load(args.pi), trace_check.load(args.jetson)
     foreground = trace_check.load(args.foreground) if args.foreground else None
-    report = trace_check.check(pi, jetson, None, expect)
-    limit = expect.get("unobserved_send_max")       # a cross-clock late result is allowed, within this bound
-    if limit is not None and report["counts"].get("unobserved_send", 0) <= limit:
-        report["violations"] = [v for v in report["violations"]
-                                if not (v["rule"] == "expectation" and '"unobserved_send"' in v["message"])]
-        report["pass"] = not report["violations"]
-    extra = check_policy(pi, jetson, foreground, expect)
-    report["policy_violations"] = extra
-    report["pass"] = report["pass"] and not extra
+    proxy = trace_check.load(args.proxy) if args.proxy else None
+    report = full_report(pi, jetson, foreground, expect, proxy)
+    extra = report["policy_violations"]
     args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     print(f"{'PASS' if report['pass'] else 'FAIL'}: {len(report['violations'])} + {len(extra)} violation(s) -> {args.out}")
     return 0 if report["pass"] else 1
