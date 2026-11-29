@@ -296,6 +296,15 @@ def local_digests(deployment, plan):
             hashlib.sha256(json.dumps(plan["policy"], indent=1).encode()).hexdigest())
 
 
+def chrony_reference_id(text):
+    """The `Reference ID` hex word of `chronyc tracking` output, or None."""
+    for line in (text or "").splitlines():
+        if line.startswith("Reference ID") and ":" in line:
+            words = line.split(":", 1)[1].split()
+            return words[0] if words else None
+    return None
+
+
 def collect_board_facts(env, deployment, plan, rundir):
     """Facts only the boards can give (ssh). Written but not run against hardware."""
     from .acceptance import collect_facts
@@ -313,8 +322,8 @@ def collect_board_facts(env, deployment, plan, rundir):
              "b=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);b.sendto(b'x',a.getsockname());a.settimeout(2);print(a.recv(4)==b'x')")
     rc, out, _ = jet.run([env.python_jet, "-c", probe])
     facts["udp_probe_ok"] = rc == 0 and out.strip() == "True"
-    rc, out, _ = pi.run(["chronyc", "-n", "tracking"])
-    facts["chrony_reference_id"] = out.split("Reference ID")[1].split(":")[1].split()[0] if rc == 0 and "Reference ID" in out else None
+    rc, out, _ = jet.run(["chronyc", "-n", "tracking"])           # the Jetson is the local reference (7F7F0101); the Pi's own ID names the Jetson address
+    facts["chrony_reference_id"] = chrony_reference_id(out) if rc == 0 else None
     facts["foreground_providers"] = facts.get("session_providers")
     facts["local_config_sha256"], _ = local_digests(deployment, plan)
     return facts

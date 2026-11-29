@@ -146,6 +146,36 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(pb.evaluate_board_preflight(self.facts, self.deployment, self.plan, self.specs, profile, True), [])
 
 
+class ChronyReferenceTests(unittest.TestCase):
+    """Board readbacks of 29 Nov: the Jetson is the local reference (7F7F0101) and the Pi's own ID is the Jetson address."""
+    JETSON = "Reference ID    : 7F7F0101 ()\nStratum         : 10\n"
+    PI = "Reference ID    : C0A83214 (192.168.50.20)\nStratum         : 11\n"
+
+    def test_parser_reads_the_reference_word(self):
+        self.assertEqual(pb.chrony_reference_id(self.JETSON), "7F7F0101")
+        self.assertEqual(pb.chrony_reference_id(self.PI), "C0A83214")
+        self.assertIsNone(pb.chrony_reference_id(""))
+        self.assertIsNone(pb.chrony_reference_id("Stratum : 10"))
+
+    def test_facts_take_the_reference_from_the_jetson(self):
+        class Host:
+            def __init__(self, tracking):
+                self.tracking = tracking
+
+            def run(self, argv, timeout=60):
+                if argv[:2] == ["chronyc", "-n"]:
+                    return 0, self.tracking, ""
+                return 0, "", ""
+        env = SimpleNamespace(make_pi=lambda d: Host(ChronyReferenceTests.PI), make_jet=lambda d: Host(ChronyReferenceTests.JETSON),
+                              python_jet="python")
+        deployment = {"pi": {"config_path": "c", "policy_path": "p", "nano_path": "n"},
+                      "jetson": {"config_path": "c", "policy_path": "p"}, "throttled_query": "vcgencmd get_throttled"}
+        from unittest import mock
+        with mock.patch("fleetmesh.acceptance.collect_facts", return_value={}),                 mock.patch.object(pb, "local_digests", return_value=(None, None)):
+            facts = pb.collect_board_facts(env, deployment, {}, Path("."))
+        self.assertEqual(facts["chrony_reference_id"], "7F7F0101")
+
+
 class StandInTests(unittest.TestCase):
     def test_stand_in_run_completes_on_loopback(self):
         with tempfile.TemporaryDirectory() as tmp:
