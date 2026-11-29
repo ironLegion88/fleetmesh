@@ -8,13 +8,16 @@ This module holds the resolver (`locate`, `relocate`, `resolve_arg`), the creato
 the generated index, and the layout commands (`python -m fleetmesh.run_layout --help`).
 """
 import argparse
+import csv
 import fnmatch
 import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import time
 from collections import namedtuple
 from datetime import datetime, timezone
 from pathlib import Path
@@ -643,6 +646,352 @@ def diff_manifests(a, b, ignore_parent=False):
     return [f"only in {a}: {r}" for r in sorted(left - right)] + [f"only in {b}: {r}" for r in sorted(right - left)]
 
 
+# ---------------------------------------------------------------- migrate and undo
+
+def read_moves(manifest, root=None):
+    """The migration manifest (moves.tsv): `[(entry, action, old_rel, new_rel)]`, paths relative to `runs/`."""
+    def rel(text):
+        text = text.strip().replace("\\", "/")
+        return text[len("runs/"):] if text.startswith("runs/") else text
+    with open(manifest, encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle, delimiter="\t"))
+    out = []
+    for row in rows:
+        action = row["action"].strip()
+        out.append((row["entry"], action, rel(row["old_path"]) if action == "MOVE" else row["entry"],
+                    rel(row["new_path"]) if action == "MOVE" else row["entry"]))
+    drafts = [m for m in out if m[1] == "MOVE" and m[3].startswith("designs/")]
+    return [m for m in out if m not in drafts] + drafts
+
+
+def read_journal(path):
+    """The journal as `[(op, args...)]`; a half-written last line is ignored."""
+    path = Path(path)
+    if not path.is_file():
+        return []
+    lines = path.read_text(encoding="utf-8").split("\n")
+    complete = lines[:-1] if lines and lines[-1] else lines
+    return [tuple(line.split("\t")[1:]) for line in complete if line.strip()]
+
+
+class Journal:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.seq = len(read_journal(path))
+        self.handle = open(self.path, "a", encoding="utf-8", newline="\n")
+
+    def write(self, *fields):
+        self.seq += 1
+        self.handle.write("\t".join([str(self.seq), *fields]) + "\n")
+        self.handle.flush()
+        os.fsync(self.handle.fileno())
+
+    def close(self):
+        self.handle.close()
+
+
+def _rename(old, new):
+    os.rename(old, new)
+
+
+def move_with_retry(old, new, retries=3, sleep=time.sleep, rename=None):
+    """Rename; retry a PermissionError (an open handle or a scanner) `retries` times, one second apart."""
+    rename = rename or _rename
+    for attempt in range(retries + 1):
+        try:
+            return rename(old, new)
+        except PermissionError:
+            if attempt == retries:
+                raise
+            sleep(1)
+
+
+def journal_state(entries):
+    done, begun, made, created = {}, {}, [], []
+    for op, *args in entries:
+        if op == "begin":
+            begun[args[0]] = args[1]
+        elif op == "done":
+            done[args[0]] = args[1]
+        elif op == "mkdir":
+            made.append(args[0])
+        elif op == "create":
+            created.append(args[0])
+        elif op == "undone":                                # an earlier undo: the move is no longer in effect
+            done.pop(args[1], None)
+            begun.pop(args[1], None)
+        elif op == "rmdir" and args[0] in made:
+            made.remove(args[0])
+        elif op == "removed" and args[0] in created:
+            created.remove(args[0])
+    return done, begun, made, created
+
+
+def _ps(text):
+    return "'" + str(text).replace("'", "''") + "'"
+
+
+def write_undo_script(root, journal):
+    """`undo.ps1` next to the journal: the reverse `Move-Item` of every completed move, so an undo needs no Python."""
+    entries = read_journal(journal)
+    done, begun, made, created = journal_state(entries)
+    root = Path(root)
+    lines = ["# Reverses the layout migration recorded in journal.tsv. Generated; run from any folder.",
+             "$ErrorActionPreference = 'Stop'", f"$root = {_ps(root)}"]
+    for old, new in reversed(list(done.items())):
+        lines.append(f"Move-Item -LiteralPath (Join-Path $root {_ps(new)}) -Destination (Join-Path $root {_ps(old)})")
+    for folder in reversed(made):
+        lines.append(f"$d = Join-Path $root {_ps(folder)}")
+        lines.append("if ((Test-Path -LiteralPath $d) -and -not (Get-ChildItem -Force -LiteralPath $d)) { Remove-Item -LiteralPath $d }")
+    for name in dict.fromkeys([*created, INDEX_MD, INDEX_JSON]):
+        lines.append(f"Remove-Item -LiteralPath (Join-Path $root {_ps(name)}) -ErrorAction SilentlyContinue")
+    script = Path(journal).parent / "undo.ps1"
+    script.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return script
+
+
+def migrate(root, manifest, journal, dry_run=False, sleep=time.sleep, rename=None, out=print):
+    """Move the manifest's entries into their groups with a two-phase journal (`begin`, rename, `done`).
+    Re-running with the same journal resumes: finished moves are skipped and an interrupted one is completed or redone."""
+    root = Path(root)
+    moves = read_moves(manifest)
+    prior = read_journal(journal)
+    done, begun, _, _ = journal_state(prior)
+    todo, missing, existing, groups = [], [], [], set()
+    for entry, action, old, new in moves:
+        if action == "MOVE":
+            if old in done:
+                continue
+            src, dst = root / old, root / new
+            if old in begun and dst.exists() and not src.exists():
+                todo.append((old, new))                    # the rename finished before its `done` line was written
+            elif not src.exists():
+                missing.append(old)
+            elif dst.exists():
+                existing.append(new)
+            else:
+                todo.append((old, new))
+                folder = Path(new).parent
+                while str(folder) not in (".", "") and not (root / folder).exists():
+                    groups.add(folder.as_posix())
+                    folder = folder.parent
+        else:
+            if not (root / old).exists():
+                missing.append(old)
+    volumes = {os.stat(root / old).st_dev for old, _ in todo if (root / old).exists()}
+    summary = {"MOVE": sum(1 for m in moves if m[1] == "MOVE"), "STAY": sum(1 for m in moves if m[1] == "STAY"),
+               "RETIRE": sum(1 for m in moves if m[1] == "RETIRE"), "pending": len(todo), "missing": missing,
+               "existing_targets": existing, "groups_to_create": sorted(groups),
+               "same_volume": len(volumes | {os.stat(root).st_dev}) == 1}
+    out(f"{summary['MOVE']} MOVE, {summary['STAY']} STAY, {summary['RETIRE']} RETIRE; {summary['pending']} to do; "
+        f"{len(missing)} missing sources, {len(existing)} existing targets, {len(groups)} group folders to create; "
+        f"one volume: {summary['same_volume']}")
+    if dry_run:
+        return summary
+    if missing or existing or not summary["same_volume"]:
+        raise LayoutError("refusing to migrate: missing sources " + str(missing) + ", existing targets " + str(existing) +
+                          ("" if summary["same_volume"] else ", more than one volume"))
+    log = Journal(journal)
+    try:
+        if not (root / MARKER).exists():
+            (root / MARKER).write_text(json.dumps(DEFAULT_LAYOUT, indent=1) + "\n", encoding="utf-8", newline="\n")
+            log.write("create", MARKER)
+        for old, new in todo:
+            src, dst = root / old, root / new
+            if not (old in begun and dst.exists() and not src.exists()):
+                missing_dirs = []
+                folder = Path(new).parent
+                while str(folder) not in (".", "") and not (root / folder).exists():
+                    missing_dirs.append(folder.as_posix())
+                    folder = folder.parent
+                for folder in reversed(missing_dirs):
+                    (root / folder).mkdir()
+                    log.write("mkdir", folder)
+                if old not in begun:
+                    log.write("begin", old, new)
+                move_with_retry(src, dst, sleep=sleep, rename=rename)
+            log.write("done", old, new)
+    finally:
+        log.close()
+        write_undo_script(root, journal)
+    summary["done"] = len(todo)
+    return summary
+
+
+def undo(root, journal, sleep=time.sleep, rename=None, out=print):
+    """Reverse every completed move in reverse order, remove the group folders the journal created (only if empty),
+    and remove the layout marker and the generated index."""
+    root = Path(root)
+    entries = read_journal(journal)
+    done, begun, made, created = journal_state(entries)
+    moved = dict(done)
+    for old, new in begun.items():
+        if old not in moved and (root / new).exists() and not (root / old).exists():
+            moved[old] = new
+    log = Journal(journal)
+    count = 0
+    try:
+        for old, new in reversed(list(moved.items())):
+            src, dst = root / new, root / old
+            if dst.exists() and not src.exists():
+                continue
+            if dst.exists():
+                raise LayoutError(f"cannot undo {new}: {old} exists again")
+            move_with_retry(src, dst, sleep=sleep, rename=rename)
+            log.write("undone", new, old)
+            count += 1
+        for folder in reversed(made):
+            path = root / folder
+            if path.is_dir() and not any(path.iterdir()):
+                path.rmdir()
+                log.write("rmdir", folder)
+            elif path.is_dir():
+                out(f"left in place (not empty): {folder}")
+        for name in dict.fromkeys([*created, INDEX_MD, INDEX_JSON]):
+            if (root / name).exists():
+                (root / name).unlink()
+                log.write("removed", name)
+    finally:
+        log.close()
+    clear_cache()
+    out(f"undone {count} moves")
+    return count
+
+
+# ---------------------------------------------------------------- adopt, flatview, rewrite-docs, verify-manifests
+
+def tree_digest(path):
+    """`{relative path: sha256}` of a file or a directory tree."""
+    path = Path(path)
+    if path.is_file():
+        return {"": sha256_file(path)}
+    return {p.relative_to(path).as_posix(): sha256_file(p) for p in sorted(path.rglob("*")) if p.is_file()}
+
+
+def copy_verified(src, dst):
+    src, dst = Path(src), Path(dst)
+    if dst.exists():
+        raise LayoutError(f"{dst} already exists")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if src.is_dir():
+        shutil.copytree(src, dst)
+    else:
+        shutil.copy2(src, dst)
+    if tree_digest(src) != tree_digest(dst):
+        raise LayoutError(f"hash verification failed for the copy of {src}")
+
+
+def same_volume(a, b):
+    return os.stat(a).st_dev == os.stat(b).st_dev
+
+
+def adopt(directory, root, group=None, out=print):
+    """Place a run made elsewhere (for example in a worktree) in its group under `root`: a rename on one volume, a
+    verified copy otherwise (the source is then left in place)."""
+    src, root = Path(directory), Path(root)
+    if not src.exists():
+        raise LayoutError(f"{src} does not exist")
+    parent = parent_for_new(root, src.name, group)
+    existing = locate(root, src.name, fresh=True)
+    if existing is not None:
+        raise LayoutError(f"{src.name} already exists at {existing}")
+    parent.mkdir(parents=True, exist_ok=True)
+    dst = parent / src.name
+    if same_volume(src, parent):
+        move_with_retry(src, dst)
+        out(f"moved {src} -> {dst}")
+    else:
+        copy_verified(src, dst)
+        out(f"copied {src} -> {dst} (verified; the source is left in place)")
+    clear_cache()
+    return dst
+
+
+def flatview(root, names, to, out=print):
+    """Copy the named entries into a flat folder outside `runs/` (hashes verified) so frozen scripts that read their
+    siblings by name can be re-run there."""
+    root, to = Path(root).resolve(), Path(to).resolve()
+    if to == root or root in to.parents:
+        raise LayoutError(f"refusing to build a flat view inside the evidence root: {to}")
+    for name in names:
+        src = locate(root, name)
+        if src is None:
+            raise LayoutError(f"{name} is not under {root}")
+        copy_verified(src, to / name)
+        out(f"copied {name}")
+    return to
+
+
+def moved_paths(manifest):
+    """`{entry: new relative path}` for every MOVE row of the manifest."""
+    return {entry: new for entry, action, old, new in read_moves(manifest) if action == "MOVE"}
+
+
+def rewrite_text(text, moved):
+    """Replace `runs/<entry>`, `$RUNS/<entry>` and `fleetmesh/runs/<entry>` by the grouped path; exact and idempotent.
+    Bare run IDs, and entries that merely start with a moved name, are left alone."""
+    names = sorted(moved, key=len, reverse=True)
+    pattern = re.compile(r"((?:fleetmesh/|\$RUNS/)?runs/|\$RUNS/)(" + "|".join(re.escape(n) for n in names) + r")(?![\w-])")
+
+    def swap(match):
+        return match.group(1) + moved[match.group(2)]
+    return pattern.sub(swap, text)
+
+
+def rewrite_docs(manifest, files, check=False, out=print):
+    """Rewrite the concrete flat paths in `files`; with `check`, write nothing and return the files that would change."""
+    moved = moved_paths(manifest)
+    changed = []
+    for file in files:
+        data = Path(file).read_bytes().decode("utf-8")
+        new = rewrite_text(data, moved)
+        if new != data:
+            changed.append(str(file))
+            if not check:
+                Path(file).write_bytes(new.encode("utf-8"))
+    for file in changed:
+        out(f"{'would rewrite' if check else 'rewrote'} {file}")
+    return changed
+
+
+def verify_manifests(root, out=print):
+    """Re-verify `config-sha256.csv` and `tool-sha256.csv` (absolute paths saved before the move) and the
+    cross-folder `digests.txt` lines marked `(source, unchanged)`, each through `relocate`. Returns `(ok, bad)`."""
+    root = Path(root)
+    ok, bad = 0, []
+    for e in iter_entries(root):
+        if not e.path.is_dir():
+            continue
+        for name in ("config-sha256.csv", "tool-sha256.csv"):
+            file = e.path / name
+            if not file.is_file():
+                continue
+            with open(file, encoding="utf-8-sig", newline="") as handle:
+                for row in csv.DictReader(handle):
+                    target = relocate(row["Path"], root, strict_root=True)
+                    if target.is_file() and sha256_file(target).lower() == row["Hash"].lower():
+                        ok += 1
+                    else:
+                        bad.append(f"{e.name}/{name}: {row['Path']}")
+        digests = e.path / "digests.txt"
+        if digests.is_file():
+            for line in digests.read_text(encoding="utf-8").splitlines():
+                match = re.match(r"^([0-9a-f]{64})\s+(\S+) \(source, unchanged\)$", line.strip())
+                if not match:
+                    continue
+                digest, filename = match.groups()
+                sources = [p for q in iter_entries(root) if q.path.is_dir() for p in [q.path / filename] if p.is_file()]
+                if any(sha256_file(p) == digest for p in sources):
+                    ok += 1
+                else:
+                    bad.append(f"{e.name}/digests.txt: {filename}")
+    out(f"verify-manifests: {ok} ok, {len(bad)} bad")
+    for line in bad:
+        out("  " + line)
+    return ok, bad
+
+
 # ---------------------------------------------------------------- command line
 
 def main(argv=None):
@@ -668,6 +1017,23 @@ def main(argv=None):
     p.add_argument("a", type=Path)
     p.add_argument("b", type=Path)
     p.add_argument("--ignore-parent", action="store_true")
+    p = add("migrate", "move the manifest's entries into their groups (journalled, resumable)")
+    p.add_argument("--manifest", type=Path, required=True)
+    p.add_argument("--journal", type=Path, required=True)
+    p.add_argument("--dry-run", action="store_true")
+    p = add("undo", "reverse a migration from its journal")
+    p.add_argument("--journal", type=Path, required=True)
+    p = add("adopt", "place a run made elsewhere in its group")
+    p.add_argument("directory", type=Path)
+    p.add_argument("--group", default=None)
+    p = add("flatview", "copy entries into a flat folder outside runs/ for frozen scripts")
+    p.add_argument("--names", required=True, help="comma-separated entry names")
+    p.add_argument("--to", type=Path, required=True)
+    p = add("rewrite-docs", "rewrite flat runs/ paths of moved entries in the given files")
+    p.add_argument("--manifest", type=Path, required=True)
+    p.add_argument("--files", type=Path, nargs="+", required=True)
+    p.add_argument("--check", action="store_true", help="write nothing; exit 1 when a file would change")
+    add("verify-manifests", "re-verify saved digest manifests through the resolver")
     args = parser.parse_args(argv)
     root = (args.root or default_root()).resolve()
     try:
@@ -703,6 +1069,24 @@ def run_command(args, root):
         lines = diff_manifests(args.a, args.b, args.ignore_parent)
         print("\n".join(lines) if lines else "manifests match")
         return 1 if lines else 0
+    if cmd == "migrate":
+        migrate(root, args.manifest, args.journal, args.dry_run)
+        return 0
+    if cmd == "undo":
+        undo(root, args.journal)
+        return 0
+    if cmd == "adopt":
+        adopt(args.directory, root, args.group)
+        return 0
+    if cmd == "flatview":
+        flatview(root, [n for n in args.names.split(",") if n], args.to)
+        return 0
+    if cmd == "rewrite-docs":
+        changed = rewrite_docs(args.manifest, args.files, args.check)
+        return 1 if (changed and args.check) else 0
+    if cmd == "verify-manifests":
+        ok, bad = verify_manifests(root)
+        return 1 if bad else 0
     return 2
 
 

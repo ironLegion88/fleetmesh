@@ -3,6 +3,8 @@ import contextlib
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -392,6 +394,368 @@ class Lint(Tmp):
         self.assertEqual(len(problems), 1)
         self.assertIn("docs/living.md:1", problems[0])
         self.assertIn("policies/calibration/", problems[0])
+
+
+MOVES_HEADER = "entry\ttype\tfiles\tMB\taction\told_path\tnew_path\tblock\tkind\treason\n"
+
+
+def write_moves(path, rows):
+    lines = [MOVES_HEADER]
+    for entry, action, new in rows:
+        old = f"runs/{entry}"
+        lines.append(f"{entry}\tdir\t1\t0.0\t{action}\t{old}\t{('runs/' + new) if new else old}\tA\tk\tr\n")
+    Path(path).write_text("".join(lines), encoding="utf-8", newline="")
+
+
+def flat_tree(root):
+    """A flat synthetic root with 6 runs, a loose log, a draft, a venv-like entry and the sudo log."""
+    root = Path(root)
+    for name in ("week1-load-pilot-20261126T214615Z", "week2-direct-ef30efa-20261127T025722Z", "week2-t0b-package",
+                 "week3-board-plan-20261129T023637Z", "week3-heldout-design-20261129T115318Z", "week2-plan-draft",
+                 "venv-board-prep", "_layout-plan"):
+        write(root / name / "summary.json", json.dumps({"pass": True}))
+        write(root / name / "deep" / "f.txt", f"{name}\n")
+    write(root / "ramp-console.txt", "console\n")
+    write(root / "sudo-actions-log.md", "log\n")
+    return root
+
+
+ROWS = [("_layout-plan", "STAY", None), ("sudo-actions-log.md", "STAY", None), ("venv-board-prep", "RETIRE", None),
+        ("week2-plan-draft", "MOVE", "designs/week2-plan-draft"),
+        ("week1-load-pilot-20261126T214615Z", "MOVE", "foundations/load/week1-load-pilot-20261126T214615Z"),
+        ("week2-direct-ef30efa-20261127T025722Z", "MOVE", "runtime/boards/week2-direct-ef30efa-20261127T025722Z"),
+        ("week2-t0b-package", "MOVE", "runtime/method/week2-t0b-package"),
+        ("week3-board-plan-20261129T023637Z", "MOVE", "policies/calibration/week3-board-plan-20261129T023637Z"),
+        ("week3-heldout-design-20261129T115318Z", "MOVE", "policies/heldout/week3-heldout-design-20261129T115318Z"),
+        ("ramp-console.txt", "MOVE", "logs/ramp-console.txt")]
+
+
+class Migrate(Tmp):
+    def setUp(self):
+        super().setUp()
+        self.root = flat_tree(self.tmp / "runs")
+        self.moves = self.tmp / "moves.tsv"
+        write_moves(self.moves, ROWS)
+        self.journal = self.tmp / "mig" / "journal.tsv"
+        self.before = self.tmp / "before.tsv"
+        L.write_manifest(self.root, self.before)
+
+    def manifest(self, name):
+        out = self.tmp / name
+        L.write_manifest(self.root, out)
+        return out
+
+    def run_migrate(self, **kw):
+        return quiet(L.migrate, self.root, self.moves, self.journal, **kw)[0]
+
+    def test_the_dry_run_reports_and_writes_nothing(self):
+        before = sorted(p.name for p in self.root.iterdir())
+        summary, out, _ = quiet(L.migrate, self.root, self.moves, self.journal, dry_run=True)
+        self.assertEqual((summary["MOVE"], summary["STAY"], summary["RETIRE"]), (7, 2, 1))
+        self.assertEqual(summary["missing"], [])
+        self.assertEqual(summary["existing_targets"], [])
+        self.assertTrue(summary["same_volume"])
+        self.assertEqual(len(summary["groups_to_create"]), 10)
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), before)
+        self.assertFalse(self.journal.exists())
+        self.assertFalse((self.root / "_layout.json").exists())
+
+    def test_the_round_trip_restores_the_tree_exactly(self):
+        summary = self.run_migrate()
+        self.assertEqual(summary["done"], 7)
+        self.assertTrue((self.root / "_layout.json").is_file())
+        for entry, action, new in ROWS:
+            if action == "MOVE":
+                self.assertTrue((self.root / new).exists(), new)
+                self.assertFalse((self.root / entry).exists(), entry)
+        after = self.manifest("after.tsv")
+        self.assertEqual(L.diff_manifests(self.before, after, ignore_parent=True), [])        # only the parents differ
+        self.assertTrue(L.diff_manifests(self.before, after))
+        L.write_index(self.root, repo=None)
+        self.assertEqual(L.lint(self.root, repo=None), [])
+        self.assertTrue((self.journal.parent / "undo.ps1").is_file())
+        count, _, _ = quiet(L.undo, self.root, self.journal)
+        self.assertEqual(count, 7)
+        self.assertEqual(L.diff_manifests(self.before, self.manifest("restored.tsv")), [])    # parents included
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()),
+                         sorted(["week1-load-pilot-20261126T214615Z", "week2-direct-ef30efa-20261127T025722Z",
+                                 "week2-t0b-package", "week3-board-plan-20261129T023637Z",
+                                 "week3-heldout-design-20261129T115318Z", "week2-plan-draft", "venv-board-prep", "_layout-plan",
+                                 "ramp-console.txt", "sudo-actions-log.md"]))
+
+    def test_the_drafts_move_last(self):
+        self.run_migrate()
+        moved = [e[1] for e in L.read_journal(self.journal) if e[0] == "begin"]
+        self.assertEqual(moved[-1], "week2-plan-draft")
+
+    def test_a_simulated_failure_at_move_k_leaves_a_journal_that_undoes_and_resumes(self):
+        calls = {"n": 0}
+        real = os.rename
+
+        def failing(old, new):
+            calls["n"] += 1
+            if calls["n"] == 4:
+                raise OSError("simulated disk error")
+            real(old, new)
+        with self.assertRaises(OSError):
+            self.run_migrate(rename=failing, sleep=lambda s: None)
+        self.assertEqual(sum(1 for e in L.read_journal(self.journal) if e[0] == "done"), 3)
+        begun = [e for e in L.read_journal(self.journal) if e[0] == "begin"]
+        self.assertEqual(len(begun), 4)                                   # the fourth began and never finished
+        self.assertTrue((self.journal.parent / "undo.ps1").is_file())
+        script = (self.journal.parent / "undo.ps1").read_text()
+        self.assertEqual(script.count("Move-Item -LiteralPath"), 3)
+        # resume: the interrupted move is redone and the rest finish
+        summary = self.run_migrate()
+        self.assertEqual(summary["pending"], 4)
+        for entry, action, new in ROWS:
+            if action == "MOVE":
+                self.assertTrue((self.root / new).exists(), new)
+        self.assertEqual(L.diff_manifests(self.before, self.manifest("resumed.tsv"), ignore_parent=True), [])
+        # and an undo of the resumed journal restores the original tree exactly
+        quiet(L.undo, self.root, self.journal)
+        self.assertEqual(L.diff_manifests(self.before, self.manifest("undone.tsv")), [])
+
+    def test_a_failure_then_undo_without_resuming(self):
+        calls = {"n": 0}
+        real = os.rename
+
+        def failing(old, new):
+            calls["n"] += 1
+            if calls["n"] == 5:
+                raise OSError("simulated disk error")
+            real(old, new)
+        with self.assertRaises(OSError):
+            self.run_migrate(rename=failing, sleep=lambda s: None)
+        quiet(L.undo, self.root, self.journal)
+        self.assertEqual(L.diff_manifests(self.before, self.manifest("undone.tsv")), [])
+        self.assertFalse((self.root / "_layout.json").exists())
+        self.assertFalse((self.root / "foundations").exists())
+
+    def test_a_move_finished_before_its_done_line_is_completed_on_resume(self):
+        calls = {"n": 0}
+        real = os.rename
+
+        def lose_the_ack(old, new):
+            real(old, new)
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise KeyboardInterrupt                                   # killed after the rename, before `done`
+        with self.assertRaises(KeyboardInterrupt):
+            self.run_migrate(rename=lose_the_ack)
+        entries = L.read_journal(self.journal)
+        self.assertEqual([e[0] for e in entries if e[0] in ("begin", "done")].count("begin"), 2)
+        summary = self.run_migrate()
+        for entry, action, new in ROWS:
+            if action == "MOVE":
+                self.assertTrue((self.root / new).exists(), new)
+        self.assertEqual(L.diff_manifests(self.before, self.manifest("resumed.tsv"), ignore_parent=True), [])
+        self.assertEqual(summary["pending"], 6)
+
+    def test_a_locked_directory_is_retried_and_then_stops_cleanly(self):
+        attempts = {"n": 0}
+        sleeps = []
+        real = os.rename
+
+        def locked_twice(old, new):
+            attempts["n"] += 1
+            if attempts["n"] <= 2:
+                raise PermissionError("in use")
+            real(old, new)
+        self.run_migrate(rename=locked_twice, sleep=sleeps.append)
+        self.assertEqual(sleeps, [1, 1])
+        self.assertTrue((self.root / "runtime/boards/week2-direct-ef30efa-20261127T025722Z").exists())
+        quiet(L.undo, self.root, self.journal)
+        self.assertEqual(L.diff_manifests(self.before, self.manifest("undone.tsv")), [])
+        always = mock.Mock(side_effect=PermissionError("in use"))
+        sleeps.clear()
+        with self.assertRaises(PermissionError):
+            self.run_migrate(rename=always, sleep=sleeps.append)
+        self.assertEqual(sleeps, [1, 1, 1])                                # three retries, then stop
+        self.assertEqual(L.journal_state(L.read_journal(self.journal))[0], {})
+        quiet(L.undo, self.root, self.journal)
+        self.assertEqual(L.diff_manifests(self.before, self.manifest("undone2.tsv")), [])
+
+    @unittest.skipUnless(sys.platform == "win32", "an open handle blocks a directory rename only on Windows")
+    def test_a_real_open_handle_is_retried_until_it_closes(self):
+        handle = open(self.root / "week2-direct-ef30efa-20261127T025722Z" / "deep" / "f.txt")
+        closed = []
+
+        def close_then_wait(seconds):
+            if not closed:
+                handle.close()
+                closed.append(True)
+        try:
+            self.run_migrate(sleep=close_then_wait)
+        finally:
+            handle.close()
+        self.assertEqual(closed, [True])
+        self.assertTrue((self.root / "runtime/boards/week2-direct-ef30efa-20261127T025722Z/summary.json").is_file())
+
+    def test_migrate_refuses_a_missing_source_or_an_existing_target(self):
+        os.rename(self.root / "week2-t0b-package", self.root / "elsewhere")
+        with self.assertRaises(L.LayoutError):
+            self.run_migrate()
+        os.rename(self.root / "elsewhere", self.root / "week2-t0b-package")
+        write(self.root / "designs" / "week2-plan-draft" / "x.txt")
+        with self.assertRaises(L.LayoutError):
+            self.run_migrate()
+        self.assertFalse((self.root / "_layout.json").exists())
+
+    def test_undo_script_reverses_every_done_move_and_removes_the_marker(self):
+        self.run_migrate()
+        script = (self.journal.parent / "undo.ps1").read_text()
+        self.assertEqual(script.count("Move-Item -LiteralPath"), 7)
+        self.assertIn("'foundations/load/week1-load-pilot-20261126T214615Z'", script)
+        self.assertIn("_layout.json", script)
+        self.assertLess(script.index("designs/week2-plan-draft"), script.index("runtime/method/week2-t0b-package"))   # reverse order
+
+    @unittest.skipUnless(sys.platform == "win32", "the generated undo script is PowerShell")
+    def test_the_generated_powershell_undo_restores_the_tree(self):
+        self.run_migrate()
+        done = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                               str(self.journal.parent / "undo.ps1")], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(L.diff_manifests(self.before, self.manifest("ps-undone.tsv")), [])
+
+    def test_the_cli_runs_migrate_and_undo(self):
+        common = ["--root", str(self.root)]
+        self.assertEqual(quiet(L.main, ["migrate", *common, "--manifest", str(self.moves), "--journal", str(self.journal),
+                                        "--dry-run"])[0], 0)
+        self.assertEqual(quiet(L.main, ["migrate", *common, "--manifest", str(self.moves), "--journal", str(self.journal)])[0], 0)
+        self.assertEqual(quiet(L.main, ["locate", *common, "week2-t0b-package"])[0], 0)
+        self.assertEqual(quiet(L.main, ["locate", *common, "week9-nothing"])[0], 1)
+        self.assertEqual(quiet(L.main, ["undo", *common, "--journal", str(self.journal)])[0], 0)
+        self.assertEqual(L.diff_manifests(self.before, self.manifest("cli.tsv")), [])
+
+
+class Adopt(Tmp):
+    def test_adopt_places_a_run_by_rule_or_group(self):
+        root, _ = self.grouped()
+        elsewhere = self.tmp / "worktree" / "runs"
+        write(elsewhere / "week2-workstation-abc1234-20261201T000000Z" / "a.txt")
+        write(elsewhere / "week3-board-abc1234-20261201T000000Z" / "a.txt")
+        quiet(L.adopt, elsewhere / "week2-workstation-abc1234-20261201T000000Z", root)
+        self.assertTrue((root / "runtime/workstation/week2-workstation-abc1234-20261201T000000Z/a.txt").is_file())
+        self.assertFalse((elsewhere / "week2-workstation-abc1234-20261201T000000Z").exists())
+        quiet(L.adopt, elsewhere / "week3-board-abc1234-20261201T000000Z", root, "policies/calibration")
+        self.assertTrue((root / "policies/calibration/week3-board-abc1234-20261201T000000Z/a.txt").is_file())
+
+    def test_adopt_refuses_a_duplicate_and_an_unknown_group(self):
+        root, made = self.grouped()
+        dup = self.tmp / "worktree" / "week2-t0b-package"
+        write(dup / "a.txt")
+        with self.assertRaises(L.LayoutError):
+            L.adopt(dup, root, "runtime/method")
+        with self.assertRaises(L.LayoutError):
+            L.adopt(dup, root, "nonsense")
+
+    def test_a_cross_volume_adopt_copies_with_verification_and_keeps_the_source(self):
+        root, _ = self.grouped()
+        src = self.tmp / "other" / "week2-workstation-abc1234-20261201T000000Z"
+        write(src / "a.txt", "payload\n")
+        with mock.patch.object(L, "same_volume", return_value=False):
+            quiet(L.adopt, src, root)
+        self.assertTrue(src.exists())
+        self.assertEqual((root / "runtime/workstation" / src.name / "a.txt").read_text(), "payload\n")
+
+    def grouped(self):
+        root = self.tmp / "runs"
+        return root, make_runs(root, grouped=True)
+
+
+class Flatview(Tmp):
+    def test_copies_with_verification_and_refuses_a_target_inside_runs(self):
+        root, made = self.grouped()
+        to = self.tmp / "flat-view"
+        quiet(L.flatview, root, ["week2-t0b-package", "standin-p3.json", "week3-board-plan-20261129T023637Z"], to)
+        self.assertEqual((to / "week2-t0b-package" / "sub" / "data.txt").read_text(), "data of week2-t0b-package\n")
+        self.assertTrue((to / "standin-p3.json").is_file())
+        with self.assertRaises(L.LayoutError):
+            L.flatview(root, ["week2-t0b-package"], root / "scratch" / "view")
+        with self.assertRaises(L.LayoutError):
+            L.flatview(root, ["week2-t0b-package"], root)
+        with self.assertRaises(L.LayoutError):
+            L.flatview(root, ["week9-missing"], self.tmp / "other-view")
+
+    def test_a_corrupted_copy_is_caught(self):
+        root, _ = self.grouped()
+        real = L.shutil.copytree
+
+        def corrupt(src, dst, *args, **kwargs):
+            real(src, dst, *args, **kwargs)
+            if Path(dst).name == "week2-t0b-package":                 # the top-level call, not the recursion
+                (Path(dst) / "sub" / "data.txt").write_text("tampered\n")
+        with mock.patch.object(L.shutil, "copytree", corrupt):
+            with self.assertRaises(L.LayoutError):
+                L.flatview(root, ["week2-t0b-package"], self.tmp / "bad-view")
+
+    def grouped(self):
+        root = self.tmp / "runs"
+        return root, make_runs(root, grouped=True)
+
+
+class RewriteDocs(Tmp):
+    def setUp(self):
+        super().setUp()
+        self.moves = self.tmp / "moves.tsv"
+        write_moves(self.moves, ROWS)
+        self.doc = self.tmp / "guide.md"
+        self.text = ("Use runs/week2-t0b-package/package.md and $RUNS/week3-board-plan-20261129T023637Z/plan.json, also "
+                     "fleetmesh/runs/week2-direct-ef30efa-20261127T025722Z. The bare ID week2-t0b-package stays. "
+                     "A longer ID runs/week2-t0b-package-v2 stays. runs/sudo-actions-log.md and runs/_layout-plan stay.\n")
+        self.doc.write_bytes(self.text.encode("utf-8"))
+
+    def test_exact_idempotent_and_leaves_ids_alone(self):
+        self.assertEqual(quiet(L.rewrite_docs, self.moves, [self.doc], True)[0], [str(self.doc)])
+        self.assertEqual(self.doc.read_bytes().decode(), self.text)                        # --check writes nothing
+        quiet(L.rewrite_docs, self.moves, [self.doc])
+        new = self.doc.read_text()
+        self.assertIn("runs/runtime/method/week2-t0b-package/package.md", new)
+        self.assertIn("$RUNS/policies/calibration/week3-board-plan-20261129T023637Z/plan.json", new)
+        self.assertIn("fleetmesh/runs/runtime/boards/week2-direct-ef30efa-20261127T025722Z", new)
+        self.assertIn("The bare ID week2-t0b-package stays.", new)
+        self.assertIn("runs/week2-t0b-package-v2 stays", new)
+        self.assertIn("runs/sudo-actions-log.md and runs/_layout-plan stay", new)
+        self.assertEqual(quiet(L.rewrite_docs, self.moves, [self.doc], True)[0], [])         # idempotent
+        once = self.doc.read_bytes()
+        quiet(L.rewrite_docs, self.moves, [self.doc])
+        self.assertEqual(self.doc.read_bytes(), once)
+
+    def test_the_cli_check_fails_until_the_docs_are_rewritten(self):
+        args = ["rewrite-docs", "--manifest", str(self.moves), "--files", str(self.doc), "--check"]
+        self.assertEqual(quiet(L.main, args)[0], 1)
+        self.assertEqual(quiet(L.main, args[:-1])[0], 0)
+        self.assertEqual(quiet(L.main, args)[0], 0)
+
+    def test_line_endings_and_bytes_outside_the_paths_are_preserved(self):
+        self.doc.write_bytes(b"runs/week2-t0b-package\r\nsecond line \xc3\xa9\r\n")
+        quiet(L.rewrite_docs, self.moves, [self.doc])
+        self.assertEqual(self.doc.read_bytes(), b"runs/runtime/method/week2-t0b-package\r\nsecond line \xc3\xa9\r\n")
+
+
+class VerifyManifests(Tmp):
+    def test_saved_absolute_paths_are_verified_through_the_resolver(self):
+        root, made = self.grouped()
+        target = made["week2-t0b-package"] / "sub" / "data.txt"
+        digest = L.sha256_file(target).upper()
+        write(made["week1-cpu-warm-c0c22b3-20261126T205636Z"] / "config-sha256.csv",
+              '"Path","Hash"\n"D:\\x\\fleetmesh\\runs\\week2-t0b-package\\sub\\data.txt","' + digest + '"\n')
+        write(made["week2-t0b-package"] / "week2-test-profile.json", "profile\n")
+        write(made["week3-board-plan-20261129T023637Z"] / "digests.txt",
+              L.sha256_file(made["week2-t0b-package"] / "week2-test-profile.json") + "  week2-test-profile.json (source, unchanged)\n")
+        ok, bad = quiet(L.verify_manifests, root)[0]
+        self.assertEqual((ok, bad), (2, []))
+        write(made["week1-cpu-warm-c0c22b3-20261126T205636Z"] / "tool-sha256.csv",
+              '"Path","Hash"\n"D:\\x\\runs\\week2-t0b-package\\sub\\data.txt","' + "0" * 64 + '"\n')
+        ok, bad = quiet(L.verify_manifests, root)[0]
+        self.assertEqual(ok, 2)
+        self.assertEqual(len(bad), 1)
+        self.assertEqual(quiet(L.main, ["verify-manifests", "--root", str(root)])[0], 1)
+
+    def grouped(self):
+        root = self.tmp / "runs"
+        return root, make_runs(root, grouped=True)
 
 
 if __name__ == "__main__":
