@@ -32,6 +32,7 @@ from .policy_config import SCHEMA
 
 EXIT_OK, EXIT_FAILED, EXIT_PREFLIGHT, EXIT_PAUSED = 0, 1, 3, 4
 SETTING_STATUSES = ("draft", "test-provisional", "approved")
+MAX_WALL_OFFSET_S = 1.0
 REDACTED_KEYS = ("kind", "revision", "port", "scale", "connect_allowance_ms", "power_mode", "pins")
 
 
@@ -261,6 +262,9 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
             problems.append("the foreground session providers do not start with CUDAExecutionProvider")
         if facts.get("pi_throttled") != "0x0":
             problems.append(f"Pi get_throttled reads {facts.get('pi_throttled')!r}, not 0x0")
+        offset = facts.get("clock_offset_s")
+        if offset is None or abs(offset) > MAX_WALL_OFFSET_S:
+            problems.append(f"Pi minus Jetson wall-clock offset {offset!r} s exceeds {MAX_WALL_OFFSET_S} s: the start anchor would never arrive")
         if not facts.get("udp_probe_ok"):
             problems.append("the Jetson loopback UDP state-channel probe failed")
         if facts.get("chrony_reference_id") != plan["clock"]["reference_id"]:
@@ -321,6 +325,12 @@ def collect_board_facts(env, deployment, plan, rundir):
     facts["pi_throttled"] = out.strip().split("=")[-1] if rc == 0 else None
     probe = ("import socket;a=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);a.bind(('127.0.0.1',0));"
              "b=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);b.sendto(b'x',a.getsockname());a.settimeout(2);print(a.recv(4)==b'x')")
+    rc_p, out_p, _ = pi.run(["date", "+%s.%N"])
+    rc_j, out_j, _ = jet.run(["date", "+%s.%N"])
+    try:        # two back-to-back readings: good enough to tell seconds from years
+        facts["clock_offset_s"] = float(out_p) - float(out_j) if rc_p == 0 and rc_j == 0 else None
+    except ValueError:
+        facts["clock_offset_s"] = None
     rc, out, _ = jet.run([env.python_jet, "-c", probe])
     facts["udp_probe_ok"] = rc == 0 and out.strip() == "True"
     rc, out, _ = jet.run(["chronyc", "-n", "tracking"])           # the Jetson is the local reference (7F7F0101); the Pi's own ID names the Jetson address

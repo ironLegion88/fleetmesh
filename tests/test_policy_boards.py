@@ -134,6 +134,19 @@ class PreflightTests(unittest.TestCase):
             self.assertEqual(json.loads(state.read_text())["status"], "preflight-failed")
             self.assertFalse(list(runs.glob("week3-standin-*/arms/*")))
 
+    def test_board_preflight_requires_the_wall_clocks_to_agree(self):
+        deployment = {**self.deployment, "nano_sha256": "n", "power_mode": "25W", "port": 50051, "connect_allowance_ms": 100,
+                      "manifest_sha256": "m", "pins": {}, "dataset": {"observations": [{"id": 1}, {"id": 2}, {"id": 3}]}}
+
+        def clock_problems(**facts):
+            found = pb.evaluate_board_preflight({**self.facts, **facts}, deployment, self.plan, self.specs, None, False)
+            return [p for p in found if "wall-clock" in p]
+        self.assertEqual(clock_problems(clock_offset_s=0.02), [])
+        self.assertEqual(clock_problems(clock_offset_s=-0.9), [])
+        self.assertTrue(clock_problems(clock_offset_s=1795724928.0))      # the 29 Nov board state: 56.9 years apart
+        self.assertTrue(clock_problems(clock_offset_s=-1.5))
+        self.assertTrue(clock_problems())                                  # unmeasured offset fails closed
+
     def test_preflight_checks_the_dedup_limit_against_offers_per_arm(self):
         offers = len(pb.plan_offsets(self.plan))
         self.assertEqual(self.problems(dedup_max_keys=2 * offers), [])
