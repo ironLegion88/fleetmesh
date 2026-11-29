@@ -194,6 +194,31 @@ class BoardEnvTests(unittest.TestCase):
             self.assertEqual(env.port("proxy"), 50099)
 
 
+class RegressionRunTests(unittest.TestCase):
+    """The B-0 regression calls `acceptance boards`, which refuses a deployment outside its --runs-dir."""
+
+    def test_regression_uses_the_shared_runs_dir_and_keeps_its_run_directory(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            rundir = runs / "week3-board-x"
+            rundir.mkdir()
+            seen = {}
+
+            def fake_run(argv, **kwargs):
+                seen["argv"] = argv
+                (runs / "week2-direct-x").mkdir()
+                (runs / "week2-direct-x" / "summary.json").write_text("{}")
+                return SimpleNamespace(returncode=0, stdout="PASS", stderr="")
+            with mock.patch.object(pb.subprocess, "run", fake_run):
+                result = pb.run_regression(rundir, runs / "deployment.json", {"name": "B01"}, "B01", 6)
+            self.assertTrue(result["pass"])
+            self.assertEqual(seen["argv"][seen["argv"].index("--runs-dir") + 1], str(runs))
+            self.assertTrue((rundir / "arms" / "B01" / "week2-direct-x" / "summary.json").exists())
+            self.assertFalse((runs / "week2-direct-x").exists())
+            self.assertIn("PASS", (rundir / "arms" / "B01" / "acceptance.txt").read_text())
+
+
 class StandInTests(unittest.TestCase):
     def test_stand_in_run_completes_on_loopback(self):
         with tempfile.TemporaryDirectory() as tmp:

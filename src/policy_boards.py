@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 import posixpath
 import random
+import shutil
 import subprocess
 import sys
 import threading
@@ -616,6 +617,24 @@ def build_env(args, deployment, plan, rundir, stand_in):
     return env
 
 
+def run_regression(rundir, deployment_path, spec, attempt, arm_timeout_min):
+    """Run the Week 2 scenario through `acceptance boards`. The acceptance tool insists that the deployment file lives
+    under its `--runs-dir`, so it gets the shared runs directory (rundir's parent); the run directory it creates there
+    is moved into this arm's directory afterwards."""
+    runs = rundir.parent
+    before = {path.name for path in runs.iterdir()}
+    argv = [sys.executable, "-m", "fleetmesh.acceptance", "--runs-dir", str(runs), "boards",
+            "--deployment", str(deployment_path), "--only", spec["name"]]
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=int(arm_timeout_min * 60) * 3)
+    sdir = rundir / "arms" / attempt
+    sdir.mkdir(parents=True, exist_ok=True)
+    (sdir / "acceptance.txt").write_text("command: " + " ".join(argv) + "\n" + done.stdout + done.stderr)
+    for name in sorted({path.name for path in runs.iterdir()} - before):
+        if (runs / name).is_dir():
+            shutil.move(str(runs / name), str(sdir / name))
+    return {"pass": done.returncode == 0, "rejected": None, "error": None if done.returncode == 0 else f"rc {done.returncode}"}
+
+
 def make_arm_runner(env, plan, deployment, rundir, stand_in, ledger):
     from .policy_runs import run_arm
 
@@ -629,14 +648,7 @@ def make_arm_runner(env, plan, deployment, rundir, stand_in, ledger):
         return anchor
 
     def regression(spec, attempt):
-        argv = [sys.executable, "-m", "fleetmesh.acceptance", "--runs-dir", str(rundir / "arms"), "boards",
-                "--deployment", str(env.deployment_path), "--only", spec["name"]]
-        env.log("workstation", argv)
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=int(plan["arm_timeout_min"] * 60) * 3)
-        sdir = rundir / "arms" / attempt
-        sdir.mkdir(parents=True, exist_ok=True)
-        (sdir / "acceptance.txt").write_text(done.stdout + done.stderr)
-        return {"pass": done.returncode == 0, "rejected": None, "error": None if done.returncode == 0 else f"rc {done.returncode}"}
+        return run_regression(rundir, env.deployment_path, spec, attempt, plan["arm_timeout_min"])
 
     def runner(spec, attempt):
         if spec["kind"] == "regression":
