@@ -116,7 +116,8 @@ class PreflightTests(unittest.TestCase):
         self.assertTrue(any("STALE4" in p for p in self.problems()))
         self.plan["policy"]["b4"]["stale_ms"] = 40
         self.plan["policy"]["b4"]["margin_ms"] = 60
-        self.assertTrue(any("idle admission" in p for p in self.problems()))
+        self.assertFalse(any("idle" in p for p in self.problems()))     # recorded as a note, never a failure
+        self.assertTrue(any("does NOT hold" in n for n in pb.idle_admission_notes(self.plan, self.specs)))
         self.plan["policy"]["b4"]["margin_ms"] = 5
         board = pb.evaluate_board_preflight(self.facts, {**self.deployment, "nano_sha256": "n", "power_mode": "25W", "port": 50051, "connect_allowance_ms": 100,
                                              "manifest_sha256": "m", "pins": {},
@@ -264,6 +265,54 @@ class ForegroundRegimeTests(unittest.TestCase):
         self.assertEqual((data["regime"], data["jitter_ms"], data["seed"]), ("variable", 40, 7101))
         self.assertEqual([j["offset_ns"] for j in data["jobs"]], [0, 70_000_000])
         self.assertEqual(json.loads(acceptance_schedule(env, [0]))["regime"], "steady")
+
+
+def sensitivity_plan():
+    plan = board_like_plan()
+    plan["policy"]["b4"].update(service_estimate_ms=57, foreground_service_estimate_ms=54, margin_ms=5)
+    plan["stages"].insert(1, {"id": "B-2S", "kind": "guard-sensitivity", "policy": "B4", "arm": "b2s-b4-onnx",
+                              "label": "B4 sensitivity: ONNX-only foreground estimate",
+                              "policy_overrides": {"b4": {"foreground_service_estimate_ms": 30}}})
+    return plan
+
+
+class SensitivityArmTests(unittest.TestCase):
+    def test_the_sensitivity_pair_is_labelled_and_carries_its_overrides_on_both_arms(self):
+        plan = sensitivity_plan()
+        self.assertEqual(pb.validate_plan(plan, stand_in=True), [])
+        specs = pb.expand_plan(plan, {"B-2S"})
+        self.assertEqual([s["name"] for s in specs], ["b2s-b4-onnx", "b2s-b4-onnx-control"])
+        self.assertTrue(all(s["label"].startswith("B4 sensitivity") for s in specs))
+        self.assertEqual([s["guard"] for s in specs], ["foreground", "foreground"])
+        arms = [pb.build_arm(s, plan, s["name"]) for s in specs]
+        self.assertTrue(all(a["policy_config"] == {"b4": {"foreground_service_estimate_ms": 30}} for a in arms))
+        main = pb.build_arm(next(s for s in pb.expand_plan(plan) if s["name"] == "b2-b4"), plan, "b2-b4")
+        self.assertEqual(main["policy_config"], {})                                  # the primary B4 arm keeps the derived value
+        self.assertEqual(plan["policy"]["b4"]["foreground_service_estimate_ms"], 54)  # and the base plan is not edited
+        self.assertEqual(arms[0]["foreground"], main["foreground"])                  # same schedule as the main B4 arm
+        self.assertNotIn("b2s-b4-onnx", [s["name"] for s in pb.expand_plan(plan) if s["repeat"] == 2])
+
+    def test_a_failing_idle_check_is_noted_per_arm_and_never_fails_preflight(self):
+        plan = sensitivity_plan()
+        specs = pb.expand_plan(plan)
+        notes = pb.idle_admission_notes(plan, specs)
+        self.assertEqual(len(notes), 2)
+        self.assertIn("= 116 ms vs foreground deadline 100 ms does NOT hold", notes[0])
+        self.assertIn("[B4 sensitivity: ONNX-only foreground estimate]", notes[1])
+        self.assertIn("= 92 ms vs foreground deadline 100 ms holds", notes[1])
+        facts = {"pi_revision": "r" * 40, "jetson_revision": "r" * 40, "pi_config_sha256": "d" * 64,
+                 "jetson_config_sha256": "d" * 64, "pi_policy_sha256": "e" * 64, "jetson_policy_sha256": "e" * 64}
+        self.assertEqual(pb.evaluate_board_preflight(facts, {"revision": "r" * 40}, plan, specs, None, True), [])
+
+    def test_the_readme_labels_the_sensitivity_arms_and_lists_the_notes(self):
+        plan = sensitivity_plan()
+        specs = pb.expand_plan(plan, {"B-2S"})
+        with tempfile.TemporaryDirectory() as tmp:
+            session = SimpleNamespace(state={"status": "completed", "arms": {}, "preflight_notes": ["a note"]})
+            pb.write_summary(Path(tmp), session, specs, {}, [], "boards", 0)
+            text = (Path(tmp) / "README.md").read_text()
+        self.assertIn("- b2s-b4-onnx [B4 sensitivity: ONNX-only foreground estimate]", text)
+        self.assertIn("Preflight notes (recorded, not failures):\n- a note", text)
 
 
 class DriverGateTests(unittest.TestCase):

@@ -125,13 +125,13 @@ def expand_plan(plan, stages=None):
     allowance_ms, pair, estimate_min, reference, repeat. Pair order alternates per point and per repeat."""
     specs, by_stage = [], {}
 
-    def pair_specs(stage, key, policy, repeat, reverse, allowance=None, reference=False):
+    def pair_specs(stage, key, policy, repeat, reverse, allowance=None, reference=False, extra=None):
         base = f"{key}" + ("" if repeat == 1 else f"-rep{repeat}")
         guard = "common" if reference else ps.HELPER_GUARD.get(policy, "common")
         treat = dict(name=base, stage=stage, kind="treatment", policy=policy, guard=guard, allowance_ms=allowance,
-                     pair=base, reference=reference, repeat=repeat)
+                     pair=base, reference=reference, repeat=repeat, **(extra or {}))
         ctrl = dict(name=f"{base}-control", stage=stage, kind="control", policy=None, guard=guard,
-                    allowance_ms=allowance, pair=base, reference=reference, repeat=repeat)
+                    allowance_ms=allowance, pair=base, reference=reference, repeat=repeat, **(extra or {}))
         return [ctrl, treat] if reverse else [treat, ctrl]
 
     def stage_arms(stage, repeat=1, reverse=False):
@@ -151,6 +151,10 @@ def expand_plan(plan, stages=None):
                             kind="stale", policy=s["policy"], guard=ps.HELPER_GUARD.get(s["policy"], "common"),
                             allowance_ms=None, pair=None, reference=False, repeat=repeat,
                             pause_publish_ms=s["pause_publish_ms"]))
+        elif kind == "guard-sensitivity":
+            # a clearly labelled extra pair: the policy with its helper-only control and per-arm policy overrides
+            extra = {"label": stage["label"], "policy_overrides": copy.deepcopy(stage["policy_overrides"])}
+            out += pair_specs(stage["id"], stage["arm"], stage["policy"], repeat, reverse, extra=extra)
         elif kind == "sweep":
             grid = list(plan["grid_ms"]) + ([None] if stage.get("reference_arm") else [])
             order = list(reversed(grid)) if reverse else grid
@@ -244,10 +248,6 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
         gap_ms = min_gap_ms(spec_offsets(spec, plan))              # the minimum release gap of the actual schedule
         if gap_ms is not None and stale > gap_ms:
             problems.append(f"STALE4 {stale} ms exceeds the foreground minimum release gap {gap_ms} ms ({dict(key)})")
-    fg, b4 = plan["policy"]["foreground"], plan["policy"]["b4"]
-    idle = b4["service_estimate_ms"] + b4["margin_ms"] + b4["foreground_service_estimate_ms"]
-    if idle >= fg["deadline_ms"]:
-        problems.append(f"idle admission check fails: {idle} ms is not below the foreground deadline {fg['deadline_ms']} ms")
     dedup = profile["helper"]["dedup_max_keys"] if profile else facts.get("dedup_max_keys")
     offers = len(plan_offsets(plan))
     if dedup is not None and dedup < 2 * offers:
@@ -265,6 +265,29 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
         if facts.get("chrony_reference_id") != plan["clock"]["reference_id"]:
             problems.append(f"chrony reference {facts.get('chrony_reference_id')!r} is not {plan['clock']['reference_id']!r}")
     return problems
+
+
+def idle_admission_notes(plan, specs):
+    """Plan section 3.8: record whether `E4 + M4 + FG_SERVICE_ESTIMATE < foreground deadline` holds for each B4 arm
+    (with the arm's own policy overrides). A failing arm still runs: B4 then refuses borrowed work even with an
+    idle foreground, which is reported as its conservative behaviour and not tuned away."""
+    notes, seen = [], set()
+    deadline = plan["policy"]["foreground"]["deadline_ms"]
+    for spec in specs:
+        if spec.get("policy") != "B4" or spec["kind"] == "control":
+            continue
+        b4 = {**plan["policy"]["b4"], **(spec.get("policy_overrides") or {}).get("b4", {})}
+        idle = b4["service_estimate_ms"] + b4["margin_ms"] + b4["foreground_service_estimate_ms"]
+        key = (idle, spec.get("label"))
+        if key in seen:
+            continue
+        seen.add(key)
+        label = f" [{spec['label']}]" if spec.get("label") else ""
+        verdict = "holds" if idle < deadline else "does NOT hold: B4 refuses borrowed work even when the foreground is idle"
+        notes.append(f"idle-admission check{label}, first seen in {spec['name']}: E4 {b4['service_estimate_ms']} + M4 "
+                     f"{b4['margin_ms']} + FG_E {b4['foreground_service_estimate_ms']} = {idle} ms vs foreground "
+                     f"deadline {deadline} ms {verdict}")
+    return notes
 
 
 def local_digests(deployment, plan):
@@ -648,8 +671,11 @@ def dry_run(args, deployment, plan, specs, stand_in):
     for spec in specs:
         total += spec["estimate_min"]
         gate = spec["estimate_min"] + plan["gate_margin_min"]
+        label = f"  [{spec['label']}]" if spec.get("label") else ""
         print(f"  {spec['stage']:4} {spec['name']:20} policy={spec['policy']} guard={spec['guard']} "
-              f"estimate={spec['estimate_min']} min (gate {gate})")
+              f"estimate={spec['estimate_min']} min (gate {gate}){label}")
+    for note in idle_admission_notes(plan, specs):
+        print("  note:", note)
     print(f"total estimate {total:.1f} min; budget {args.budget_min} min")
     if specs and specs[0]["kind"] != "regression":
         env = type("E", (), {})()
@@ -728,12 +754,13 @@ def cmd_boards(args, facts_fn=None):
     else:
         facts = collect_board_facts(env, deployment, plan, rundir)
     problems = evaluate_board_preflight(facts, deployment, plan, specs, env.base_config, stand_in)
-    (rundir / "preflight.json").write_text(json.dumps({"facts": facts, "problems": problems}, indent=1))
+    notes = idle_admission_notes(plan, specs)
+    (rundir / "preflight.json").write_text(json.dumps({"facts": facts, "problems": problems, "notes": notes}, indent=1))
     if problems:
         (rundir / "state.json").write_text(json.dumps({"status": "preflight-failed", "problems": problems}, indent=1))
         print("preflight failed:\n  " + "\n  ".join(problems))
         return EXIT_PREFLIGHT
-    meta = {"run": rundir.name, "layer": layer, "revision": deployment["revision"],
+    meta = {"run": rundir.name, "layer": layer, "revision": deployment["revision"], "preflight_notes": notes,
             "deployment": {"path": str(deployment_path), "sha256": sha256_file(deployment_path)},
             "plan": {"path": str(plan_path) if plan_path else "<stand-in plan>",
                      "sha256": sha256_file(plan_path) if plan_path else "-"}}
@@ -771,8 +798,10 @@ def write_summary(rundir, session, specs, pairs, notes, layer, code):
             entry = state["arms"].get(name, {"status": "pending", "attempts": []})
             attempts = ", ".join(f"{a['name']}: {a['status']}" + (f" ({a['reason']})" if a.get("reason") else "")
                                  for a in entry["attempts"]) or "not started"
-            lines.append(f"- {name}: **{entry['status']}** ({attempts})")
+            label = next((f" [{s['label']}]" for s in specs if s["name"] == name and s.get("label")), "")
+            lines.append(f"- {name}{label}: **{entry['status']}** ({attempts})")
         lines.append("")
+    lines += ["Preflight notes (recorded, not failures):"] + [f"- {n}" for n in state.get("preflight_notes", [])] + [""]
     lines += ["Not run or not accepted (no evidence from this run; do not read as passed): " + (", ".join(not_run) or "none")]
     lines += [f"- {n}" for n in notes]
     (rundir / "README.md").write_text("\n".join(lines) + "\n")
