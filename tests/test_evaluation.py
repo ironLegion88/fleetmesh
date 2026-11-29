@@ -49,6 +49,94 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual((rows[0.5]["present_images"], rows[0.5]["absent_images"]), (2, 1))
 
 
+JPEG = bytes([0xFF, 0xD8])
+
+
+class FakeTiny:
+    """Detections by JPEG bytes: image 1 is found at 0.8, image 3 gets a 0.6 false alarm."""
+    def __init__(self):
+        self.seen = []
+
+    def infer(self, jpeg, max_pixels):
+        self.seen.append(jpeg)
+        return {JPEG + b"one": [det((0.1, 0.1, 0.5, 0.5), 0.8)], JPEG + b"three": [det((0.2, 0.2, 0.4, 0.4), 0.6)],
+                JPEG + b"four": []}[jpeg], {}
+
+
+class QualityRunTests(unittest.TestCase):
+    def setUp(self):
+        import json, tempfile
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
+        data = json.loads(FIXTURE.read_text())
+        for image, name in zip(data["images"], ("one", "two", "three", "four")):
+            image["file_name"] = f"{name}.jpg"
+        self.annotations = self.tmp / "instances.json"
+        self.annotations.write_text(json.dumps(data))
+        for name in ("one", "three", "four"):                                     # image 2 is held out: never fetched
+            (self.tmp / "root" / "val2017").mkdir(parents=True, exist_ok=True)
+            (self.tmp / "root" / "val2017" / f"{name}.jpg").write_bytes(JPEG + name.encode())
+        self.split = lambda status: self.write_split(status)
+
+    def write_split(self, status):
+        import json
+        path = self.tmp / "split.json"
+        path.write_text(json.dumps({"status": status, "calibration": [1, 3, 4], "held_out": [2],
+                                    "calibration_seed": 5, "calibration_sha256": "c" * 64}))
+        return path
+
+    def test_a_draft_split_is_refused(self):
+        with self.assertRaises(PermissionError):
+            ev.run_quality(self.write_split("draft"), self.annotations, self.tmp / "root", self.tmp / "out",
+                           detector=FakeTiny())
+        self.assertFalse((self.tmp / "out" / "quality.json").exists())
+
+    def test_run_scores_the_calibration_images_only_and_proposes_without_choosing(self):
+        import json
+        fake = FakeTiny()
+        report = ev.run_quality(self.write_split("approved"), self.annotations, self.tmp / "root", self.tmp / "out",
+                                scores=[0.5, 0.7, 0.9], detector=fake)
+        self.assertEqual(len(fake.seen), 3)                                       # the held-out image was never read
+        self.assertFalse(report["split"]["held_out_read"])
+        rows = {r["score_threshold"]: r for r in report["table"]}
+        self.assertEqual((rows[0.5]["present_images"], rows[0.5]["absent_images"]), (2, 1))
+        self.assertEqual((rows[0.5]["detection_rate"], rows[0.5]["false_alarm_rate"]), (0.5, 1.0))
+        self.assertEqual((rows[0.7]["detection_rate"], rows[0.7]["false_alarm_rate"]), (0.5, 0.0))
+        self.assertEqual(report["proposal"]["score_threshold"], 0.7)              # J = 0.5 at 0.7, -0.5 at 0.5, 0 at 0.9
+        self.assertIn("never applied automatically", report["proposal"]["rule"])
+        self.assertEqual(json.loads((self.tmp / "out" / "quality.json").read_text())["table"], report["table"])
+        manifest = json.loads((self.tmp / "out" / "calibration-dataset.json").read_text())
+        self.assertEqual([i["id"] for i in manifest["images"]], [1, 3, 4])
+        self.assertEqual(manifest["images"][0]["sha256"], __import__("hashlib").sha256(JPEG + b"one").hexdigest())
+        text = (self.tmp / "out" / "quality.txt").read_text()
+        self.assertIn("Layer: workstation Tiny detector, CPU provider", text)
+        self.assertIn("Proposal (owner decides): score threshold 0.7", text)
+
+    def test_missing_images_are_fetched_and_verified_as_jpeg(self):
+        import io
+        (self.tmp / "root" / "val2017" / "one.jpg").unlink()
+        calls = []
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def opener(url, timeout):
+            calls.append(url)
+            return Response(JPEG + b"one")
+
+        ev.run_quality(self.write_split("approved"), self.annotations, self.tmp / "root", self.tmp / "out",
+                       scores=[0.5], detector=FakeTiny(), opener=opener, base_url="http://x/")
+        self.assertEqual(calls, ["http://x/val2017/one.jpg"])
+        (self.tmp / "root" / "val2017" / "one.jpg").unlink()
+        with self.assertRaises(ValueError):
+            ev.run_quality(self.write_split("approved"), self.annotations, self.tmp / "root", self.tmp / "out",
+                           scores=[0.5], detector=FakeTiny(), opener=lambda url, timeout: Response(b"<html>"))
+
+
 def offer(rid, index=0):
     return {"event_type": "offer", "request_id": rid, "schedule_index": index}
 
@@ -213,6 +301,50 @@ class SweepManifestSplitTests(unittest.TestCase):
         self.assertEqual(a["status"], "draft")
         with self.assertRaises(ValueError):
             ev.split(ids, seed=3, calibration=90, held_out=30)
+
+    def test_split_leaves_out_crowd_only_images_and_keeps_profiling_images_out_of_held_out(self):
+        self.assertEqual(ev.crowd_only_ids(TRUTH), [2])                        # image 2 has only a crowd person region
+        ids = list(range(1, 201))
+        profiling = list(range(1, 61))
+        crowd = [70, 71, 72]
+        out = ev.split(ids, seed=11, calibration=40, held_out=60, held_out_seed=12, calibration_only=profiling,
+                       crowd_only=crowd, exclude=[100, 101], status="approved")
+        self.assertEqual(out["status"], "approved")
+        self.assertFalse(set(out["held_out"]) & set(profiling))                 # calibration only
+        self.assertTrue(set(out["calibration"]) & set(profiling))               # but allowed in calibration
+        used = set(out["calibration"]) | set(out["held_out"])
+        self.assertFalse(used & set(crowd) | used & {100, 101})
+        self.assertEqual((out["excluded_crowd_only"], out["calibration_only"]), (crowd, profiling))
+        self.assertEqual((len(out["calibration"]), len(out["held_out"]), out["eligible"]), (40, 60, 195))
+        # distinct seeds: the held-out order comes from its own seed
+        same = ev.split(ids, seed=11, calibration=40, held_out=60, calibration_only=profiling, crowd_only=crowd,
+                        exclude=[100, 101])
+        self.assertEqual(same["calibration"], out["calibration"])
+        self.assertNotEqual(same["held_out"], out["held_out"])
+        with self.assertRaises(ValueError):
+            ev.split(ids, seed=11, calibration=40, held_out=60, held_out_seed=11)
+        with self.assertRaises(ValueError):                                     # too few images outside the profiling set
+            ev.split(ids, seed=11, calibration=40, held_out=150, calibration_only=profiling)
+
+    def test_split_cli_reads_annotations_smoke_and_profiling_manifests(self):
+        import contextlib, io, json, tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            smoke = tmp / "smoke.json"
+            smoke.write_text(json.dumps({"images": [{"id": 1}]}))
+            profiling = tmp / "profiling.json"
+            profiling.write_text(json.dumps({"images": [{"id": 3}]}))
+            out = tmp / "split.json"
+            with contextlib.redirect_stdout(io.StringIO()):
+                ev.main(["split", "--annotations", str(FIXTURE), "--seed", "2", "--held-out-seed", "5",
+                         "--calibration", "1", "--held-out", "1", "--exclude-manifest", str(smoke),
+                         "--calibration-only-manifest", str(profiling), "--status", "approved", "--out", str(out)])
+            result = json.loads(out.read_text())
+        self.assertEqual(result["excluded"], [1])
+        self.assertEqual(result["excluded_crowd_only"], [2])
+        self.assertEqual(result["calibration_only"], [3])
+        self.assertEqual(result["held_out"], [4])                              # 1 and 2 are out, 3 is calibration only
+        self.assertEqual(result["calibration"], [3])                           # calibration may take a profiling image
 
 
 if __name__ == "__main__":

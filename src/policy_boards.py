@@ -18,6 +18,8 @@ import hashlib
 import json
 from pathlib import Path
 import posixpath
+import random
+import shutil
 import subprocess
 import sys
 import threading
@@ -30,6 +32,7 @@ from .policy_config import SCHEMA
 
 EXIT_OK, EXIT_FAILED, EXIT_PREFLIGHT, EXIT_PAUSED = 0, 1, 3, 4
 SETTING_STATUSES = ("draft", "test-provisional", "approved")
+MAX_WALL_OFFSET_S = 1.0
 REDACTED_KEYS = ("kind", "revision", "port", "scale", "connect_allowance_ms", "power_mode", "pins")
 
 
@@ -61,7 +64,53 @@ def validate_plan(plan, *, stand_in=False):
     ids = [s.get("id") for s in plan.get("stages", [])]
     if len(ids) != len(set(ids)):
         problems.append("stage ids must be unique")
+    problems += regime_problems(foreground_regime(plan), "foreground")
+    for stage in plan.get("stages", []):
+        if stage.get("foreground"):
+            problems += regime_problems(foreground_regime(plan, stage), f"stage {stage.get('id')} foreground")
     return problems
+
+
+# Foreground regime: steady (period only) or variable (period plus a seeded jitter), per plan and per stage ----------
+
+
+FG_DEFAULTS = {"regime": "steady", "jitter_ms": 0, "seed": 0}
+
+
+def foreground_regime(plan, stage=None):
+    """The foreground schedule settings for a stage: the plan's `foreground` with the stage's own `foreground`
+    entries on top. A plan that gives only `period_ms` is a steady schedule (the earlier behaviour)."""
+    return {**FG_DEFAULTS, **plan.get("foreground", {}), **((stage or {}).get("foreground") or {})}
+
+
+def regime_problems(fg, where):
+    if any(fg.get(k) is None for k in ("regime", "period_ms", "jitter_ms", "seed")):
+        return []                                               # nulls are reported by `nulls`
+    period, jitter = fg["period_ms"], fg["jitter_ms"]
+    if fg["regime"] not in ("steady", "variable"):
+        return [f"{where}: regime must be steady or variable"]
+    if not isinstance(period, int) or period < 1:
+        return [f"{where}: period_ms must be a positive integer"]
+    if fg["regime"] == "steady" and jitter != 0:
+        return [f"{where}: a steady regime needs jitter_ms 0"]
+    if fg["regime"] == "variable" and not (isinstance(jitter, int) and 0 < jitter < period):
+        return [f"{where}: a variable regime needs 0 < jitter_ms < period_ms"]
+    return []
+
+
+def foreground_offsets(fg, window_s):
+    """Release offsets (ms) that cover the whole arm window: every release before `window_s`, so the foreground
+    runs for the full measured window. A variable regime draws each gap as period + randint(-jitter, jitter)
+    from `random.Random(seed)`, so one seed gives the same schedule in every arm."""
+    window_ms, rng, offsets, at = window_s * 1000, random.Random(fg["seed"]), [], 0
+    while at < window_ms:
+        offsets.append(at)
+        at += fg["period_ms"] + (rng.randint(-fg["jitter_ms"], fg["jitter_ms"]) if fg["jitter_ms"] else 0)
+    return offsets
+
+
+def min_gap_ms(offsets):
+    return min(b - a for a, b in zip(offsets, offsets[1:])) if len(offsets) > 1 else None
 
 
 def plan_offsets(plan):
@@ -78,16 +127,23 @@ def expand_plan(plan, stages=None):
     allowance_ms, pair, estimate_min, reference, repeat. Pair order alternates per point and per repeat."""
     specs, by_stage = [], {}
 
-    def pair_specs(stage, key, policy, repeat, reverse, allowance=None, reference=False):
+    def pair_specs(stage, key, policy, repeat, reverse, allowance=None, reference=False, extra=None):
         base = f"{key}" + ("" if repeat == 1 else f"-rep{repeat}")
         guard = "common" if reference else ps.HELPER_GUARD.get(policy, "common")
         treat = dict(name=base, stage=stage, kind="treatment", policy=policy, guard=guard, allowance_ms=allowance,
-                     pair=base, reference=reference, repeat=repeat)
+                     pair=base, reference=reference, repeat=repeat, **(extra or {}))
         ctrl = dict(name=f"{base}-control", stage=stage, kind="control", policy=None, guard=guard,
-                    allowance_ms=allowance, pair=base, reference=reference, repeat=repeat)
+                    allowance_ms=allowance, pair=base, reference=reference, repeat=repeat, **(extra or {}))
         return [ctrl, treat] if reverse else [treat, ctrl]
 
     def stage_arms(stage, repeat=1, reverse=False):
+        out = stage_specs(stage, repeat, reverse)
+        fg = foreground_regime(plan, stage)                       # a repeat uses the regime of the stage it repeats
+        for spec in out:
+            spec.setdefault("fg", fg)
+        return out
+
+    def stage_specs(stage, repeat=1, reverse=False):
         out, kind = [], stage["kind"]
         if kind == "guard-check":
             for i, policy in enumerate(stage["pairs"]):
@@ -97,6 +153,10 @@ def expand_plan(plan, stages=None):
                             kind="stale", policy=s["policy"], guard=ps.HELPER_GUARD.get(s["policy"], "common"),
                             allowance_ms=None, pair=None, reference=False, repeat=repeat,
                             pause_publish_ms=s["pause_publish_ms"]))
+        elif kind == "guard-sensitivity":
+            # a clearly labelled extra pair: the policy with its helper-only control and per-arm policy overrides
+            extra = {"label": stage["label"], "policy_overrides": copy.deepcopy(stage["policy_overrides"])}
+            out += pair_specs(stage["id"], stage["arm"], stage["policy"], repeat, reverse, extra=extra)
         elif kind == "sweep":
             grid = list(plan["grid_ms"]) + ([None] if stage.get("reference_arm") else [])
             order = list(reversed(grid)) if reverse else grid
@@ -128,13 +188,21 @@ def expand_plan(plan, stages=None):
     return specs
 
 
+def spec_offsets(spec, plan):
+    """The foreground release offsets (ms) of an arm spec: its own regime, else the plan's."""
+    return foreground_offsets(spec.get("fg") or foreground_regime(plan), plan["window_s"])
+
+
 def build_arm(spec, plan, attempt):
     """The `policy_runs` arm dict for a spec, named `attempt`. Board arms use the real detector (no fake service)."""
-    jobs = plan["window_s"] * 1000 // plan["foreground"]["period_ms"]
-    overrides = {}
+    fgc = spec.get("fg") or foreground_regime(plan)
+    fg_offsets = spec_offsets(spec, plan)
+    jobs = len(fg_offsets)
+    overrides = copy.deepcopy(spec.get("policy_overrides") or {})
     if spec.get("allowance_ms") is not None:
-        overrides["b3"] = {"allowance_ms": spec["allowance_ms"]}
-    fg = {"period_ms": plan["foreground"]["period_ms"], "jobs": jobs}
+        overrides.setdefault("b3", {})["allowance_ms"] = spec["allowance_ms"]
+    fg = {"period_ms": fgc["period_ms"], "jobs": jobs, "offsets_ms": fg_offsets, "regime": fgc["regime"],
+          "jitter_ms": fgc["jitter_ms"], "seed": fgc["seed"]}
     if spec.get("pause_publish_ms"):
         fg["pause_publish_ms"] = spec["pause_publish_ms"]
     offsets = plan_offsets(plan)
@@ -173,13 +241,15 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
         want = "common" if spec.get("reference") else ps.HELPER_GUARD.get(spec["policy"] or "", "common")
         if spec["policy"] is not None and spec["guard"] != want:
             problems.append(f"arm {spec['name']}: policy {spec['policy']} needs guard {want}, planned {spec['guard']}")
-    fg, b4 = plan["policy"]["foreground"], plan["policy"]["b4"]
-    gap_ms = plan["foreground"]["period_ms"]                      # steady schedule: the minimum release gap
-    if b4["stale_ms"] > gap_ms:
-        problems.append(f"STALE4 {b4['stale_ms']} ms exceeds the foreground minimum release gap {gap_ms} ms")
-    idle = b4["service_estimate_ms"] + b4["margin_ms"] + b4["foreground_service_estimate_ms"]
-    if idle >= fg["deadline_ms"]:
-        problems.append(f"idle admission check fails: {idle} ms is not below the foreground deadline {fg['deadline_ms']} ms")
+    stale = plan["policy"]["b4"]["stale_ms"]
+    regimes = {}
+    for spec in specs:
+        if spec.get("fg"):
+            regimes.setdefault(tuple(sorted(spec["fg"].items())), spec)
+    for key, spec in (regimes or {(): {"name": "plan"}}).items():
+        gap_ms = min_gap_ms(spec_offsets(spec, plan))              # the minimum release gap of the actual schedule
+        if gap_ms is not None and stale > gap_ms:
+            problems.append(f"STALE4 {stale} ms exceeds the foreground minimum release gap {gap_ms} ms ({dict(key)})")
     dedup = profile["helper"]["dedup_max_keys"] if profile else facts.get("dedup_max_keys")
     offers = len(plan_offsets(plan))
     if dedup is not None and dedup < 2 * offers:
@@ -192,6 +262,9 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
             problems.append("the foreground session providers do not start with CUDAExecutionProvider")
         if facts.get("pi_throttled") != "0x0":
             problems.append(f"Pi get_throttled reads {facts.get('pi_throttled')!r}, not 0x0")
+        offset = facts.get("clock_offset_s")
+        if offset is None or abs(offset) > MAX_WALL_OFFSET_S:
+            problems.append(f"Pi minus Jetson wall-clock offset {offset!r} s exceeds {MAX_WALL_OFFSET_S} s: the start anchor would never arrive")
         if not facts.get("udp_probe_ok"):
             problems.append("the Jetson loopback UDP state-channel probe failed")
         if facts.get("chrony_reference_id") != plan["clock"]["reference_id"]:
@@ -199,10 +272,42 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
     return problems
 
 
+def idle_admission_notes(plan, specs):
+    """Plan section 3.8: record whether `E4 + M4 + FG_SERVICE_ESTIMATE < foreground deadline` holds for each B4 arm
+    (with the arm's own policy overrides). A failing arm still runs: B4 then refuses borrowed work even with an
+    idle foreground, which is reported as its conservative behaviour and not tuned away."""
+    notes, seen = [], set()
+    deadline = plan["policy"]["foreground"]["deadline_ms"]
+    for spec in specs:
+        if spec.get("policy") != "B4" or spec["kind"] == "control":
+            continue
+        b4 = {**plan["policy"]["b4"], **(spec.get("policy_overrides") or {}).get("b4", {})}
+        idle = b4["service_estimate_ms"] + b4["margin_ms"] + b4["foreground_service_estimate_ms"]
+        key = (idle, spec.get("label"))
+        if key in seen:
+            continue
+        seen.add(key)
+        label = f" [{spec['label']}]" if spec.get("label") else ""
+        verdict = "holds" if idle < deadline else "does NOT hold: B4 refuses borrowed work even when the foreground is idle"
+        notes.append(f"idle-admission check{label}, first seen in {spec['name']}: E4 {b4['service_estimate_ms']} + M4 "
+                     f"{b4['margin_ms']} + FG_E {b4['foreground_service_estimate_ms']} = {idle} ms vs foreground "
+                     f"deadline {deadline} ms {verdict}")
+    return notes
+
+
 def local_digests(deployment, plan):
     config = Path(deployment["config"]).read_bytes() if deployment.get("config") and Path(deployment["config"]).exists() else b""
     return (hashlib.sha256(config).hexdigest() if config else None,
             hashlib.sha256(json.dumps(plan["policy"], indent=1).encode()).hexdigest())
+
+
+def chrony_reference_id(text):
+    """The `Reference ID` hex word of `chronyc tracking` output, or None."""
+    for line in (text or "").splitlines():
+        if line.startswith("Reference ID") and ":" in line:
+            words = line.split(":", 1)[1].split()
+            return words[0] if words else None
+    return None
 
 
 def collect_board_facts(env, deployment, plan, rundir):
@@ -220,10 +325,16 @@ def collect_board_facts(env, deployment, plan, rundir):
     facts["pi_throttled"] = out.strip().split("=")[-1] if rc == 0 else None
     probe = ("import socket;a=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);a.bind(('127.0.0.1',0));"
              "b=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);b.sendto(b'x',a.getsockname());a.settimeout(2);print(a.recv(4)==b'x')")
+    rc_p, out_p, _ = pi.run(["date", "+%s.%N"])
+    rc_j, out_j, _ = jet.run(["date", "+%s.%N"])
+    try:        # two back-to-back readings: good enough to tell seconds from years
+        facts["clock_offset_s"] = float(out_p) - float(out_j) if rc_p == 0 and rc_j == 0 else None
+    except ValueError:
+        facts["clock_offset_s"] = None
     rc, out, _ = jet.run([env.python_jet, "-c", probe])
     facts["udp_probe_ok"] = rc == 0 and out.strip() == "True"
-    rc, out, _ = pi.run(["chronyc", "-n", "tracking"])
-    facts["chrony_reference_id"] = out.split("Reference ID")[1].split(":")[1].split()[0] if rc == 0 and "Reference ID" in out else None
+    rc, out, _ = jet.run(["chronyc", "-n", "tracking"])           # the Jetson is the local reference (7F7F0101); the Pi's own ID names the Jetson address
+    facts["chrony_reference_id"] = chrony_reference_id(out) if rc == 0 else None
     facts["foreground_providers"] = facts.get("session_providers")
     facts["local_config_sha256"], _ = local_digests(deployment, plan)
     return facts
@@ -319,8 +430,10 @@ class BoardSession:
     session keeps `state.json` current after every attempt, so an interrupted run resumes where it stopped."""
 
     def __init__(self, rundir, specs, run_arm, *, budget_min, gate_margin_min, clock=time.monotonic, log=print,
-                 meta=None):
+                 meta=None, extra_attempt=()):
         self.rundir, self.specs, self.run_arm = Path(rundir), specs, run_arm
+        self.extra_attempt = set(extra_attempt)         # arms the owner explicitly allowed one more attempt, as -a2, -a3, ...
+        self.extra_used = set()                         # arms that already ran their one extra attempt in this session
         self.budget_min, self.gate_margin_min, self.clock, self.log = budget_min, gate_margin_min, clock, log
         self.path = self.rundir / "state.json"
         self.state = json.loads(self.path.read_text()) if self.path.exists() else {
@@ -347,6 +460,8 @@ class BoardSession:
             return spec["name"]
         if len(entry["attempts"]) == 1:
             return f"{spec['name']}-a1"                  # at most one repeat, named -a1
+        if len(entry["attempts"]) >= 2 and spec["name"] in self.extra_attempt and spec["name"] not in self.extra_used:
+            return f"{spec['name']}-a{len(entry['attempts'])}"   # owner-directed extra attempt, one per session, named arm only
         return None
 
     def run(self):
@@ -362,6 +477,8 @@ class BoardSession:
                         self.state["status"] = "paused-budget"
                         self.state["paused_before"] = attempt
                         return EXIT_PAUSED
+                    if len(self.entry(spec)["attempts"]) >= 2:
+                        self.extra_used.add(spec["name"])
                     self.log(f"[{attempt}] running")
                     t0 = self.clock()
                     try:
@@ -401,7 +518,6 @@ def accepted_dir(rundir, entry):
 def assemble(rundir, specs, state, layer, plan):
     """Pairs, sweep and stage notes from accepted arms only. Rejected and failed arms stay as retained raw data."""
     rundir, pairs, rows, notes = Path(rundir), {}, [], []
-    scheduled = plan["window_s"] * 1000 // plan["foreground"]["period_ms"]
     by_pair = {}
     for spec in specs:
         if spec.get("pair"):
@@ -415,7 +531,8 @@ def assemble(rundir, specs, state, layer, plan):
             arms = {k: {"foreground": evaluation.read_trace(d / "foreground.jsonl"),
                         "jetson": evaluation.read_trace(d / "jetson.jsonl")} for k, d in dirs.items()}
             spec = members["treatment"]
-            result = evaluation.pair(arms["treatment"], arms["control"], policy=spec["policy"], scheduled_jobs=scheduled)
+            result = evaluation.pair(arms["treatment"], arms["control"], policy=spec["policy"],
+                                     scheduled_jobs=len(spec_offsets(spec, plan)))
         except (ValueError, OSError) as exc:
             notes.append(f"{pair_id}: pairing failed: {exc}")
             continue
@@ -467,6 +584,14 @@ def standin_plan():
                        {"id": "B-1", "kind": "smoke", "policies": ["B1"]}]}
 
 
+def standin_runtime(plan):
+    """The stand-in's fixture runtime profile, with the helper dedup ledger raised to twice the plan's offers per arm
+    when the fixture's is smaller, so a real plan's 30 s arms pass the same dedup preflight a board run does."""
+    config = copy.deepcopy(ps.FIXTURE_RUNTIME)
+    config["helper"]["dedup_max_keys"] = max(config["helper"]["dedup_max_keys"], 2 * len(plan_offsets(plan)))
+    return config
+
+
 def redacted(deployment, path):
     out = {k: deployment[k] for k in REDACTED_KEYS if k in deployment}
     out["deployment_file_sha256"] = sha256_file(path)
@@ -478,7 +603,7 @@ def build_env(args, deployment, plan, rundir, stand_in):
     detector = "fake" if stand_in else "tiny"
     if stand_in:
         workspace = build_workspace(rundir / "workspace")
-        env = Env(name=rundir.name, rundir=rundir, make_pi=LocalHost, make_jet=LocalHost, base_config=ps.FIXTURE_RUNTIME,
+        env = Env(name=rundir.name, rundir=rundir, make_pi=LocalHost, make_jet=LocalHost, base_config=standin_runtime(plan),
                   revision=deployment["revision"], detector="fake", dataset=workspace, pi_root=workspace["root"],
                   jet_root=workspace["root"], ready_timeout=60, run_timeout=180)
         env.fake_device = True
@@ -493,7 +618,8 @@ def build_env(args, deployment, plan, rundir, stand_in):
                   detector=detector, dataset=deployment["dataset"], pi_root=deployment["pi"]["root"],
                   jet_root=deployment["jetson"]["root"], python_pi=deployment["pi"]["python"],
                   python_jet=deployment["jetson"]["python"], scale=deployment["scale"],
-                  ports={"helper": port, "state": plan["policy"]["foreground"]["state_port"], "device": 0},
+                  ports={"helper": port, "state": plan["policy"]["foreground"]["state_port"], "device": 0,
+                         "proxy": deployment.get("proxy_port", port + 1)},
                   bind=deployment.get("bind", "127.0.0.1"), pi_ip=deployment.get("pi_ip", "127.0.0.1"),
                   target_ip=deployment.get("target_ip", "127.0.0.1"), manifest_sha=deployment.get("manifest_sha256"),
                   warmup_calls=deployment.get("warmup_calls", 3), ready_timeout=deployment.get("ready_timeout_s", 600),
@@ -505,6 +631,24 @@ def build_env(args, deployment, plan, rundir, stand_in):
     env.start_lead_ms = plan["start_lead_s"] * 1000
     env.arm_timeout_s = int(plan["arm_timeout_min"] * 60)
     return env
+
+
+def run_regression(rundir, deployment_path, spec, attempt, arm_timeout_min):
+    """Run the Week 2 scenario through `acceptance boards`. The acceptance tool insists that the deployment file lives
+    under its `--runs-dir`, so it gets the shared runs directory (rundir's parent); the run directory it creates there
+    is moved into this arm's directory afterwards."""
+    runs = rundir.parent
+    before = {path.name for path in runs.iterdir()}
+    argv = [sys.executable, "-m", "fleetmesh.acceptance", "--runs-dir", str(runs), "boards",
+            "--deployment", str(deployment_path), "--only", spec["name"]]
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=int(arm_timeout_min * 60) * 3)
+    sdir = rundir / "arms" / attempt
+    sdir.mkdir(parents=True, exist_ok=True)
+    (sdir / "acceptance.txt").write_text("command: " + " ".join(argv) + "\n" + done.stdout + done.stderr)
+    for name in sorted({path.name for path in runs.iterdir()} - before):
+        if (runs / name).is_dir():
+            shutil.move(str(runs / name), str(sdir / name))
+    return {"pass": done.returncode == 0, "rejected": None, "error": None if done.returncode == 0 else f"rc {done.returncode}"}
 
 
 def make_arm_runner(env, plan, deployment, rundir, stand_in, ledger):
@@ -520,14 +664,7 @@ def make_arm_runner(env, plan, deployment, rundir, stand_in, ledger):
         return anchor
 
     def regression(spec, attempt):
-        argv = [sys.executable, "-m", "fleetmesh.acceptance", "--runs-dir", str(rundir / "arms"), "boards",
-                "--deployment", str(env.deployment_path), "--only", spec["name"]]
-        env.log("workstation", argv)
-        done = subprocess.run(argv, capture_output=True, text=True, timeout=int(plan["arm_timeout_min"] * 60) * 3)
-        sdir = rundir / "arms" / attempt
-        sdir.mkdir(parents=True, exist_ok=True)
-        (sdir / "acceptance.txt").write_text(done.stdout + done.stderr)
-        return {"pass": done.returncode == 0, "rejected": None, "error": None if done.returncode == 0 else f"rc {done.returncode}"}
+        return run_regression(rundir, env.deployment_path, spec, attempt, plan["arm_timeout_min"])
 
     def runner(spec, attempt):
         if spec["kind"] == "regression":
@@ -580,14 +717,17 @@ def dry_run(args, deployment, plan, specs, stand_in):
     for spec in specs:
         total += spec["estimate_min"]
         gate = spec["estimate_min"] + plan["gate_margin_min"]
+        label = f"  [{spec['label']}]" if spec.get("label") else ""
         print(f"  {spec['stage']:4} {spec['name']:20} policy={spec['policy']} guard={spec['guard']} "
-              f"estimate={spec['estimate_min']} min (gate {gate})")
+              f"estimate={spec['estimate_min']} min (gate {gate}){label}")
+    for note in idle_admission_notes(plan, specs):
+        print("  note:", note)
     print(f"total estimate {total:.1f} min; budget {args.budget_min} min")
     if specs and specs[0]["kind"] != "regression":
         env = type("E", (), {})()
         env.name, env.rundir = "dry", Path("dry")
         env.make_pi = env.make_jet = lambda sdir: DryHost(f"dry/{sdir.name}")
-        for key, value in dict(base_config=ps.FIXTURE_RUNTIME if stand_in else json.loads(
+        for key, value in dict(base_config=standin_runtime(plan) if stand_in else json.loads(
                 Path(deployment["config"]).read_text()), revision=deployment["revision"],
                 detector="fake" if stand_in else "tiny", python_pi="python", python_jet="python", bind="127.0.0.1",
                 pi_ip="127.0.0.1", target_ip="127.0.0.1", policy_base=plan["policy"], fake_device=False,
@@ -645,13 +785,19 @@ def cmd_boards(args, facts_fn=None):
     layer = "loopback stand-in (orchestration only, not board evidence)" if stand_in else "boards"
     env = build_env(args, deployment, plan, rundir, stand_in)
     env.deployment_path = deployment_path
+    resumes = 0
+    if args.resume:
+        # a helper refuses a wire run ID it has already closed, so a resumed session derives fresh ones (the preflight
+        # probe and any arm that was interrupted) from a distinct name
+        resumes = state.get("resumes", 0) + 1
+        env.name = f"{rundir.name}-resume{resumes}"
     write_common(rundir, env, {"policy_plan.json": hashlib.sha256(json.dumps(plan, sort_keys=True).encode()).hexdigest()})
     (rundir / "deployment-redacted.json").write_text(json.dumps(redacted(deployment, deployment_path), indent=1))
     local_config, local_policy = local_digests(deployment, plan) if not stand_in else (None, None)
     if facts_fn is not None:
         facts = facts_fn(env, deployment, plan, rundir)
     elif stand_in:
-        digest = hashlib.sha256(json.dumps(ps.FIXTURE_RUNTIME, indent=1).encode()).hexdigest()
+        digest = hashlib.sha256(json.dumps(standin_runtime(plan), indent=1).encode()).hexdigest()
         policy_digest = hashlib.sha256(json.dumps(plan["policy"], indent=1).encode()).hexdigest()
         facts = {"pi_revision": deployment["revision"], "jetson_revision": deployment["revision"], "stand_in": True,
                  "pi_config_sha256": digest, "jetson_config_sha256": digest, "pi_policy_sha256": policy_digest,
@@ -660,12 +806,14 @@ def cmd_boards(args, facts_fn=None):
     else:
         facts = collect_board_facts(env, deployment, plan, rundir)
     problems = evaluate_board_preflight(facts, deployment, plan, specs, env.base_config, stand_in)
-    (rundir / "preflight.json").write_text(json.dumps({"facts": facts, "problems": problems}, indent=1))
+    notes = idle_admission_notes(plan, specs)
+    (rundir / "preflight.json").write_text(json.dumps({"facts": facts, "problems": problems, "notes": notes}, indent=1))
     if problems:
-        (rundir / "state.json").write_text(json.dumps({"status": "preflight-failed", "problems": problems}, indent=1))
+        failed_path = rundir / ("preflight-failed.json" if args.resume else "state.json")     # never overwrite a resumable state
+        failed_path.write_text(json.dumps({"status": "preflight-failed", "problems": problems}, indent=1))
         print("preflight failed:\n  " + "\n  ".join(problems))
         return EXIT_PREFLIGHT
-    meta = {"run": rundir.name, "layer": layer, "revision": deployment["revision"],
+    meta = {"run": rundir.name, "layer": layer, "revision": deployment["revision"], "preflight_notes": notes,
             "deployment": {"path": str(deployment_path), "sha256": sha256_file(deployment_path)},
             "plan": {"path": str(plan_path) if plan_path else "<stand-in plan>",
                      "sha256": sha256_file(plan_path) if plan_path else "-"}}
@@ -673,9 +821,13 @@ def cmd_boards(args, facts_fn=None):
         plan_path = rundir / "plan.json"
         plan_path.write_text(json.dumps(plan, indent=1))
         meta["plan"] = {"path": str(plan_path), "sha256": sha256_file(plan_path)}
+    if args.resume:
+        meta = {**state, "resumes": resumes}
+        (rundir / "state.json").write_text(json.dumps(meta, indent=1, sort_keys=True))
     ledger = Ledger(rundir / "wire-run-ids.txt")
     session = BoardSession(rundir, specs, make_arm_runner(env, plan, deployment, rundir, stand_in, ledger),
-                           budget_min=args.budget_min, gate_margin_min=plan["gate_margin_min"], meta=meta)
+                           budget_min=args.budget_min, gate_margin_min=plan["gate_margin_min"], meta=meta,
+                           extra_attempt=set((getattr(args, "extra_attempt", None) or "").split(",")) - {""})
     code = session.run()
     pairs, notes = assemble(rundir, specs, session.state, layer, plan)
     write_summary(rundir, session, specs, pairs, notes, layer, code)
@@ -703,8 +855,10 @@ def write_summary(rundir, session, specs, pairs, notes, layer, code):
             entry = state["arms"].get(name, {"status": "pending", "attempts": []})
             attempts = ", ".join(f"{a['name']}: {a['status']}" + (f" ({a['reason']})" if a.get("reason") else "")
                                  for a in entry["attempts"]) or "not started"
-            lines.append(f"- {name}: **{entry['status']}** ({attempts})")
+            label = next((f" [{s['label']}]" for s in specs if s["name"] == name and s.get("label")), "")
+            lines.append(f"- {name}{label}: **{entry['status']}** ({attempts})")
         lines.append("")
+    lines += ["Preflight notes (recorded, not failures):"] + [f"- {n}" for n in state.get("preflight_notes", [])] + [""]
     lines += ["Not run or not accepted (no evidence from this run; do not read as passed): " + (", ".join(not_run) or "none")]
     lines += [f"- {n}" for n in notes]
     (rundir / "README.md").write_text("\n".join(lines) + "\n")

@@ -293,12 +293,13 @@ def build_workspace(directory):
             "observations": [{"id": f["id"], "sha256": f["sha256"]} for f in files]}
 
 
-def schedule_bytes(env, offsets_ms):
+def schedule_bytes(env, offsets_ms, meta=None):
+    """A schedule file. `meta` (regime, period_ms, jitter_ms, seed) records how a foreground schedule was drawn."""
     obs = [o for o in env.dataset["observations"] if o["id"] <= 3] or env.dataset["observations"]
     jobs = [{"index": i, "offset_ns": off * 1_000_000, "observation_id": obs[i % len(obs)]["id"],
              "jpeg_sha256": obs[i % len(obs)]["sha256"]} for i, off in enumerate(offsets_ms)]
     return json.dumps({"version": 1, "dataset_sha256": env.dataset["sha256"], "seed": 0, "regime": "steady",
-                       "period_ms": 1, "jitter_ms": 0, "jobs": jobs}, indent=1).encode()
+                       "period_ms": 1, "jitter_ms": 0, **(meta or {}), "jobs": jobs}, indent=1).encode()
 
 
 # Scenario execution ------------------------------------------------------------------------------

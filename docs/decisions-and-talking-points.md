@@ -131,3 +131,40 @@ A running record of owner decisions with the options considered and the reasons,
   - The reproducibility tool was itself reviewed: it wrote a file into saved evidence, breaking its own promise never to modify it. It was fixed with a test that hashes every run directory before and after, and the tool was then rerun read-only against the real evidence with the evidence hash unchanged.
 - **Reproducibility result.** After corrections, the tool recomputes 299 checks from raw traces; the slide deck's CUDA speedup, earlier 4.0, now says 4.1 (100.65 / 24.78 = 4.06).
 - **Talking point.** Every merge was a `--no-ff` merge with a conventional message, every branch was deleted after merging, and every claim in the record points to a run ID that a script can recompute.
+
+## Week 3 board-stage owner approvals (29 Nov)
+
+- **Approved, all provisional.** The owner approved OD1, OD2, OD3 and OD5 as recommended in the Week 3 plan. OD4 (the freeze of held-out settings) stays open, so nothing is frozen and no setting is final.
+- **OD1, the board parameter package.**
+  - Deadline and freshness 250 ms, offered rate 8 per second.
+  - Foreground 100 ms period with 40 ms jitter, 100 ms deadline and in-flight cap 2 for the main arms; the 50 ms period regime for the B3 arms.
+  - B3 window 1000 ms, allowance grid 0, 100, 200 and 400 ms plus the no-allowance reference.
+  - B4 estimates from measured service times with a 5 ms margin.
+  - Estimator window 16, minimum 4 samples, quantile 900 permille, stale after 2000 ms; Nano estimate 54.7 ms; the approved Week 2 test-profile runtime limits.
+  - One repeat, 30 s requester arms, 300-job foreground schedules.
+- **OD2, quality rule and split.** IoU at least 0.5 against non-crowd person annotations, crowd regions ignored and crowd-only images excluded. Calibration 200 and held-out 300 images with distinct seeds, smoke IDs excluded, Week 1 profiling images only in calibration. The score threshold is not chosen yet: it is proposed from the C4 table on the calibration split for the owner to approve.
+- **OD3, analysis rules.** Per-repeat paired deltas in percentage points with their mean and min-max over at least 3 repeats, no significance claims, and disrupted arms excluded and repeated once as `-aN` with the exclusions reported.
+- **OD5, outage behaviour.** Keep the tested Week 2 behaviour, so no code change.
+- **Talking point.** Approving a calibration package while leaving the freeze open lets the board stage run without turning any provisional number into a result.
+
+## Week 3 board run approvals, values and stages (29 Nov)
+
+- **Approved, all provisional.** Nothing is frozen and OD4 stays open. The owner approved OD1 (the recommended parameter package) with the extra values below, OD2 with the seeds and threshold, OD3, OD5, the B4 arms and the stage list for the board run.
+- **Extra OD1 values.** E3 57 ms; base B3 allowance 200 ms; state port 50071; stale-arm pause 10 s to 20 s into the arm; clock timing margin 100 ms plus a 10 s after-phase; B-1 smoke on the main regime; Nano estimate 55 ms.
+- **OD2 seeds and threshold.** Split seeds 20261129 (calibration) and 20261130 (held-out). The C4 score threshold 0.35 is recorded as the approved proposal for the calibration split, not as a frozen setting.
+- **OD3 and OD5.** Paired deltas with mean and min-max, disrupted arms excluded and repeated once as `-a1`. The tested outage behaviour stays, with no code change.
+- **B4 arms.** The primary B4 arm uses the derived values. A labelled ONNX-only sensitivity arm (foreground estimate 30 ms) is always reported next to it, never in place of it.
+- **Stages.** B-0, B-2, B-2S, B-3, B-1 and B-4 with `--budget-min 135`; the run is resumable.
+- **Talking point.** The board numbers from this run are calibration only and measured at one repeat, so they carry no significance claims and are not held-out results.
+
+## Week 3 board run: owner instructions and outcome (29 Nov)
+
+- **Clock fix before the run.** The first board attempts failed because the Pi and Jetson wall clocks were 56.9 years apart (the Jetson has no battery clock). The owner allowed setting the Jetson clock once to UTC, re-adding the Jetson UDP 123 allow-from-the-Pi rule pair and `chronyc makestep` on the Pi, before any measured window. A preflight check that the Pi to Jetson wall offset is under 1 s now guards this.
+- **Pi dropout instruction.** The owner reported the Pi was off the laptop hotspot for a while during the run and told us to treat it as an infrastructure fault: find the overlapping arms, rerun them as `-aN`, exclude the originals and do not change the checker or any rule to make `par-nano` pass. Evidence (journal, uptime, boot ID, arm times) is in `docs/week3-board-results.md`: only `b2-b0` overlapped an ssh timeout (repeated and passed); `par-nano` did not overlap one, so it stays excluded with a read-only analysis.
+- **Resume approved, B-4 run.** The owner approved resuming for B-4. Resuming exposed two driver bugs (a failed preflight overwrote the resumable state, and the preflight probe reused a closed wire run ID), fixed in `135515e`.
+- **Talking point.** The first real board session found four driver bugs and one testbed state problem that the workstation layer could not show, each with a test added; the results stayed provisional and the evidence of every excluded arm is kept.
+- **par-nano third attempt (owner instruction, 29 Nov).** The owner said: "Try the par-nano arm once more, and diagnose why exactly did it fail. I would prefer not to exclude it, but without any post hoc fix." Run as `b1-par-nano-a2` with identical settings, plan, deployment and revision, then cleaned up. It is a third attempt, beyond the plan's one repeat, at the owner's direction. Result: FAIL again, `unobserved_send` 20 (expected 0); earlier attempts 33 and 30. The arm stays excluded under the pre-declared rule.
+- **par-nano 4th attempt (owner instruction, 29 Nov).** The owner said: "try running the failed par-nano arm once more to see if the same behavior is observed again." Run unchanged as `b1-par-nano-a3` (same run, plan, deployment, revision `885595b`, checker and expectation 0), after the owner power-cycled the Pi. Result: FAIL again, `unobserved_send` 41 (earlier 33, 30, 20); all 41 are replies to withdrawn attempts, only OK and CANCELLED statuses, no Wi-Fi events in the Pi journal for the window. The same behaviour is observed; the arm stays excluded. Nothing was reclassified or relaxed.
+- **Finding.** Every unobserved send (33, 30, 20, 41) is a helper reply sent for an attempt the requester had already withdrawn after the local Nano won; none is a lost reply, a join defect or a network fault (statuses are only OK and CANCELLED, wired direct link). The checker's default expectation of 0 comes from the sequential Week 2 rule and the board scenario file never set one for par arms; only the workstation VP3 scenario allows up to 4. The helper completes cancelled work (81, 86 and 69 discarded results), the designed losing work. Full accounting in `docs/week3-board-results.md`.
+- **Not changed.** The checker, the expectation (still 0), the policy code, every approved setting and rule, and the exclusion status. Driver changes only: the opt-in `--extra-attempt ARM` flag (`e37071f`, tested) and its extension to name a later extra attempt `-a3` (`588f1d9`, tested; the first version allowed only `-a2`), which touch no checker, policy or evaluation rule. Open for the owner: whether a par-nano expectation should allow replies to withdrawn attempts (a rule change, to be approved and applied to a new, separately labelled run, not to these four).
+- **Talking point.** Calibration only, MEASURED, one arm and four attempts with no accepted result, no significance claims. The diagnosis shows the parallel variant costs helper work by construction (29 to 37 percent of dispatched helper work in these arms was discarded), which is the tradeoff to report, not a policy failure.

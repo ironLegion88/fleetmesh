@@ -129,8 +129,9 @@ class ArmRun:
         if self.fg and "script" in self.fg:
             self.jet.put("fg-script.json", json.dumps(self.fg["script"]))
         elif self.fg:
+            offsets = self.fg.get("offsets_ms") or [n * self.fg["period_ms"] for n in range(self.fg["jobs"])]
             self.jet.put("fg-schedule.json", schedule_bytes(
-                self.env, [n * self.fg["period_ms"] for n in range(self.fg["jobs"])]))
+                self.env, offsets, {k: self.fg[k] for k in ("regime", "period_ms", "jitter_ms", "seed") if k in self.fg}))
         self.sdir.mkdir(parents=True, exist_ok=True)
         (self.sdir / "config.json").write_bytes(config_bytes)
         (self.sdir / "policy.json").write_bytes(policy_bytes)
@@ -504,6 +505,7 @@ def main(argv=None):
     boards.add_argument("--resume", type=Path, help="continue an earlier run directory")
     boards.add_argument("--budget-min", type=float, required=True, help="board time available now, in minutes")
     boards.add_argument("--stages", help="comma-separated stage IDs (default: every stage in the plan)")
+    boards.add_argument("--extra-attempt", help="comma-separated arm names the owner allows one more attempt (-a2, then -a3 in a later session)")
     boards.add_argument("--dry-run", action="store_true", help="validate and print the arm list; start nothing")
     boards.set_defaults(action=lambda a: __import__("fleetmesh.policy_boards", fromlist=["x"]).cmd_boards(a))
     args = parser.parse_args(argv)
