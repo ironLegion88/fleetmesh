@@ -6,7 +6,10 @@ from types import SimpleNamespace
 import unittest
 
 from fleetmesh import policy_boards as pb
+from fleetmesh import run_layout
 from fleetmesh.acceptance import schedule_bytes as acceptance_schedule
+
+from layout_fixture import make_runs
 
 
 class FakeClock:
@@ -537,6 +540,107 @@ class DriverGateTests(unittest.TestCase):
             inside.write_text(json.dumps(pb.standin_plan()))
             args.plan = inside
             self.assertEqual(self.run_quiet(args)[0], pb.EXIT_OK)
+
+
+class GroupedRootTests(unittest.TestCase):
+    """The same tools on a grouped runs root: deployment and plan live in other groups than the session."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name) / "runs"
+        make_runs(self.root, grouped=True)
+        run_layout.clear_cache()
+        self.deploy_dir = self.root / "policies" / "calibration" / "week3-board-deploy-885595b-20261129T033014Z"
+        self.deploy_dir.mkdir(parents=True, exist_ok=True)
+        self.deployment = self.deploy_dir / "deployment.json"
+        self.deployment.write_text(json.dumps({"kind": "stand-in", "revision": "r" * 40, "port": 1, "connect_allowance_ms": 1,
+                                               "config": "x", "scale": 1, "dataset": {}}))
+        self.plan_dir = self.root / "policies" / "calibration" / "week3-board-plan-20261129T023637Z"
+        self.plan = self.plan_dir / "plan.json"
+        self.plan.write_text(json.dumps(pb.standin_plan()))
+
+    def args(self, **kw):
+        base = dict(runs_dir=self.root, deployment=self.deployment, plan=None, resume=None, budget_min=30, stages=None,
+                    dry_run=False)
+        return SimpleNamespace(**{**base, **kw})
+
+    def run_quiet(self, args):
+        import contextlib, io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = pb.cmd_boards(args)
+        return code, out.getvalue()
+
+    def test_regression_passes_the_runs_root_and_collects_the_child_from_its_group(self):
+        from unittest import mock
+        rundir = self.root / "policies" / "heldout-repeats" / "week3-board-x"
+        rundir.mkdir(parents=True)
+        seen = {}
+
+        def fake_run(argv, **kwargs):
+            seen["argv"] = argv
+            child = self.root / "runtime" / "boards" / "week2-direct-x"
+            child.mkdir(parents=True)
+            (child / "summary.json").write_text("{}")
+            return SimpleNamespace(returncode=0, stdout="PASS", stderr="")
+        with mock.patch.object(pb.subprocess, "run", fake_run):
+            result = pb.run_regression(rundir, self.deployment, {"name": "B01"}, "B01", 6)
+        self.assertTrue(result["pass"])
+        self.assertEqual(seen["argv"][seen["argv"].index("--runs-dir") + 1], str(self.root))     # not the group folder
+        self.assertTrue((rundir / "arms" / "B01" / "week2-direct-x" / "summary.json").exists())
+        self.assertFalse((self.root / "runtime" / "boards" / "week2-direct-x").exists())
+
+    def test_a_new_stand_in_session_is_placed_by_the_layout_rule_or_by_group(self):
+        self.assertEqual(self.run_quiet(self.args(plan=self.plan, stages="B-1"))[0], pb.EXIT_OK)
+        (rundir,) = list((self.root / "policies" / "heldout-repeats").glob("week3-standin-*"))
+        state = json.loads((rundir / "state.json").read_text())
+        self.assertEqual(state["status"], "completed")
+        self.assertEqual(state["deployment"]["path"], str(self.deployment.resolve()))          # the grouped path is recorded
+        self.assertEqual([p.name for p in self.root.glob("week3-*")], [])                      # nothing at the root
+        self.assertEqual(self.run_quiet(self.args(plan=self.plan, stages="B-1", group="policies/calibration"))[0], pb.EXIT_OK)
+        self.assertEqual(len(list((self.root / "policies" / "calibration").glob("week3-standin-*"))), 1)
+
+    def state(self, deployment_path, plan_path):
+        rundir = self.root / "policies" / "heldout" / "week3-standin-rrrrrrr-20260101T000000Z"
+        rundir.mkdir(parents=True)
+        (rundir / "state.json").write_text(json.dumps({
+            "status": "paused-budget", "arms": {},
+            "deployment": {"path": str(deployment_path), "sha256": pb.sha256_file(self.deployment)},
+            "plan": {"path": str(plan_path), "sha256": pb.sha256_file(self.plan)}}))
+        return rundir
+
+    def test_resume_after_relocation_finds_the_recorded_files_and_still_refuses_a_changed_one(self):
+        old_deployment = self.root / "week3-board-deploy-885595b-20261129T033014Z" / "deployment.json"     # the old flat paths
+        old_plan = self.root / "week3-board-plan-20261129T023637Z" / "plan.json"
+        self.assertFalse(old_deployment.exists())
+        rundir = self.state(old_deployment, old_plan)
+        resume = self.args(deployment=None, resume=rundir, dry_run=True)
+        code, out = self.run_quiet(resume)
+        self.assertEqual((code, "refusing" in out), (pb.EXIT_OK, False))
+        self.plan.write_text(json.dumps({**pb.standin_plan(), "window_s": 5}))                        # the relocated file changed
+        code, out = self.run_quiet(resume)
+        self.assertEqual(code, pb.EXIT_PREFLIGHT)
+        self.assertIn("the plan file changed", out)
+
+    def test_resume_takes_a_run_id_a_relative_old_path_and_the_old_flat_run_path(self):
+        rundir = self.state(r"week3-board-deploy-885595b-20261129T033014Z\deployment.json",
+                            r"runs\week3-board-plan-20261129T023637Z\plan.json")
+        for given in (Path(rundir.name), self.root / rundir.name, rundir):
+            code, out = self.run_quiet(self.args(deployment=None, resume=given, dry_run=True))
+            self.assertEqual(code, pb.EXIT_OK, (given, out))
+
+    def test_a_deployment_config_path_recorded_before_the_move_is_mapped(self):
+        profile = self.plan_dir / "week3-runtime-profile.json"
+        profile.write_text('{"helper": {}}')
+        old = r"D:\x\fleetmesh\runs\week3-board-plan-20261129T023637Z\week3-runtime-profile.json"
+        deployment = {"config": old}
+        self.assertEqual(pb.deployment_config(deployment, self.root), profile)
+        digest, _ = pb.local_digests(deployment, {"policy": {}}, self.root)
+        self.assertEqual(digest, pb.sha256_file(profile))
+        with self.assertRaises(FileNotFoundError):                                # a missing profile is an error, not None
+            pb.local_digests({"config": old.replace("week3-runtime-profile", "gone")}, {"policy": {}}, self.root)
+        self.assertEqual(pb.local_digests({}, {"policy": {}}, self.root)[0], None)
 
 
 if __name__ == "__main__":
