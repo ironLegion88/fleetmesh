@@ -18,3 +18,5 @@ Pace test: open the deck with `index.html?pacetest=20`, press S (the presenter o
 
 Embeds: `?dash=<url>` and `?sim=<url>` override the iframe addresses (for testing on other ports). Replay mode loads the dashboard with `mode=replay` and also posts `{type:'fleetmesh-deck', cmd}`; the dashboard then plays `deck-demo.jsonl` (or the newest recording) in a loop, and Live stops that replay. Embedded pages forward arrow/PageUp/PageDown/Home/End/Esc/O/F with `fleetmesh-key`; the deck also reclaims keyboard focus from the iframe after clicks (blur event plus 400 ms poll).
 
+
+PDF scene slides: in print mode (`?print=1`) the two scene slides show a captured image of the live page (`print_image` and `print_caption` in `slides.json`, files in `assets/print/`) instead of the placeholder; if the file is missing the old placeholder returns. Recapture at 1920x1080 with headless Edge: dashboard `server.py --mock` (run from `presentation/demo`, replay of `board-helper-kill-20261127.jsonl`, shoot about 40 s in, just after the helper kill) and `sim-view/?embed=1&t=42`; then quantize to 64-128 colours to stay under 500 KB.
