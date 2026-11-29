@@ -15,7 +15,7 @@
 | --- | --- |
 | B-0 | Week 2 scenario B01 passed at the held-out revision. |
 | E3, 6 blocks | 108 arms planned, 108 accepted (54 pairs: 3 blocks for each of 9 arms in each condition, none excluded). Three arms were repeated once as `-a1` after a first-attempt checker failure (section 5): `main-b1-B2`, `main-b2-B5`, `main-b3-B2`; each repeat passed. |
-| E4 | 22 arms planned, 20 accepted first time. `e4-una-B5` and `e4-tmo-B5` failed the checker twice (`-a1` also failed): **excluded** in this session (no third attempt was run; the owner has since allowed third attempts, section 6), correctness finding in section 6. |
+| E4 | 22 arms planned, 20 accepted first time. `e4-una-B5` and `e4-tmo-B5` failed the checker twice (`-a1` also failed): **excluded** in this session (no third attempt was run, and the decision of 30 Nov keeps both cells excluded, section 6), correctness finding in section 6. |
 | E4-W | F2, F3, F4, F13, F14, F22 each ran once and passed (regression evidence). |
 | Infrastructure | None: no reboot, no clock disagreement, no link drop, no ssh failure, no power-mode change. |
 
@@ -213,7 +213,7 @@ Sharpened (`docs/week3-findings-diagnosis.md`, section 2): the 102.7 to 102.8 ms
 - Corrected (`docs/week3-findings-diagnosis.md`, section 1): all five flagged placements log a wait above 100 ms (100.04 to 100.41), so the 100 against 101 ms difference is the cause in all five, `69747b8a` included. Its gate ran somewhere inside an unlogged 2.1 ms pause and saw between 100.04 and 102.14 ms; "about 102.2 ms" is an upper bound, not the gate's value. The pause is a second exactness gap that only logging the gate's own time and value removes.
 - B5 is exposed because it reserves 147 ms for its local fallback, which leaves a caller wait of only 100 to 103 ms for the retry; B1 reserves nothing (caller wait about 247 ms), so none of its 480 retries come near the band, and E3 B5 never retried (no `UNAVAILABLE` in E3). Only retries whose wait fell in the 1 ms band between the two numbers (1 or 2 of 240 per arm) trip the rule, which is why each arm fails on one or two requests only.
 - Verdict: a recording and exactness gap, not a safety defect. The flagged retries behaved like every other retry (the retry followed its configured gate, the terminal outcomes and the foreground were unaffected, and under UNA and TMO the remote retry cannot succeed anyway), and on the first offer the commits still landed 0.26 to 14.6 ms before the cutoff. It is not a pure checker error either: the number the requester gates on (100 ms, evaluated slightly before the placement is logged) differs from the number it records and the checker verifies (101 ms) in policy arms.
-- Owner decisions after the run (29 Nov): fix the recording post hoc, and allow third attempts of the two B5 cells. Neither is part of this measured session: no code or rule changed during the run, any fix and any third attempt will be labelled post hoc and kept apart from these results, and until then the two B5 cells stay excluded with both attempts' raw evidence retained.
+- Decision of 30 Nov (supersedes the 29 Nov proposal to fix the recording post hoc and allow third attempts of the two B5 cells): both cells stay excluded with both attempts' raw evidence retained, no third attempt runs, and the recording fix applies only prospectively to new experiments; see `docs/decisions-and-talking-points.md`. No number in this document changes.
 
 ## 7. Risks and limits
 

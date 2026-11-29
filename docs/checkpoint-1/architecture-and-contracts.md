@@ -481,7 +481,7 @@ The derivation rule and evidence for each value belong to the profile approval, 
 
 ### Week 3 policy details
 
-Status: implemented on `feat/week-three-policies`, workstation-tested only. Every setting below is a placeholder loaded from configuration. Nothing here is frozen, and no value is approved for held-out comparisons. Durations are integer ns on the acting node's monotonic clock; `t` is a fresh clock read and `<` never becomes `≤`. No cross-host timestamp subtraction is used.
+Status: implemented and used on the boards. Every setting below is loaded from configuration; the values used for the held-out comparison are frozen in the held-out freeze (`docs/week3-heldout-freeze.md`, section 3). Durations are integer ns on the acting node's monotonic clock; `t` is a fresh clock read and `<` never becomes `≤`. No cross-host timestamp subtraction is used.
 
 #### Policy interface
 

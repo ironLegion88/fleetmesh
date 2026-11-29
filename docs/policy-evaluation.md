@@ -1,6 +1,6 @@
 # Policy evaluation (Week 3)
 
-How to run and read the Week 3 policy harness: the workstation loopback scenarios, the B3 allowance sweep (C1), the foreground guard check (C2), the evaluation tools and the metrics. The design is in the reviewed Week 3 plan and the Version 1 runtime details of `docs/checkpoint-1/architecture-and-contracts.md`. Every setting used here is a test-only fixture (`status: test-provisional`). Nothing is approved, selected or frozen.
+How to run and read the Week 3 policy harness: the workstation loopback scenarios, the B3 allowance sweep (C1), the foreground guard check (C2), the evaluation tools and the metrics. The design is in the Version 1 runtime details of `docs/checkpoint-1/architecture-and-contracts.md`, the held-out freeze (`docs/week3-heldout-freeze.md`) and the decision log (`docs/decisions-and-talking-points.md`). Every setting used on this workstation layer is a test-only fixture (`status: test-provisional`); the values used on the boards are frozen in the freeze document, section 3.
 
 The held-out comparison (E3) and the policy-level fault runs (E4) have their own documents: the frozen design in `docs/week3-heldout-freeze.md`, the implementer tasks in `docs/week3-heldout-implementer-tasks.md` and the session steps in `docs/week3-heldout-runbook.md`.
 
@@ -36,7 +36,7 @@ An arm starts a fake device, the helper (guard per policy), the foreground strea
 
 `calibration/b3-sweep/sweep.txt` has one line per allowance point (0, 100, 200, 400 ms per 1000 ms window, plus a no-allowance reference that pairs the B3 requester rule with the common guard), each with its own paired control. `calibration/b4-guard-check/guard-check.txt` has the B4 row (with `FOREGROUND_RISK` refusals) and the B0 row, which is the noise floor of the paired delta. The linked P4s (stale signal) and P4d (dispatch recheck) scenarios are in `scenarios/`. On this layer all of it is labelled harness exercised. Only board runs can produce a citable curve.
 
-## Board stage (written, not run on the boards)
+## Board stage (ran on the boards in the calibration and held-out sessions)
 
 ```sh
 python -m fleetmesh.policy_runs boards --deployment runs/<private>.json --plan runs/<private>/week3-board-plan.json --budget-min N
@@ -59,9 +59,11 @@ The driver is `src/policy_boards.py`, in the style of the Week 2 board driver (`
 - **Board driver limits.** Its preflight CUDA check uses the helper's session providers (`foreground_providers`), not each arm's foreground `run_start`. The exact run steps are in `docs/week3-board-runbook.md`.
 - **Timeouts and cleanup.** Each arm has a hard timeout; on failure every process is killed by its PID file on its own host and the traces are still fetched.
 - **Stand-in.** A deployment with `kind: stand-in` runs the same orchestration on loopback with the fake-service model and a synthetic clock result. It is labelled not board evidence.
-- **What was verified at which layer.** Unit tests (`tests/test_policy_boards.py`) and a stand-in run cover the session logic, resume, the budget gate, preflight evaluation, clock evaluation and orchestration on loopback. The ssh paths (host commands, fact collection, the real clock collectors) are written but have not run against hardware.
+- **What was verified at which layer.** Unit tests (`tests/test_policy_boards.py`) and a stand-in run cover the session logic, resume, the budget gate, preflight evaluation, clock evaluation and orchestration on loopback. The ssh paths (host commands, fact collection, the real clock collectors) ran on the boards in the calibration session (`week3-board-885595b-20261129T041620Z`, see `docs/week3-board-results.md`) and the held-out session (`week3-board-458fa0f-20261129T125002Z`, see `docs/week3-heldout-results.md`).
 
 ## Draft held-out manifest
+
+Superseded: the draft below was replaced by the frozen design rev 3 (see `docs/week3-heldout-freeze.md`).
 
 `runs/week3-heldout-manifest-draft/` is produced by `evaluation manifest` from a design file whose seed, block count, dataset, schedule, link condition and digests are all `pending`. It is a draft only (`status: draft`), not an approved or frozen design. Held-out split, approved settings, repeats, uncertainty and disrupted-run rules and the miss budget also stay `pending`.
 
@@ -76,10 +78,10 @@ python -m fleetmesh.evaluation quality --split split.json --annotations <instanc
 
 `split` takes the annotation file's images as the population, leaves out the listed smoke IDs and crowd-only images (a crowd person region with no non-crowd person; COCO val2017 has none), and takes the calibration images with the calibration seed. The held-out images come from the remainder with a different seed and never include a calibration-only image (the Week 1 profiling images, which are allowed in calibration only). The output records both seeds, every exclusion, the counts and a digest per list. `quality` refuses a split that is not `approved`, reads only the calibration list, fetches missing COCO JPEGs (recording their digests in `calibration-dataset.json`), runs the Tiny detector on the CPU provider and writes `detections.json`, `quality.json` and `quality.txt`: per score threshold and overlap threshold the person-detection rate on present images and the false-alarm rate on absent images, labelled workstation CPU, calibration only. It also prints a proposed score threshold (maximum detection rate minus false-alarm rate) for the owner. The score threshold is never chosen by the tool and the detector's own output floor is 0.1. The run `week3-calibration-split-20261129T0300Z` holds the split and the table.
 
-## Not run (pending owner decisions)
+## Held-out and board results
 
-- Held-out runs, tuning, frozen settings and any significance claim are not run (OD2 to OD4). The held-out list exists only as image IDs in the split file; no held-out image was fetched or scored.
-- Timely useful on the boards needs a scoring file with an owner-approved score threshold; the board dataset's observation IDs 1 to 3 have no COCO annotations, so board runs report timely valid only.
+- The held-out comparison and the fault runs ran on 29 Nov 2026 under the frozen design; results are in `docs/week3-heldout-results.md` and the diagnosis in `docs/week3-findings-diagnosis.md`. The calibration board results are in `docs/week3-board-results.md`.
+- The score threshold of 0.35 was approved and frozen (OD1 to OD4); the held-out runs report timely useful as well as timely valid.
 
 ## Fixture deviations from the plan (recorded in `policy_scenarios.py`)
 

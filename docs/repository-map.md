@@ -1,21 +1,26 @@
 # Repository map
 
-A quick orientation for people and agents. Read this before searching the tree. Update it in the same commit that moves or adds a module, command, or guide.
+A quick orientation for people and agents. Read this before searching the tree. Start with [START-HERE](START-HERE.md) and the [master plan](master-plan.md) for state and direction; this page is the layout. Update it in the same commit that moves or adds a module, command, guide or run family.
+
+Last verified: 2026-11-30 against `main` at `ec2a6eb`.
 
 ## Layout
 
 | Path | Purpose |
 | --- | --- |
+| `README.md`, `AGENTS.md`, `CLAUDE.md` | Public overview; agent entry point (`CLAUDE.md` only imports `AGENTS.md`). |
+| `pyproject.toml`, `setup.py`, `requirements.txt`, `requirements-cpu.txt` | Packaging (pinned build requirements, gRPC stub generation) and pinned runtime requirements; the CPU file adds `onnxruntime`. |
 | `src/` | Implementation, installed as the `fleetmesh` package (`package-dir` in `pyproject.toml`). |
-| `manifests/` | Pinned JSON for models, labels and the COCO smoke subset. Packaged as `fleetmesh.manifests`. |
-| `tests/` | Workstation unit tests (`python -m unittest discover tests`). |
+| `manifests/` | Pinned JSON: `yolox-tiny.json`, `yolox-nano.json`, `coco-labels.json`, `coco-val2017-smoke.json`. Packaged as `fleetmesh.manifests`; `.gitattributes` keeps them LF. |
+| `tests/` | Workstation unit tests, one `test_<module or topic>.py` per area (runtime, policy, guards, foreground, held-out, reproduction, telemetry and others), plus `heldout_fixture.py` and `fixtures/week3-annotations.json`. Run with `python -m unittest discover tests` after the editable install. |
 | `configs/` | Run configuration templates. `week2-test-profile.template.json`, `week3-policy.template.json` and `week3-board-plan.template.json` are all nulls until the owner approves a profile. |
-| `docs/` | Public guides and the Checkpoint 1 documents. |
-| `runs/` | Local evidence, one directory per run ID. Ignored by Git. |
+| `docs/` | Public guides, the Checkpoint 1 documents and the plan (index below). `docs/archive/` holds superseded planning material, `docs/experiments/` the experiment designs and `docs/maintenance/` the documentation checks. |
+| `runs/` | Local evidence, one directory per run ID, plus private drafts, driver directories and the sudo log. Ignored by Git. See Run directories. |
 | `artifacts/` | Downloaded model and dataset files. Ignored by Git. |
-| `build/`, `*.egg-info/`, `__pycache__/` | Build output. Ignored by Git. |
+| `.venv/` | Local virtual environment. Ignored by Git. |
+| `build/`, `dist/`, `*.egg-info/`, `__pycache__/` | Build output. Ignored by Git. |
 
-Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` come from `src/inference.proto` during `pip install` (`setup.py`). Edit the `.proto`, never the stubs.
+Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` come from `src/inference.proto` during `pip install` (`setup.py`). Edit the `.proto`, never the stubs. Also ignored: `runs/`, `artifacts/`, `.venv/`, `build/`, `dist/`, `*.egg-info/`, `__pycache__/`, `*.pyc`.
 
 ## Source modules (`src/`)
 
@@ -63,6 +68,15 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 
 | Document | Use it for |
 | --- | --- |
+| `docs/START-HERE.md` | Current state, direction, what is frozen, conventions, reading order. |
+| `docs/master-plan.md` | Blocks A to I, status table, dependencies, owner decision points, recommended order. |
+| `docs/experiments/breadth-experiments-design.md` | The D3 to D5 breadth and stress design. |
+| `docs/maintenance/cold-start-questionnaire.md` | Questions with expected answers that test whether a fresh clone is enough to start work. |
+| `docs/label-mapping.md` | Old week labels, documents, configs and run-ID prefixes mapped to blocks; names that never change. |
+| `docs/archive/README.md` | Superseded planning material and how to read week-prefixed names. |
+| `docs/decisions-and-talking-points.md` | The decision log: what was decided, when, why. |
+| `docs/reproducibility.md` | Recomputing the headline numbers from `runs/` with `reproduce`. |
+| `docs/week3-board-results.md` | The Week 3 calibration board results. |
 | `docs/runtime-acceptance.md` | Running and reading the Week 2 trace checker, fault tools and the workstation and board acceptance drivers. |
 | `docs/policy-evaluation.md` | Running and reading the Week 3 policy harness, the sweep and guard check, the metrics and what is not run. |
 | `docs/week3-board-runbook.md` | The exact Week 3 board-stage steps: stage order and board minutes, owner pre-steps, the start and resume commands. |
@@ -89,9 +103,42 @@ python -m fleetmesh --help
 python -m fleetmesh.profiling --help
 ```
 
-## Conventions
+Board and evaluation tools (board sessions need maintainer approval; follow the runbooks):
 
-- Run IDs name directories under `runs/`, for example `week1-direct-<revision>-<UTC timestamp>`. Docs and reports cite them. Keep a new directory per attempt, including failed ones.
-- Each run directory should carry the commands, revision, input digests, raw output and a short README or runbook. Board access details stay in `runs/`, not in public docs.
-- Pin the exact revision on the boards before a run. Record workstation and board runs separately.
-- Commit small changes directly to `main`. Use one branch per larger work stream, merge it with `git merge --no-ff` and a Conventional merge commit, then delete it.
+```sh
+python -m fleetmesh.acceptance boards --help       # Week 2 two-board acceptance suite (ssh)
+python -m fleetmesh.policy_runs boards --help      # Week 3 resumable board driver
+python -m fleetmesh.heldout_plan build --help      # generate the held-out and fault driver plan
+python -m fleetmesh.heldout_plan check --help      # assert a plan equals the frozen design
+python -m fleetmesh.heldout_report --help          # read-only held-out analysis
+python -m fleetmesh.evaluation --help              # score, summarize, foreground, pair, sweep, split, manifest, heldout-dataset, quality
+python -m fleetmesh.trace_check --help             # Week 2 trace checker
+python -m fleetmesh.policy_check --help            # trace checker plus policy and foreground rules
+python -m fleetmesh.reproduce                      # recompute headline claims from runs/
+```
+
+Board access uses the `fm-jetson` and `fm-pi` ssh aliases with the Windows OpenSSH client; see the board rules in [START-HERE](START-HERE.md) and `AGENTS.md`. Run the tools from the editable install so `python -m fleetmesh.<module>` resolves.
+
+## Run directories
+
+- A run ID names one directory under `runs/`: `<family>-<revision or tag>-<UTC timestamp>`, for example `week1-direct-c0c22b3-20261126T183222Z` or `week3-heldout-analysis-20261129T172922Z`. Families seen: `workstation-*`, `week1-*`, `week2-*`, `week3-*`, `reproduce-*`, plus drafts, driver directories and logs.
+- Week-prefixed run IDs are immutable evidence: never rename, move or edit them. Docs, reports, frozen design folders and the deck cite them by name. Read old names through [label mapping](label-mapping.md). New runs use block names.
+- Keep a new directory per attempt, failed ones included, with a suffix naming the outcome when useful (`-aborted-...`, `-INVALID-...`, `-aN` for a repeat). Never reuse an ID.
+- Each run directory carries the commands, revision, input digests, raw output and a short README or notes. Board addresses and deployment records stay in `runs/`, never in public docs.
+- Frozen design folders (`week3-heldout-design-*`) are never overwritten; reproduce in a `-repro-` copy.
+- Private and ignored: `runs/sudo-actions-log.md`, plans and drafts, and driver directories. A fresh clone cannot rebuild the frozen design from the repository alone.
+
+## Branches and worktrees
+
+- `main` is the only long-lived branch; there is no `develop`. Work on `feat/<issue#>-<topic>`, `fix/<issue#>-<topic>`, `docs/...` or `chore/...`, one issue per branch, and merge by PR with a merge commit on GitHub when the maintainer says so. Never commit to or merge locally into `main`.
+- `feat/presentation` (deck, dashboard, simulation view, report) is unmerged on purpose and predates the board results. Do not merge it. It lives in the sibling worktree `../fleetmesh-wt-presentation`.
+- Add a worktree with `git worktree add ../fleetmesh-wt-<topic> <branch>`; remove it with `git worktree remove` once the branch is merged. Never edit a branch from a checkout that has another branch checked out.
+- Commit rules (Conventional Commits, voice, no attribution) are in `AGENTS.md`.
+
+## Keeping this map current
+
+- Update this map in the same PR or commit series as any change that adds or moves a module, command, doc, run family, branch or worktree.
+- At the close of each block or experiment run the freshness checklist: this map, the `docs/master-plan.md` status table, `docs/START-HERE.md` current state, `AGENTS.md` rules, the label mapping, the archive guide and the workspace map.
+- Refresh the "Last verified" line (date and head revision) each time.
+- Open an issue for a stale statement the current change cannot fix.
+- Never leave "not run" or "planned" text standing after the work has run.

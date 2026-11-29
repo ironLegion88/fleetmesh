@@ -133,7 +133,7 @@ No repeat failed and no variance beyond a few milliseconds. Preflight again with
 
 ### Corrections after the independent review of the CORE evidence (2026-11-27)
 
-**What may be claimed.** All 31 catalog scenarios passed once on `ef30efa` on the physical boards, with the 43-run repeat schedule complete (the union of four driver runs, not one suite run), with the test-only provisional profile and the checker clean on every trace.
+**What may be claimed.** All 31 catalog scenarios passed once on `ef30efa` on the physical boards, with the 43-run repeat schedule complete (the union of three driver runs, not one suite run), with the test-only provisional profile and the checker clean on every trace.
 
 **What may not be claimed, or is covered only in part:**
 
@@ -174,7 +174,7 @@ Cleanup record (all board sessions): boot IDs unchanged throughout (Pi `0d82af7e
 
 ### Driver fixes made during the board session
 
-The board driver had never run for real. Fixes touched only workstation-side code, not the deployed runtime, a contract, the profile or any pass criterion, and each is a separate commit on `feat/week-two-runtime` for the Reviewer to check:
+The board driver had never run for real. Fixes touched only workstation-side code, not the deployed runtime, a contract, the profile or any pass criterion, and each is a separate commit on `feat/week-two-runtime` (merged and deleted) for the Reviewer to check:
 
 1. `d66a2c3` (Orchestrator): preflight reads a `REVISION` stamp (commit, archive digest, proto digest) first and falls back to git, because the Pi has no git (installing it was not approved). The stamp was written on both boards from the verified archive.
 3. `70172d8` (Implementer): probe timeout below the helper cap, fail on any probe refusal or fewer than five service samples, reconnect probe n 100 at the profile backoff (see the correction section).
