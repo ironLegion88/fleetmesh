@@ -36,8 +36,8 @@ It reads only the 300 IDs, fetches each JPEG from the official COCO 2017 validat
 ## 4. Plan (T3)
 
 ```sh
-python -m fleetmesh.heldout_plan build --design runs/week3-heldout-design-20261129T093033Z --dataset-record <manifest>.record.json --out runs/week3-heldout-plan-<UTC>/plan.json
-python -m fleetmesh.heldout_plan check --design runs/week3-heldout-design-20261129T093033Z --plan runs/week3-heldout-plan-<UTC>/plan.json
+python -m fleetmesh.heldout_plan build --design runs/week3-heldout-design-20261129T115318Z --dataset-record <manifest>.record.json --out runs/week3-heldout-plan-<UTC>/plan.json
+python -m fleetmesh.heldout_plan check --design runs/week3-heldout-design-20261129T115318Z --plan runs/week3-heldout-plan-<UTC>/plan.json
 ```
 
 `check` asserts the plan equals the frozen design: every arm's policy bytes hash to the `arm-policies.json` digest, the arm order equals `run-order.json`, every requester sequence equals its `offers-block-<k>.json`, the foreground offsets digests, the runtime and scoring digests, the stage order, the E4 arm list and each case's expected runtime digest, and each block's requester schedule digest is recorded. Record the plan and deployment digests. The plan's stage order is B-0, H-M1, H-H1, H-M2, H-H2, E4, E4-W, H-M3, H-H3 (E4-W runs the six Week 2 contract scenarios once after the policy-level arms; it is not in the design's stage list and is labelled regression evidence).
