@@ -129,8 +129,9 @@ class ArmRun:
         if self.fg and "script" in self.fg:
             self.jet.put("fg-script.json", json.dumps(self.fg["script"]))
         elif self.fg:
+            offsets = self.fg.get("offsets_ms") or [n * self.fg["period_ms"] for n in range(self.fg["jobs"])]
             self.jet.put("fg-schedule.json", schedule_bytes(
-                self.env, [n * self.fg["period_ms"] for n in range(self.fg["jobs"])]))
+                self.env, offsets, {k: self.fg[k] for k in ("regime", "period_ms", "jitter_ms", "seed") if k in self.fg}))
         self.sdir.mkdir(parents=True, exist_ok=True)
         (self.sdir / "config.json").write_bytes(config_bytes)
         (self.sdir / "policy.json").write_bytes(policy_bytes)
