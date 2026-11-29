@@ -273,3 +273,7 @@ svg .a-slam{transform-box:fill-box;transform-origin:center}
 .thanks .script{position:absolute;left:150px;top:820px;font-size:110px;--rot:-2deg;color:var(--maroon)}
 .thanks .stk.cat{--s:600px}
 .thanks .bang{right:150px;top:800px;transform:rotate(var(--rot,-8deg))}.thanks .bang .display{font-size:190px;color:var(--brick);-webkit-text-stroke:6px var(--brick);text-shadow:none;line-height:1}
+
+/* print mode: captured scene image */
+.scene .print-shot{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:var(--paper-hi)}
+.scene .print-cap{position:absolute;left:24px;bottom:14px;z-index:6;padding:6px 16px;background:var(--paper-hi);color:var(--maroon);border:3px solid var(--maroon);font-size:26px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}

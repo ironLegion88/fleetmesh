@@ -65,6 +65,14 @@
     scenes.set(el, st);
     const showFb = (h, p) => { $('[data-fbh]', el).textContent = h; $('[data-fbp]', el).textContent = p; fb.classList.add('on'); fr.hidden = true; };
     st.showFb = showFb;
+    if (PRINT && s.print_image) { // PDF export: a captured image of the live page; falls back to the placeholder if the file is missing
+      const im = document.createElement('img'); im.className = 'print-shot'; im.alt = s.title + ' (captured view)';
+      const cp = document.createElement('div'); cp.className = 'print-cap'; cp.textContent = s.print_caption || 'Captured view';
+      const fallback = () => { im.remove(); cp.remove(); showFb(s.title, 'Live view. Shown in the interactive deck, not in this preview or PDF.'); };
+      im.onerror = fallback; im.src = s.print_image;
+      fr.hidden = true; $('.view', el).append(im, cp);
+      el.querySelectorAll('.btn').forEach(b => b.remove()); sw.remove(); return;
+    }
     if (o.noframes || NOFRAMES) { showFb(s.title, 'Live view. Shown in the interactive deck, not in this preview or PDF.'); $('.btn', el) && el.querySelectorAll('.btn').forEach(b => b.remove()); sw.remove(); return; }
     sw.addEventListener('click', e => { const m = e.target.dataset && e.target.dataset.m; if (m) setMode(el, m); });
     $('[data-retry]', el).addEventListener('click', () => start(el));
