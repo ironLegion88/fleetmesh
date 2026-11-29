@@ -131,3 +131,18 @@ A running record of owner decisions with the options considered and the reasons,
   - The reproducibility tool was itself reviewed: it wrote a file into saved evidence, breaking its own promise never to modify it. It was fixed with a test that hashes every run directory before and after, and the tool was then rerun read-only against the real evidence with the evidence hash unchanged.
 - **Reproducibility result.** After corrections, the tool recomputes 299 checks from raw traces; the slide deck's CUDA speedup, earlier 4.0, now says 4.1 (100.65 / 24.78 = 4.06).
 - **Talking point.** Every merge was a `--no-ff` merge with a conventional message, every branch was deleted after merging, and every claim in the record points to a run ID that a script can recompute.
+
+## Week 3 board-stage owner approvals (29 Nov)
+
+- **Approved, all provisional.** The owner approved OD1, OD2, OD3 and OD5 as recommended in the Week 3 plan. OD4 (the freeze of held-out settings) stays open, so nothing is frozen and no setting is final.
+- **OD1, the board parameter package.**
+  - Deadline and freshness 250 ms, offered rate 8 per second.
+  - Foreground 100 ms period with 40 ms jitter, 100 ms deadline and in-flight cap 2 for the main arms; the 50 ms period regime for the B3 arms.
+  - B3 window 1000 ms, allowance grid 0, 100, 200 and 400 ms plus the no-allowance reference.
+  - B4 estimates from measured service times with a 5 ms margin.
+  - Estimator window 16, minimum 4 samples, quantile 900 permille, stale after 2000 ms; Nano estimate 54.7 ms; the approved Week 2 test-profile runtime limits.
+  - One repeat, 30 s requester arms, 300-job foreground schedules.
+- **OD2, quality rule and split.** IoU at least 0.5 against non-crowd person annotations, crowd regions ignored and crowd-only images excluded. Calibration 200 and held-out 300 images with distinct seeds, smoke IDs excluded, Week 1 profiling images only in calibration. The score threshold is not chosen yet: it is proposed from the C4 table on the calibration split for the owner to approve.
+- **OD3, analysis rules.** Per-repeat paired deltas in percentage points with their mean and min-max over at least 3 repeats, no significance claims, and disrupted arms excluded and repeated once as `-aN` with the exclusions reported.
+- **OD5, outage behaviour.** Keep the tested Week 2 behaviour, so no code change.
+- **Talking point.** Approving a calibration package while leaving the freeze open lets the board stage run without turning any provisional number into a result.
