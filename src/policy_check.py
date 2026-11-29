@@ -8,7 +8,9 @@ B3 requester rule with the common helper guard), `foreground_jobs` (the schedule
 (a canned-snapshot monitor with no jobs), and `unobserved_send_rule: withdrawn_after_local_win` (par-nano only: an
 unobserved send is allowed exactly when its attempt was withdrawn after the local result won; see `apply_unobserved_rule`),
 `unobserved_send_reset_rule: tied_to_proxy_reset` (the disconnect arms only: an unobserved send is allowed only for an
-attempt the fault proxy reset, tied one to one by time window; see `tie_to_resets`).
+attempt the fault proxy reset, tied one to one by time window; see `tie_to_resets`) and
+`par_remote_outcome: local_win_withdrawn` (par-nano timeout and expiry arms: the remote attempt is withdrawn after a
+local win instead of ending DEADLINE_EXCEEDED; see `check_par_remote_outcome`).
 """
 
 import argparse
@@ -177,6 +179,8 @@ def check_policy(pi=None, jetson=None, foreground=None, expect=None):
     expect, out = expect or {}, []
     if pi is not None and jetson is not None:
         check_requester_policy(pi, jetson, expect, out)
+    if pi is not None and expect.get("par_remote_outcome") is not None:
+        check_par_remote_outcome(pi, expect, out)
     if foreground is not None and not expect.get("foreground_scripted"):
         check_foreground(foreground, expect, out)
     return out
@@ -184,6 +188,7 @@ def check_policy(pi=None, jetson=None, foreground=None, expect=None):
 
 UNOBSERVED_RULES = ("withdrawn_after_local_win",)
 RESET_RULES = ("tied_to_proxy_reset",)
+PAR_OUTCOMES = ("local_win_withdrawn",)
 RULE_POLICY = "par-nano"
 RESET_TIE_SLACK_NS = 50_000_000      # a connection may be accepted this long before the Pi logs the attempt's rpc_start
 
@@ -313,6 +318,49 @@ def apply_unobserved_rule(report, pi, jetson, expect, proxy=None):
                             if not (v["rule"] == "expectation" and '"unobserved_send"' in v["message"])]
     report["pass"] = not report["violations"]
     return []
+
+
+def check_par_remote_outcome(pi, expect, out):
+    """`par_remote_outcome: local_win_withdrawn` (rev 3, par-nano timeout and expiry arms): the remote attempt may end
+    CANCELLED after a withdrawal instead of DEADLINE_EXCEEDED, but only when the local lane won. Violations:
+    the key on another policy; a CANCELLED `rpc_end` that is not a recorded withdrawal after a local win (W: requester
+    cancelled, a committed local result below it in event order, app_terminal SUCCESS from local); a remote winner or a
+    committed remote result; a local result committed after the request cutoff or after the remote attempt's deadline
+    (its `rpc_start` time plus `timeout_ns`); and an arm with no withdrawal at all."""
+    outcome = expect["par_remote_outcome"]
+    if outcome not in PAR_OUTCOMES:
+        raise ValueError(f"unknown par_remote_outcome {outcome!r}; known: {PAR_OUTCOMES}")
+    policy = _start(pi).get("policy")
+
+    def fail(rule, message):
+        out.append({"rule": rule, "message": message})
+
+    if policy != RULE_POLICY:
+        return fail("par_remote_outcome_not_applicable",
+                    f"par_remote_outcome {outcome!r} applies to {RULE_POLICY} only, not {policy!r}")
+    withdrawn = withdrawn_after_local_win(pi)
+    for e in pi:
+        if e.get("event_type") == "rpc_end" and e.get("status") == "CANCELLED" and _key(e) not in withdrawn:
+            fail("par_cancelled_without_withdrawal",
+                 f"request {e.get('request_id')} attempt {e.get('attempt_number')}: CANCELLED without a recorded "
+                 "withdrawal after a committed local win")
+        if e.get("event_type") == "app_terminal" and e.get("winner_route") == "remote":
+            fail("par_remote_won", f"request {e.get('request_id')}: the remote route won")
+        if e.get("event_type") == "result_validation" and e.get("committed") is True and e.get("route") == "remote":
+            fail("par_remote_won", f"request {e.get('request_id')}: a remote result was committed")
+    starts = {_key(e): e for e in pi if e.get("event_type") == "rpc_start"}
+    commits = {e.get("request_id"): e for e in pi if e.get("event_type") == "result_validation"
+               and e.get("committed") is True and e.get("route") == "local"}
+    for key in withdrawn:
+        commit, start = commits.get(key[0], {}), starts.get(key, {})
+        at = commit.get("commit_check_ns")
+        late = at is not None and commit.get("cutoff_ns") is not None and at > commit["cutoff_ns"]
+        late = late or (at is not None and start.get("monotonic_ns") is not None and start.get("timeout_ns") is not None
+                        and at > start["monotonic_ns"] + start["timeout_ns"])
+        if late:
+            fail("par_local_after_cutoff", f"request {key[0]}: the local result committed after the cutoff")
+    if not withdrawn:
+        fail("par_no_withdrawal", "no remote attempt was withdrawn after a local win in the arm")
 
 
 def full_report(pi, jetson, foreground=None, expect=None, proxy=None):
