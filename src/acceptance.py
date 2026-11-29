@@ -1,13 +1,14 @@
 """Week 2 acceptance drivers: the workstation suite and the two-board suite.
 
     python -m fleetmesh.acceptance workstation [--detector fake|tiny] [--only F1,F2] [--skip-unit]
-    python -m fleetmesh.acceptance boards --deployment runs/<private file>.json [--core | --full | --only B01,F21]
+    python -m fleetmesh.acceptance boards --deployment runs/<group>/<item>-deploy-<rev>-<UTC>/deployment.json [--core | --full | --only B01,F21]
     python -m fleetmesh.acceptance reconnect-probe|overshoot-probe ...      (board preflight probes, run on the Pi)
 
 Both run the same scenario catalog (`acceptance_scenarios`). A scenario starts the helper, an optional fault
 proxy and a requester or probe as separate processes on `Host` objects (local processes on the workstation, ssh
 on the boards), stops the helper through its stop file, fetches the raw traces and runs the trace checker. Every
-invocation writes a new run directory under `runs/` with the commands, revision, config, digests, raw traces
+invocation writes a new run directory in its group under `runs/` (`runtime/workstation/`, `runtime/boards/`,
+`runtime/standin/`; see `run_layout`) with the commands, revision, config, digests, raw traces
 and a summary, and keeps failed attempts. The board driver is written but its ssh path has not been exercised
 against hardware; `kind: "stand-in"` deployments run it on loopback for orchestration checks only.
 """
@@ -31,6 +32,7 @@ import subprocess
 import sys
 import time
 
+from . import run_layout
 from .acceptance_scenarios import BASE_CONFIG, BOARD_REPEATS, CATALOG, CORE_IDS, SCENARIOS, W_ONLY
 from .dedup_probe import request_uuid
 from .faults import deterministic_request_id
@@ -661,11 +663,10 @@ def sha256_file(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def new_rundir(runs_dir, prefix, short):
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    rundir = Path(runs_dir) / f"{prefix}-{short}-{stamp}"
-    rundir.mkdir(parents=True)          # a new directory for every attempt; never reused
-    return rundir
+def new_rundir(runs_dir, prefix, short, group=None):
+    """A new directory for every attempt, never reused: in the prefix's group when `runs_dir` has a layout marker,
+    flat otherwise (see `run_layout`)."""
+    return run_layout.new_run_dir(runs_dir, prefix, short, group)
 
 
 def write_common(rundir, env, extra_digests=None):
@@ -758,7 +759,7 @@ def only_filter(items, only, key):
 
 def cmd_workstation(args):
     short = git("rev-parse", "--short", "HEAD") or "unknown"
-    rundir = new_rundir(args.runs_dir, "week2-workstation", short)
+    rundir = new_rundir(args.runs_dir, "week2-workstation", short, getattr(args, "group", None))
     workspace = build_workspace(rundir / "workspace")
     root = str(Path(args.root).resolve())
     env = Env(name=rundir.name, rundir=rundir, make_pi=LocalHost, make_jet=LocalHost, base_config=BASE_CONFIG,
@@ -792,7 +793,7 @@ def cmd_workstation(args):
                       "Schedules use seed 0 (fixed, in each `schedule.json`); wire run IDs derive from the run name.",
                       f"Unit tests: {extra.get('unittest')}; pip build check: {extra.get('pip_build')}.",
                       "Layer W exact-boundary evidence is in `unit/unittest.txt`. The S0 findings are in "
-                      "`runs/week2-s0-20261126T233726Z/`."])
+                      "`week2-s0-20261126T233726Z`."])
     print(f"{rundir}: {'PASS' if summary['pass'] else 'FAIL'}")
     return 0 if summary["pass"] else 1
 
@@ -946,7 +947,7 @@ def cmd_overshoot_probe(args):
 
 
 def load_deployment(path, runs_dir):
-    path = Path(path).resolve()
+    path = Path(run_layout.resolve_arg(path, runs_dir if run_layout.load(runs_dir) else None)).resolve()
     if Path(runs_dir).resolve() not in path.parents:
         raise ValueError("the deployment file must live under runs/ (board access details stay private)")
     deployment = json.loads(path.read_text())
@@ -1147,7 +1148,7 @@ def cmd_boards(args):
     deployment = load_deployment(args.deployment, args.runs_dir)
     stand_in = deployment["kind"] == "stand-in"
     short = deployment["revision"][:7]
-    rundir = new_rundir(args.runs_dir, "week2-standin" if stand_in else "week2-direct", short)
+    rundir = new_rundir(args.runs_dir, "week2-standin" if stand_in else "week2-direct", short, getattr(args, "group", None))
     detector = "fake" if stand_in else "tiny"
     if stand_in:
         workspace = build_workspace(rundir / "workspace")
@@ -1161,7 +1162,7 @@ def cmd_boards(args):
                                         cfg.get("key"))
         make_pi, make_jet = maker("pi"), maker("jetson")
         kw = dict(pi_root=deployment["pi"]["root"], jet_root=deployment["jetson"]["root"],
-                  dataset=deployment["dataset"], base_config=json.loads(Path(deployment["config"]).read_text()),
+                  dataset=deployment["dataset"], base_config=json.loads(run_layout.relocate(deployment["config"], args.runs_dir).read_text()),
                   python_pi=deployment["pi"]["python"], python_jet=deployment["jetson"]["python"],
                   manifest_sha=deployment.get("manifest_sha256"), warmup_calls=deployment.get("warmup_calls", 3))
     env = Env(name=rundir.name, rundir=rundir, make_pi=make_pi, make_jet=make_jet, revision=deployment["revision"],
@@ -1202,6 +1203,7 @@ def cmd_boards(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--runs-dir", type=Path, default=ROOT / "runs")
+    parser.add_argument("--group", help="group folder for the new run (default: by the run ID prefix; needs a grouped runs/)")
     commands = parser.add_subparsers(dest="command", required=True)
     ws = commands.add_parser("workstation", help="unit tests plus every loopback scenario and the checker")
     ws.add_argument("--detector", choices=("fake", "tiny"), default="fake")
@@ -1209,7 +1211,7 @@ def main(argv=None):
     ws.add_argument("--only", help="comma-separated scenario IDs")
     ws.add_argument("--skip-unit", action="store_true")
     ws.set_defaults(action=cmd_workstation)
-    boards = commands.add_parser("boards", help="two-board suite over ssh (deployment file under runs/)")
+    boards = commands.add_parser("boards", help="two-board suite over ssh (deployment file in its deploy directory under runs/)")
     boards.add_argument("--deployment", type=Path, required=True)
     scope = boards.add_mutually_exclusive_group()
     scope.add_argument("--core", action="store_true",
