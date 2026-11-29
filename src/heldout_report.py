@@ -221,6 +221,7 @@ def e4_row(spec, d, annotations, scoring, plan):
             "cancellations": sum(1 for e in ends if e.get("status") == "CANCELLED"),
             "pi_losing_work_count": len(work_ends),
             "par_withdrawal": check.get("par_withdrawal"),
+            "disconnect_reset": check.get("disconnect_reset"),
             "unobserved_send": check.get("unobserved_send"),
             "foreground": evaluation.foreground_summary(fg, plan["conditions"][spec["condition"]]["jobs"]) if fg else None}
 
