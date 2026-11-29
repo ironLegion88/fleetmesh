@@ -154,6 +154,8 @@ Estimates use two rates: the **planning** rate of 2.8 min per arm (runbook) and 
 
 ## 10. Analysis and reporting (E3)
 
+Erratum (2026-11-30): item 4 states the chance rate of a 3-against-3 range separation (p = 0.1, about 4 of 40). The same-sign rule actually used separates by chance with probability 1/4 (about 10 of 40); see the preamble of the held-out results. The rule itself is unchanged.
+
 All quantities are recomputed from retained traces by a script, per condition, per block and per arm. Rates are over all offered observations (240 per arm): overflow, `NO_FEASIBLE_ROUTE`, refusals, expiry, late and invalid outcomes stay in the denominator. The foreground miss rate is over all scheduled jobs (MAIN 303, HEAVY 600).
 
 Per policy arm (treatment) and block:
