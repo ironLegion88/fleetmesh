@@ -17,7 +17,7 @@ class FakeClock:
         return self.t
 
 
-def make_session(tmp, specs, outcomes, clock, budget, calls, margin=5):
+def make_session(tmp, specs, outcomes, clock, budget, calls, margin=5, extra_attempt=()):
     """A session whose arms succeed or fail by a script keyed by attempt name; each attempt takes its estimate."""
     def run_arm(spec, attempt):
         calls.append(attempt)
@@ -27,7 +27,7 @@ def make_session(tmp, specs, outcomes, clock, budget, calls, margin=5):
         (sdir / "raw.jsonl").write_text("raw\n")
         return {"rejected": None, "error": None, **outcomes.get(attempt, {"pass": True})}
     return pb.BoardSession(tmp, specs, run_arm, budget_min=budget, gate_margin_min=margin, clock=clock,
-                           log=lambda *a: None)
+                           log=lambda *a: None, extra_attempt=extra_attempt)
 
 
 def spec(name, estimate=4):
@@ -53,6 +53,26 @@ class BoardSessionTests(unittest.TestCase):
             third = make_session(tmp, specs, {}, FakeClock(), 30, calls)
             self.assertEqual(third.run(), pb.EXIT_FAILED)
             self.assertEqual(calls, [])                                # nothing left to run
+
+    def test_extra_attempt_gives_only_the_named_arm_one_more_try_as_a2(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            specs, calls = [spec("a"), spec("b")], []
+            fail = {"b": {"pass": False}, "b-a1": {"pass": False}, "b-a2": {"pass": False}}
+            make_session(tmp, specs, fail, FakeClock(), 60, calls).run()
+            self.assertEqual(calls, ["a", "b", "b-a1"])
+            calls.clear()
+            again = make_session(tmp, specs, fail, FakeClock(), 60, calls, extra_attempt={"a"})
+            self.assertEqual(again.run(), pb.EXIT_FAILED)           # naming another arm changes nothing for b
+            self.assertEqual(calls, [])
+            again = make_session(tmp, specs, fail, FakeClock(), 60, calls, extra_attempt={"b"})
+            self.assertEqual(again.run(), pb.EXIT_FAILED)           # b-a2 runs once, fails, no fourth attempt
+            self.assertEqual(calls, ["b-a2"])
+            self.assertEqual([a["name"] for a in again.state["arms"]["b"]["attempts"]], ["b", "b-a1", "b-a2"])
+            calls.clear()
+            last = make_session(tmp, specs, {}, FakeClock(), 60, calls, extra_attempt={"b"})
+            last.run()
+            self.assertEqual(calls, [])
+            self.assertTrue((Path(tmp) / "arms" / "b" / "raw.jsonl").exists())      # earlier attempts keep their data
 
     def test_budget_gate_pauses_before_an_arm_that_does_not_fit(self):
         with tempfile.TemporaryDirectory() as tmp:

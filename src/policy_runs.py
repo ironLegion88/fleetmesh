@@ -505,6 +505,7 @@ def main(argv=None):
     boards.add_argument("--resume", type=Path, help="continue an earlier run directory")
     boards.add_argument("--budget-min", type=float, required=True, help="board time available now, in minutes")
     boards.add_argument("--stages", help="comma-separated stage IDs (default: every stage in the plan)")
+    boards.add_argument("--extra-attempt", help="comma-separated arm names the owner allows one more attempt (-a2)")
     boards.add_argument("--dry-run", action="store_true", help="validate and print the arm list; start nothing")
     boards.set_defaults(action=lambda a: __import__("fleetmesh.policy_boards", fromlist=["x"]).cmd_boards(a))
     args = parser.parse_args(argv)

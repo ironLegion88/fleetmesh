@@ -430,8 +430,9 @@ class BoardSession:
     session keeps `state.json` current after every attempt, so an interrupted run resumes where it stopped."""
 
     def __init__(self, rundir, specs, run_arm, *, budget_min, gate_margin_min, clock=time.monotonic, log=print,
-                 meta=None):
+                 meta=None, extra_attempt=()):
         self.rundir, self.specs, self.run_arm = Path(rundir), specs, run_arm
+        self.extra_attempt = set(extra_attempt)         # arms the owner explicitly allowed one more attempt, as -a2
         self.budget_min, self.gate_margin_min, self.clock, self.log = budget_min, gate_margin_min, clock, log
         self.path = self.rundir / "state.json"
         self.state = json.loads(self.path.read_text()) if self.path.exists() else {
@@ -458,6 +459,8 @@ class BoardSession:
             return spec["name"]
         if len(entry["attempts"]) == 1:
             return f"{spec['name']}-a1"                  # at most one repeat, named -a1
+        if len(entry["attempts"]) == 2 and spec["name"] in self.extra_attempt:
+            return f"{spec['name']}-a2"                  # owner-directed third attempt, only for a named arm
         return None
 
     def run(self):
@@ -820,7 +823,8 @@ def cmd_boards(args, facts_fn=None):
         (rundir / "state.json").write_text(json.dumps(meta, indent=1, sort_keys=True))
     ledger = Ledger(rundir / "wire-run-ids.txt")
     session = BoardSession(rundir, specs, make_arm_runner(env, plan, deployment, rundir, stand_in, ledger),
-                           budget_min=args.budget_min, gate_margin_min=plan["gate_margin_min"], meta=meta)
+                           budget_min=args.budget_min, gate_margin_min=plan["gate_margin_min"], meta=meta,
+                           extra_attempt=set((getattr(args, "extra_attempt", None) or "").split(",")) - {""})
     code = session.run()
     pairs, notes = assemble(rundir, specs, session.state, layer, plan)
     write_summary(rundir, session, specs, pairs, notes, layer, code)
