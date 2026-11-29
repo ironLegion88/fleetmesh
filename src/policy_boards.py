@@ -18,6 +18,7 @@ import hashlib
 import json
 from pathlib import Path
 import posixpath
+import random
 import subprocess
 import sys
 import threading
@@ -61,7 +62,53 @@ def validate_plan(plan, *, stand_in=False):
     ids = [s.get("id") for s in plan.get("stages", [])]
     if len(ids) != len(set(ids)):
         problems.append("stage ids must be unique")
+    problems += regime_problems(foreground_regime(plan), "foreground")
+    for stage in plan.get("stages", []):
+        if stage.get("foreground"):
+            problems += regime_problems(foreground_regime(plan, stage), f"stage {stage.get('id')} foreground")
     return problems
+
+
+# Foreground regime: steady (period only) or variable (period plus a seeded jitter), per plan and per stage ----------
+
+
+FG_DEFAULTS = {"regime": "steady", "jitter_ms": 0, "seed": 0}
+
+
+def foreground_regime(plan, stage=None):
+    """The foreground schedule settings for a stage: the plan's `foreground` with the stage's own `foreground`
+    entries on top. A plan that gives only `period_ms` is a steady schedule (the earlier behaviour)."""
+    return {**FG_DEFAULTS, **plan.get("foreground", {}), **((stage or {}).get("foreground") or {})}
+
+
+def regime_problems(fg, where):
+    if any(fg.get(k) is None for k in ("regime", "period_ms", "jitter_ms", "seed")):
+        return []                                               # nulls are reported by `nulls`
+    period, jitter = fg["period_ms"], fg["jitter_ms"]
+    if fg["regime"] not in ("steady", "variable"):
+        return [f"{where}: regime must be steady or variable"]
+    if not isinstance(period, int) or period < 1:
+        return [f"{where}: period_ms must be a positive integer"]
+    if fg["regime"] == "steady" and jitter != 0:
+        return [f"{where}: a steady regime needs jitter_ms 0"]
+    if fg["regime"] == "variable" and not (isinstance(jitter, int) and 0 < jitter < period):
+        return [f"{where}: a variable regime needs 0 < jitter_ms < period_ms"]
+    return []
+
+
+def foreground_offsets(fg, window_s):
+    """Release offsets (ms) that cover the whole arm window: every release before `window_s`, so the foreground
+    runs for the full measured window. A variable regime draws each gap as period + randint(-jitter, jitter)
+    from `random.Random(seed)`, so one seed gives the same schedule in every arm."""
+    window_ms, rng, offsets, at = window_s * 1000, random.Random(fg["seed"]), [], 0
+    while at < window_ms:
+        offsets.append(at)
+        at += fg["period_ms"] + (rng.randint(-fg["jitter_ms"], fg["jitter_ms"]) if fg["jitter_ms"] else 0)
+    return offsets
+
+
+def min_gap_ms(offsets):
+    return min(b - a for a, b in zip(offsets, offsets[1:])) if len(offsets) > 1 else None
 
 
 def plan_offsets(plan):
@@ -88,6 +135,13 @@ def expand_plan(plan, stages=None):
         return [ctrl, treat] if reverse else [treat, ctrl]
 
     def stage_arms(stage, repeat=1, reverse=False):
+        out = stage_specs(stage, repeat, reverse)
+        fg = foreground_regime(plan, stage)                       # a repeat uses the regime of the stage it repeats
+        for spec in out:
+            spec.setdefault("fg", fg)
+        return out
+
+    def stage_specs(stage, repeat=1, reverse=False):
         out, kind = [], stage["kind"]
         if kind == "guard-check":
             for i, policy in enumerate(stage["pairs"]):
@@ -128,13 +182,21 @@ def expand_plan(plan, stages=None):
     return specs
 
 
+def spec_offsets(spec, plan):
+    """The foreground release offsets (ms) of an arm spec: its own regime, else the plan's."""
+    return foreground_offsets(spec.get("fg") or foreground_regime(plan), plan["window_s"])
+
+
 def build_arm(spec, plan, attempt):
     """The `policy_runs` arm dict for a spec, named `attempt`. Board arms use the real detector (no fake service)."""
-    jobs = plan["window_s"] * 1000 // plan["foreground"]["period_ms"]
-    overrides = {}
+    fgc = spec.get("fg") or foreground_regime(plan)
+    fg_offsets = spec_offsets(spec, plan)
+    jobs = len(fg_offsets)
+    overrides = copy.deepcopy(spec.get("policy_overrides") or {})
     if spec.get("allowance_ms") is not None:
-        overrides["b3"] = {"allowance_ms": spec["allowance_ms"]}
-    fg = {"period_ms": plan["foreground"]["period_ms"], "jobs": jobs}
+        overrides.setdefault("b3", {})["allowance_ms"] = spec["allowance_ms"]
+    fg = {"period_ms": fgc["period_ms"], "jobs": jobs, "offsets_ms": fg_offsets, "regime": fgc["regime"],
+          "jitter_ms": fgc["jitter_ms"], "seed": fgc["seed"]}
     if spec.get("pause_publish_ms"):
         fg["pause_publish_ms"] = spec["pause_publish_ms"]
     offsets = plan_offsets(plan)
@@ -173,10 +235,16 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
         want = "common" if spec.get("reference") else ps.HELPER_GUARD.get(spec["policy"] or "", "common")
         if spec["policy"] is not None and spec["guard"] != want:
             problems.append(f"arm {spec['name']}: policy {spec['policy']} needs guard {want}, planned {spec['guard']}")
+    stale = plan["policy"]["b4"]["stale_ms"]
+    regimes = {}
+    for spec in specs:
+        if spec.get("fg"):
+            regimes.setdefault(tuple(sorted(spec["fg"].items())), spec)
+    for key, spec in (regimes or {(): {"name": "plan"}}).items():
+        gap_ms = min_gap_ms(spec_offsets(spec, plan))              # the minimum release gap of the actual schedule
+        if gap_ms is not None and stale > gap_ms:
+            problems.append(f"STALE4 {stale} ms exceeds the foreground minimum release gap {gap_ms} ms ({dict(key)})")
     fg, b4 = plan["policy"]["foreground"], plan["policy"]["b4"]
-    gap_ms = plan["foreground"]["period_ms"]                      # steady schedule: the minimum release gap
-    if b4["stale_ms"] > gap_ms:
-        problems.append(f"STALE4 {b4['stale_ms']} ms exceeds the foreground minimum release gap {gap_ms} ms")
     idle = b4["service_estimate_ms"] + b4["margin_ms"] + b4["foreground_service_estimate_ms"]
     if idle >= fg["deadline_ms"]:
         problems.append(f"idle admission check fails: {idle} ms is not below the foreground deadline {fg['deadline_ms']} ms")
@@ -401,7 +469,6 @@ def accepted_dir(rundir, entry):
 def assemble(rundir, specs, state, layer, plan):
     """Pairs, sweep and stage notes from accepted arms only. Rejected and failed arms stay as retained raw data."""
     rundir, pairs, rows, notes = Path(rundir), {}, [], []
-    scheduled = plan["window_s"] * 1000 // plan["foreground"]["period_ms"]
     by_pair = {}
     for spec in specs:
         if spec.get("pair"):
@@ -415,7 +482,8 @@ def assemble(rundir, specs, state, layer, plan):
             arms = {k: {"foreground": evaluation.read_trace(d / "foreground.jsonl"),
                         "jetson": evaluation.read_trace(d / "jetson.jsonl")} for k, d in dirs.items()}
             spec = members["treatment"]
-            result = evaluation.pair(arms["treatment"], arms["control"], policy=spec["policy"], scheduled_jobs=scheduled)
+            result = evaluation.pair(arms["treatment"], arms["control"], policy=spec["policy"],
+                                     scheduled_jobs=len(spec_offsets(spec, plan)))
         except (ValueError, OSError) as exc:
             notes.append(f"{pair_id}: pairing failed: {exc}")
             continue

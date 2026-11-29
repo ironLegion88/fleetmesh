@@ -1,3 +1,4 @@
+import copy
 import json
 from pathlib import Path
 import tempfile
@@ -5,6 +6,7 @@ from types import SimpleNamespace
 import unittest
 
 from fleetmesh import policy_boards as pb
+from fleetmesh.acceptance import schedule_bytes as acceptance_schedule
 
 
 class FakeClock:
@@ -170,6 +172,98 @@ class StandInTests(unittest.TestCase):
         plan["grid_ms"] = [0, 100, 200]
         order = [s["name"] for s in pb.expand_plan(plan, {"B-3"})]
         self.assertEqual(order, ["b3-A0", "b3-A0-control", "b3-A100-control", "b3-A100", "b3-A200", "b3-A200-control"])
+
+
+def board_like_plan():
+    """The OD1 shape: a 100 ms plus or minus 40 ms main regime and a 50 ms steady regime for the sweep stage."""
+    plan = pb.standin_plan()
+    plan.update(window_s=30, grid_ms=[0, 100])
+    plan["foreground"] = {"regime": "variable", "period_ms": 100, "jitter_ms": 40, "seed": 7101}
+    plan["policy"]["b4"].update(stale_ms=50)
+    plan["policy"]["foreground"].update(deadline_ms=100, publish_interval_ms=10)
+    plan["stages"][1]["foreground"] = {"regime": "steady", "period_ms": 50, "jitter_ms": 0}
+    plan["stages"].append({"id": "B-4", "kind": "repeat", "of": ["B-2", "B-3"], "reverse": True})
+    return plan
+
+
+class ForegroundRegimeTests(unittest.TestCase):
+    def test_offsets_cover_the_whole_window_for_steady_and_variable_regimes(self):
+        steady50 = pb.foreground_offsets({"regime": "steady", "period_ms": 50, "jitter_ms": 0, "seed": 0}, 30)
+        self.assertEqual((len(steady50), steady50[0], steady50[-1]), (600, 0, 29950))
+        steady100 = pb.foreground_offsets({"regime": "steady", "period_ms": 100, "jitter_ms": 0, "seed": 0}, 30)
+        self.assertEqual(len(steady100), 300)
+        fg = {"regime": "variable", "period_ms": 100, "jitter_ms": 40, "seed": 7101}
+        variable = pb.foreground_offsets(fg, 30)
+        self.assertEqual(variable, pb.foreground_offsets(fg, 30))                       # one seed, one schedule
+        self.assertNotEqual(variable, pb.foreground_offsets({**fg, "seed": 7102}, 30))
+        self.assertTrue(all(b - a >= 60 for a, b in zip(variable, variable[1:])))        # period - jitter at least
+        self.assertTrue(variable[-1] < 30000 <= variable[-1] + 140)                      # no release is dropped
+        self.assertEqual(pb.min_gap_ms(variable), 60)                                    # the seed 7101 board draw
+
+    def test_regime_validation(self):
+        plan = pb.standin_plan()
+        self.assertEqual(pb.validate_plan(plan, stand_in=True), [])
+        bad = lambda **fg: pb.validate_plan({**plan, "foreground": {**plan["foreground"], **fg}}, stand_in=True)
+        self.assertTrue(any("steady regime needs jitter_ms 0" in p for p in bad(jitter_ms=5)))
+        self.assertTrue(any("variable regime needs" in p for p in bad(regime="variable", jitter_ms=0)))
+        self.assertTrue(any("variable regime needs" in p for p in bad(regime="variable", jitter_ms=40, period_ms=40)))
+        self.assertTrue(any("regime must be" in p for p in bad(regime="bursty")))
+        stage_bad = copy.deepcopy(plan)
+        stage_bad["stages"][1]["foreground"] = {"regime": "variable", "jitter_ms": 0}
+        self.assertTrue(any("stage B-3 foreground" in p for p in pb.validate_plan(stage_bad, stand_in=True)))
+
+    def test_each_stage_carries_its_regime_and_a_repeat_keeps_it(self):
+        plan = board_like_plan()
+        specs = pb.expand_plan(plan)
+        regimes = {}
+        for spec in specs:
+            regimes.setdefault(spec["stage"], set()).add((spec["fg"]["regime"], spec["fg"]["period_ms"]))
+        self.assertEqual(regimes["B-2"], {("variable", 100)})
+        self.assertEqual(regimes["B-3"], {("steady", 50)})
+        self.assertEqual(regimes["B-1"], {("variable", 100)})
+        repeat = [s for s in specs if s["repeat"] == 2]
+        self.assertEqual({(s["fg"]["regime"], s["fg"]["period_ms"]) for s in repeat if s["name"].startswith("b3-")},
+                         {("steady", 50)})
+        self.assertEqual({(s["fg"]["regime"], s["fg"]["period_ms"]) for s in repeat if s["name"].startswith("b2-")},
+                         {("variable", 100)})
+
+    def test_an_arm_gets_the_regime_offsets_and_the_job_count_that_covers_the_window(self):
+        plan = board_like_plan()
+        by_name = {s["name"]: s for s in pb.expand_plan(plan)}
+        sweep = pb.build_arm(by_name["b3-A100"], plan, "b3-A100")
+        self.assertEqual((sweep["foreground"]["jobs"], sweep["expect"]["foreground_jobs"]), (600, 600))
+        self.assertEqual(sweep["foreground"]["offsets_ms"][:3], [0, 50, 100])
+        main = pb.build_arm(by_name["b2-b4"], plan, "b2-b4")
+        self.assertEqual(main["foreground"]["offsets_ms"], pb.foreground_offsets(plan["foreground"], 30))
+        self.assertEqual(main["foreground"]["jobs"], len(main["foreground"]["offsets_ms"]))
+        self.assertEqual((main["foreground"]["regime"], main["foreground"]["jitter_ms"]), ("variable", 40))
+        control = pb.build_arm(by_name["b2-b4-control"], plan, "b2-b4-control")
+        self.assertEqual(control["foreground"], main["foreground"])                      # a pair shares the schedule
+
+    def test_stale_must_fit_the_minimum_gap_of_the_actual_schedule_of_every_regime(self):
+        plan = board_like_plan()
+        specs = pb.expand_plan(plan)
+        deployment = {"revision": "r" * 40}
+        facts = {"pi_revision": "r" * 40, "jetson_revision": "r" * 40, "pi_config_sha256": "d" * 64,
+                 "jetson_config_sha256": "d" * 64, "pi_policy_sha256": "e" * 64, "jetson_policy_sha256": "e" * 64}
+        check = lambda: [p for p in pb.evaluate_board_preflight(facts, deployment, plan, specs, None, True)
+                         if "STALE4" in p]
+        plan["policy"]["b4"]["service_estimate_ms"] = 20                                  # keep the idle check quiet
+        self.assertEqual(check(), [])                                                    # 50 <= 60 (variable) and 50 (steady)
+        plan["policy"]["b4"]["stale_ms"] = 55
+        found = check()
+        self.assertEqual(len(found), 1)                                                  # only the 50 ms steady regime
+        self.assertIn("gap 50", found[0])
+        plan["policy"]["b4"]["stale_ms"] = 61
+        self.assertEqual(len(check()), 2)
+
+    def test_the_staged_foreground_schedule_records_the_regime(self):
+        env = SimpleNamespace(dataset={"observations": [{"id": 1, "sha256": "a"}], "sha256": "d"})
+        data = json.loads(acceptance_schedule(env, [0, 70], {"regime": "variable", "period_ms": 100,
+                                                             "jitter_ms": 40, "seed": 7101}))
+        self.assertEqual((data["regime"], data["jitter_ms"], data["seed"]), ("variable", 40, 7101))
+        self.assertEqual([j["offset_ns"] for j in data["jobs"]], [0, 70_000_000])
+        self.assertEqual(json.loads(acceptance_schedule(env, [0]))["regime"], "steady")
 
 
 class DriverGateTests(unittest.TestCase):
