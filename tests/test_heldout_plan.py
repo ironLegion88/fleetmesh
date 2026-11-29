@@ -1,11 +1,16 @@
+import contextlib
 import copy
+import io
 import json
+from pathlib import Path
+import shutil
 import tempfile
 import unittest
 
-from fleetmesh import heldout_plan as hp, policy_boards as pb
+from fleetmesh import heldout_plan as hp, policy_boards as pb, run_layout
 
 import heldout_fixture as fx
+from layout_fixture import make_runs
 
 
 class PlanTests(unittest.TestCase):
@@ -237,6 +242,26 @@ class PlanTests(unittest.TestCase):
             standin = Path(tmp) / "standin.json"
             hp.main(["build", "--design", str(self.design), "--out", str(standin), "--standin"])
             self.assertEqual(hp.main(["check", "--design", str(self.design), "--plan", str(standin)]), 1)    # not a board plan
+
+
+    def test_an_old_flat_design_and_plan_path_is_mapped_through_the_layout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "runs"
+            make_runs(root, grouped=True)
+            name = "week3-heldout-design-20261129T115318Z"
+            grouped = root / "policies" / "heldout" / name
+            shutil.rmtree(grouped)
+            shutil.copytree(self.design, grouped)
+            plan = root / "policies" / "heldout" / "plan.json"
+            plan.write_text(json.dumps(self.plan))
+            run_layout.clear_cache()
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(err):
+                code = hp.main(["check", "--design", str(root / name), "--plan", str(root / "plan.json")])
+            self.assertEqual(code, 0)
+            self.assertIn("no problems", out.getvalue())
+            self.assertEqual(err.getvalue().count("runs path relocated"), 2)
+            self.assertIn(str(grouped), err.getvalue())
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
-from . import policy_boards as pb
+from . import policy_boards as pb, run_layout
 from .acceptance import offers_sha256, schedule_bytes
 
 FOREGROUND_INPUT_IDS = (1, 2, 3)      # OQ4: the foreground keeps the calibration images (a design-file field, `foreground_inputs`)
@@ -205,13 +205,16 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     build = sub.add_parser("build", help="write a plan from a design folder (the board plan needs the verified dataset record)")
     build.add_argument("--design", type=Path, required=True)
-    build.add_argument("--out", type=Path, required=True, help="a new plan file under runs/ (never overwritten)")
+    build.add_argument("--out", type=Path, required=True, help="a new plan file in its plan directory under runs/ (never overwritten)")
     build.add_argument("--dataset-record", type=Path, help="heldout dataset record (`<manifest>.record.json`); records each block's schedule digest")
     build.add_argument("--standin", action="store_true", help="a loopback stand-in plan (test-provisional, no frozen runtime digest)")
     check = sub.add_parser("check", help="assert a plan equals its design; exit 1 with the problems listed otherwise")
     check.add_argument("--design", type=Path, required=True)
     check.add_argument("--plan", type=Path, required=True)
     args = parser.parse_args(argv)
+    args.design = run_layout.resolve_arg(args.design)                # an old flat path is mapped and printed
+    if args.command == "check":
+        args.plan = run_layout.resolve_arg(args.plan)
     if args.command == "build":
         if args.out.exists():
             parser.error(f"{args.out} exists; plans are never overwritten")

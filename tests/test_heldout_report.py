@@ -1,11 +1,15 @@
+import contextlib
+import io
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
-from fleetmesh import evaluation, heldout_plan as hp, heldout_report as hr, policy_boards as pb
+from fleetmesh import evaluation, heldout_plan as hp, heldout_report as hr, policy_boards as pb, run_layout
 
 import heldout_fixture as fx
+from layout_fixture import make_runs
 
 MS = 1_000_000
 
@@ -196,6 +200,39 @@ class FixtureRunTests(unittest.TestCase):
             self.assertIn("MAIN/B4", json.loads((out / "analysis.json").read_text())["aggregate"])
             with self.assertRaises(FileExistsError):
                 hr.write_outputs(self.report, out)
+
+
+class GroupedInputsTests(unittest.TestCase):
+    def test_old_flat_input_paths_are_mapped_before_they_are_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "runs"
+            make_runs(root, grouped=True)
+            run_layout.clear_cache()
+            design = root / "policies" / "heldout" / "week3-heldout-design-20261129T115318Z"
+            (design / "heldout-design.json").write_text("{}")
+            plan = design.parent / "plan.json"
+            plan.write_text("{}")
+            for name in ("annotations.json", "scoring.json"):
+                (design.parent / name).write_text("{}")
+
+            def old(path):
+                return root / path.name                       # the old flat path of the same entry
+
+            seen = {}
+
+            def analyse(run, plan_, design_, annotations, scoring):
+                seen["run"] = run
+                return {}
+            argv = ["--run", str(old(design)), "--plan", str(old(plan)), "--design", str(old(design)),
+                    "--annotations", str(old(design.parent / "annotations.json")),
+                    "--scoring", str(old(design.parent / "scoring.json")), "--out", str(Path(tmp) / "out")]
+            err = io.StringIO()
+            with mock.patch.object(hr, "analyse", analyse), mock.patch.object(hr, "write_outputs"), \
+                    mock.patch.object(evaluation, "load_annotations"), mock.patch.object(evaluation, "load_scoring"), \
+                    contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                self.assertEqual(hr.main(argv), 0)
+            self.assertEqual(seen["run"], design)
+            self.assertIn("runs path relocated", err.getvalue())
 
 
 if __name__ == "__main__":
