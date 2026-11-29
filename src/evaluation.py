@@ -352,16 +352,19 @@ PENDING = "pending"
 POLICIES = ("B0", "B1", "B2", "B3", "B4", "B5")
 
 
-def build_manifest(design):
-    """A held-out run manifest from a design file. Every block repeats each policy B0-B5 once; each policy arm has
-    its own helper-only control; policy order is shuffled by the seed and control-first alternates by repeat.
-    Fields that depend on OD1 to OD3 stay explicit `pending` markers. The output is a draft only."""
+def build_manifest(design, arms=None):
+    """A held-out run manifest from a design file. Every block repeats each policy arm once (B0-B5 by default, or the
+    arm list `arms`, or the design's `arm_list`, for example the nine frozen E3 arms); each policy arm has its own
+    helper-only control; arm order is shuffled by the seed and control-first alternates by block. Fields that depend on
+    OD1 to OD3 stay explicit `pending` markers. The output is a draft unless the design has `status: approved` and no
+    pending marker anywhere (seed, blocks, digests and the other design fields)."""
+    names = tuple(arms or design.get("arm_list") or POLICIES)
     seed, blocks = design.get("seed", PENDING), design.get("blocks", PENDING)
     seeded = seed != PENDING
     rng = random.Random(seed) if seeded else None
     arms = []
     for block in range(1, (blocks if blocks != PENDING else 1) + 1):    # a pending block count shows one template block
-        order = list(POLICIES)
+        order = list(names)
         if seeded:
             rng.shuffle(order)
         for position, policy in enumerate(order, 1):
@@ -374,7 +377,15 @@ def build_manifest(design):
                 arms.append({"arm_id": arm_id, "block": block, "position": position, "pair": pair_id, "kind": kind,
                              "policy": policy if kind == "policy" else None, "slot": slot,
                              "wire_run_id": f"derived: wire_run_id(<run name>, {arm_id})"})
-    return {"status": "draft", "layer": "draft manifest: not an approved or frozen design",
+    fields = ("runtime_config_sha256", "policy_config_sha256", "dataset_sha256", "schedule_sha256",
+              "model_manifest_sha256", "link_condition", "held_out_split", "approved_settings", "foreground_schedule",
+              "repeats_per_policy", "uncertainty_rule", "disrupted_run_rule", "miss_budget")
+    has_pending = not seeded or blocks == PENDING or any(
+        design.get(name, PENDING) == PENDING or str(design.get(name)).startswith(PENDING) for name in fields)
+    approved = design.get("status") == "approved" and not has_pending
+    return {"status": "approved" if approved else "draft",
+            "layer": "approved manifest from a design with no pending marker" if approved
+            else "draft manifest: not an approved or frozen design",
             "seed": seed, "blocks": blocks,
             "order": "shuffled by the seed within each block" if seeded else
                      "canonical placeholder order; shuffled by the seed once it is set (OD3)",
