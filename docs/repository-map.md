@@ -34,8 +34,8 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `fake_detector.py` | Deterministic weight-free detector for workstation loopback tests (`helper --detector fake`, needs `--allow-fault-injection`). Week 3 adds a Nano manifest identity, deterministic per-JPEG jitter and a shared fake device. |
 | `policy_scenarios.py` | Week 3 workstation scenario catalog as data: fixture runtime and policy profiles, fake service times, schedules, P0 to P5, VS, VP1 to VP3, the C1 allowance grid and the C2 guard-check pairs. Test-only values, never settings. |
 | `policy_check.py` | Week 3 trace invariants (`python -m fleetmesh.policy_check`): runs the Week 2 `trace_check` and adds policy, guard, parallel and foreground rules. |
-| `evaluation.py` | Week 3 evaluation harness (`python -m fleetmesh.evaluation`): `score`, `summarize`, `foreground`, `pair`, `sweep`, `split`, `manifest`, `quality` (C4 gated on an approved split). Rates over all offered, paired foreground deltas, no selection. |
-| `policy_boards.py` | Week 3 resumable board driver behind `policy_runs boards`: plan and deployment handling, preflight (exit 3), per-arm clock rules, budget gate (exit 4), resume with `-a1` repeats, and a loopback stand-in. Written, not run on the boards. |
+| `evaluation.py` | Week 3 evaluation harness (`python -m fleetmesh.evaluation`): `score`, `summarize`, `foreground`, `pair`, `sweep`, `split`, `manifest`, `quality` (C4: Tiny detector on the CPU over the calibration images of an approved split). `split` leaves out crowd-only images and keeps profiling images out of held-out. Rates over all offered, paired foreground deltas, no selection. |
+| `policy_boards.py` | Week 3 resumable board driver behind `policy_runs boards`: plan and deployment handling, steady or variable foreground regime per stage, a labelled B4 sensitivity stage, preflight (exit 3), per-arm clock rules, budget gate (exit 4), resume with `-a1` repeats, and a loopback stand-in. Written, not run on the boards. |
 | `policy_runs.py` | Week 3 workstation driver (`python -m fleetmesh.policy_runs workstation`): per-arm processes (fake device, helper, foreground, requester), checker, C1 sweep and C2 guard check, labelled harness exercised. |
 | `reproduce.py` | Evidence reproduction (`python -m fleetmesh.reproduce`): recomputes every headline claim from the raw traces in `runs/`, compares it with the quoted numbers (PASS or MISMATCH), writes `reproduction.json` and `.md`, exits non-zero on a mismatch or missing evidence. See `docs/reproducibility.md`. |
 | `inference.proto` | Wire contract. Matches `docs/checkpoint-1/architecture-and-contracts.md`. |
@@ -61,6 +61,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | --- | --- |
 | `docs/runtime-acceptance.md` | Running and reading the Week 2 trace checker, fault tools and the workstation and board acceptance drivers. |
 | `docs/policy-evaluation.md` | Running and reading the Week 3 policy harness, the sweep and guard check, the metrics and what is not run. |
+| `docs/week3-board-runbook.md` | The exact Week 3 board-stage steps: stage order and board minutes, owner pre-steps, the start and resume commands. |
 | `docs/testbed-setup.md` | Board preparation, static Ethernet, helper restriction, artifact checks, matched smoke, provider proof. |
 | `docs/performance-profiling.md` | Deployment record, clock alignment, input pinning, warm service profiling, remote load replay, paired foreground trials. |
 | `docs/checkpoint-1/specification.md` | Scope, requirements, acceptance evidence. |
