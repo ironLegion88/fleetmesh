@@ -240,7 +240,7 @@ class Env:
     def __init__(self, *, name, rundir, make_pi, make_jet, base_config, revision, detector, python_pi=None,
                  python_jet=None, scale=1.0, bind="127.0.0.1", pi_ip="127.0.0.1", target_ip="127.0.0.1",
                  ports=None, dataset, pi_root, jet_root, manifest_sha=None, ready_timeout=60, run_timeout=180,
-                 measured_service_ms=None, warmup_calls=0):
+                 measured_service_ms=None, warmup_calls=0, requester_dataset=None):
         self.name, self.rundir, self.make_pi, self.make_jet = name, Path(rundir), make_pi, make_jet
         self.base_config, self.revision, self.detector, self.scale = base_config, revision, detector, scale
         self.python_pi, self.python_jet = python_pi or sys.executable, python_jet or sys.executable
@@ -248,6 +248,7 @@ class Env:
         self.ports, self.dataset, self.pi_root, self.jet_root = ports, dataset, pi_root, jet_root
         self.manifest_sha, self.ready_timeout, self.run_timeout = manifest_sha, ready_timeout, run_timeout
         self.measured_service_ms, self.warmup_calls = measured_service_ms, warmup_calls
+        self.requester_dataset = requester_dataset      # held-out manifest for requester schedules (None: `dataset`)
         self.overpixel = make_overpixel_jpeg(base_config["shared"]["max_pixels"])
         self.commands = []
 
@@ -293,12 +294,28 @@ def build_workspace(directory):
             "observations": [{"id": f["id"], "sha256": f["sha256"]} for f in files]}
 
 
-def schedule_bytes(env, offsets_ms, meta=None):
-    """A schedule file. `meta` (regime, period_ms, jitter_ms, seed) records how a foreground schedule was drawn."""
-    obs = [o for o in env.dataset["observations"] if o["id"] <= 3] or env.dataset["observations"]
-    jobs = [{"index": i, "offset_ns": off * 1_000_000, "observation_id": obs[i % len(obs)]["id"],
-             "jpeg_sha256": obs[i % len(obs)]["sha256"]} for i, off in enumerate(offsets_ms)]
-    return json.dumps({"version": 1, "dataset_sha256": env.dataset["sha256"], "seed": 0, "regime": "steady",
+def schedule_bytes(env, offsets_ms, meta=None, *, observation_ids=None, dataset=None):
+    """A schedule file. `meta` (regime, period_ms, jitter_ms, seed) records how a foreground schedule was drawn.
+
+    Without `observation_ids` the jobs cycle through the deployment dataset's observations with ID at most 3 (the
+    calibration probe and foreground images; every observation when there are none), exactly as before. With
+    `observation_ids` (one ID per offset, in job order) the jobs use those observations from `dataset` (default
+    `env.dataset`), whose digest becomes the schedule's `dataset_sha256`; an ID the dataset does not list is refused."""
+    dataset = dataset if dataset is not None else env.dataset
+    if observation_ids is None:
+        obs = [o for o in dataset["observations"] if o["id"] <= 3] or dataset["observations"]
+        picked = [obs[i % len(obs)] for i in range(len(offsets_ms))]
+    else:
+        if len(observation_ids) != len(offsets_ms):
+            raise ValueError(f"{len(observation_ids)} observation IDs for {len(offsets_ms)} offsets")
+        by_id = {o["id"]: o for o in dataset["observations"]}
+        missing = sorted({i for i in observation_ids if i not in by_id})
+        if missing:
+            raise ValueError(f"observation IDs not in the dataset manifest: {missing[:5]}")
+        picked = [by_id[i] for i in observation_ids]
+    jobs = [{"index": i, "offset_ns": off * 1_000_000, "observation_id": picked[i]["id"],
+             "jpeg_sha256": picked[i]["sha256"]} for i, off in enumerate(offsets_ms)]
+    return json.dumps({"version": 1, "dataset_sha256": dataset["sha256"], "seed": 0, "regime": "steady",
                        "period_ms": 1, "jitter_ms": 0, **(meta or {}), "jobs": jobs}, indent=1).encode()
 
 
