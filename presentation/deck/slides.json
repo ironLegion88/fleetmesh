@@ -359,6 +359,8 @@
    "scene": "dashboard",
    "url": "http://localhost:8000/?embed=1",
    "replay_param": "mode=replay&rec=board-helper-kill-20261127.jsonl",
+   "print_image": "assets/print/live-replay.png",
+   "print_caption": "Replay of a recorded board session (helper killed, FALLBACK at 6 req/s)",
    "start_hint": "Live: see presentation/demo/RUNBOOK.md (python server.py, then scripts/demo_ctl.sh up). Replay needs only: cd presentation/demo, python server.py --mock",
    "tags": [
     {
@@ -540,6 +542,8 @@
    "scene": "sim",
    "url": "../sim-view/?embed=1",
    "replay_param": "replay=1",
+   "print_image": "assets/print/sim-view.png",
+   "print_caption": "Simulation capture, city rush hour, B4. Not a measured result",
    "start_hint": "The simulation view is built separately and served from presentation/sim-view",
    "caveat": "The simulated foreground damage of always-borrow policies assumes one shared queue. Measured pairs: 0.0 pp at 8/s and 16/s.",
    "tags": [
