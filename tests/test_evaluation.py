@@ -49,6 +49,94 @@ class ScoringTests(unittest.TestCase):
         self.assertEqual((rows[0.5]["present_images"], rows[0.5]["absent_images"]), (2, 1))
 
 
+JPEG = bytes([0xFF, 0xD8])
+
+
+class FakeTiny:
+    """Detections by JPEG bytes: image 1 is found at 0.8, image 3 gets a 0.6 false alarm."""
+    def __init__(self):
+        self.seen = []
+
+    def infer(self, jpeg, max_pixels):
+        self.seen.append(jpeg)
+        return {JPEG + b"one": [det((0.1, 0.1, 0.5, 0.5), 0.8)], JPEG + b"three": [det((0.2, 0.2, 0.4, 0.4), 0.6)],
+                JPEG + b"four": []}[jpeg], {}
+
+
+class QualityRunTests(unittest.TestCase):
+    def setUp(self):
+        import json, tempfile
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, self.tmp, True)
+        data = json.loads(FIXTURE.read_text())
+        for image, name in zip(data["images"], ("one", "two", "three", "four")):
+            image["file_name"] = f"{name}.jpg"
+        self.annotations = self.tmp / "instances.json"
+        self.annotations.write_text(json.dumps(data))
+        for name in ("one", "three", "four"):                                     # image 2 is held out: never fetched
+            (self.tmp / "root" / "val2017").mkdir(parents=True, exist_ok=True)
+            (self.tmp / "root" / "val2017" / f"{name}.jpg").write_bytes(JPEG + name.encode())
+        self.split = lambda status: self.write_split(status)
+
+    def write_split(self, status):
+        import json
+        path = self.tmp / "split.json"
+        path.write_text(json.dumps({"status": status, "calibration": [1, 3, 4], "held_out": [2],
+                                    "calibration_seed": 5, "calibration_sha256": "c" * 64}))
+        return path
+
+    def test_a_draft_split_is_refused(self):
+        with self.assertRaises(PermissionError):
+            ev.run_quality(self.write_split("draft"), self.annotations, self.tmp / "root", self.tmp / "out",
+                           detector=FakeTiny())
+        self.assertFalse((self.tmp / "out" / "quality.json").exists())
+
+    def test_run_scores_the_calibration_images_only_and_proposes_without_choosing(self):
+        import json
+        fake = FakeTiny()
+        report = ev.run_quality(self.write_split("approved"), self.annotations, self.tmp / "root", self.tmp / "out",
+                                scores=[0.5, 0.7, 0.9], detector=fake)
+        self.assertEqual(len(fake.seen), 3)                                       # the held-out image was never read
+        self.assertFalse(report["split"]["held_out_read"])
+        rows = {r["score_threshold"]: r for r in report["table"]}
+        self.assertEqual((rows[0.5]["present_images"], rows[0.5]["absent_images"]), (2, 1))
+        self.assertEqual((rows[0.5]["detection_rate"], rows[0.5]["false_alarm_rate"]), (0.5, 1.0))
+        self.assertEqual((rows[0.7]["detection_rate"], rows[0.7]["false_alarm_rate"]), (0.5, 0.0))
+        self.assertEqual(report["proposal"]["score_threshold"], 0.7)              # J = 0.5 at 0.7, -0.5 at 0.5, 0 at 0.9
+        self.assertIn("never applied automatically", report["proposal"]["rule"])
+        self.assertEqual(json.loads((self.tmp / "out" / "quality.json").read_text())["table"], report["table"])
+        manifest = json.loads((self.tmp / "out" / "calibration-dataset.json").read_text())
+        self.assertEqual([i["id"] for i in manifest["images"]], [1, 3, 4])
+        self.assertEqual(manifest["images"][0]["sha256"], __import__("hashlib").sha256(JPEG + b"one").hexdigest())
+        text = (self.tmp / "out" / "quality.txt").read_text()
+        self.assertIn("Layer: workstation Tiny detector, CPU provider", text)
+        self.assertIn("Proposal (owner decides): score threshold 0.7", text)
+
+    def test_missing_images_are_fetched_and_verified_as_jpeg(self):
+        import io
+        (self.tmp / "root" / "val2017" / "one.jpg").unlink()
+        calls = []
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        def opener(url, timeout):
+            calls.append(url)
+            return Response(JPEG + b"one")
+
+        ev.run_quality(self.write_split("approved"), self.annotations, self.tmp / "root", self.tmp / "out",
+                       scores=[0.5], detector=FakeTiny(), opener=opener, base_url="http://x/")
+        self.assertEqual(calls, ["http://x/val2017/one.jpg"])
+        (self.tmp / "root" / "val2017" / "one.jpg").unlink()
+        with self.assertRaises(ValueError):
+            ev.run_quality(self.write_split("approved"), self.annotations, self.tmp / "root", self.tmp / "out",
+                           scores=[0.5], detector=FakeTiny(), opener=lambda url, timeout: Response(b"<html>"))
+
+
 def offer(rid, index=0):
     return {"event_type": "offer", "request_id": rid, "schedule_index": index}
 

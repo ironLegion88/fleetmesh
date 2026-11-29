@@ -20,6 +20,8 @@ import sys
 from .profile_summary import percentiles
 
 PERSON = "person"
+MAX_JPEG_BYTES = 4_194_304
+COCO_BASE_URL = "https://s3.amazonaws.com/images.cocodataset.org/"
 LAYER_WORKSTATION = "workstation fake-service model: harness exercised, not a result"
 
 
@@ -387,7 +389,7 @@ def build_manifest(design):
             "variants": "separate manifest (seq-nano, par-nano are not part of the six-policy comparison)"}
 
 
-# Quality rule table (code only in Week 3; running it is gated on OD2) ---------------------------------------
+# Quality rule table (C4): Tiny detector on the approved calibration split --------------------------------
 
 
 def quality_table(results, annotations, score_thresholds, overlap_thresholds, person_class_id=0):
@@ -410,6 +412,105 @@ def quality_table(results, annotations, score_thresholds, overlap_thresholds, pe
                           "detection_rate": pct(hit, present), "absent_images": absent,
                           "false_alarm_rate": pct(alarm, absent)})
     return table
+
+
+QUALITY_LAYER = "workstation Tiny detector, CPU provider, calibration split only (not a board result)"
+DEFAULT_SCORES = (0.10, 0.15, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50, 0.60, 0.70, 0.80)
+DEFAULT_OVERLAPS = (0.5,)
+DETECTOR_KEYS = ("class_id", "confidence", "xmin", "ymin", "xmax", "ymax")
+
+
+def propose_threshold(table, overlap):
+    """A proposal for the owner, not a selection: the score threshold that maximizes detection rate minus false
+    alarm rate (Youden's J) at `overlap`, ties to the lower threshold."""
+    rows = [r for r in table if r["overlap_threshold"] == overlap and r["detection_rate"] is not None
+            and r["false_alarm_rate"] is not None]
+    if not rows:
+        return None
+    best = max(rows, key=lambda r: (r["detection_rate"] - r["false_alarm_rate"], -r["score_threshold"]))
+    return {"rule": "maximize detection_rate - false_alarm_rate (Youden J) at the overlap threshold, ties to the "
+                    "lower score threshold; a proposal for owner approval, never applied automatically",
+            "overlap_threshold": overlap, "score_threshold": best["score_threshold"],
+            "detection_rate": best["detection_rate"], "false_alarm_rate": best["false_alarm_rate"]}
+
+
+def quality_text(report):
+    split_info, truth = report["split"], report["truth"]
+    lines = [f"C4 quality rule table. Layer: {report['layer']}.",
+             f"Split: {split_info['calibration_images']} calibration images, split status {split_info['status']}, "
+             f"calibration_sha256 {split_info['calibration_sha256']}.",
+             f"Truth: {truth['present']} present, {truth['absent']} absent images; present = at least one non-crowd "
+             "person annotation, crowd regions ignored.", "",
+             "score  overlap  present  detection_rate  absent  false_alarm_rate"]
+    lines += [f"{r['score_threshold']:<6} {r['overlap_threshold']:<8} {r['present_images']:<8} "
+              f"{fmt(r['detection_rate']):<15} {r['absent_images']:<7} {fmt(r['false_alarm_rate'])}"
+              for r in report["table"]]
+    proposals = report.get("proposal") or {}
+    for prop in ([proposals] if "score_threshold" in proposals else [p for p in proposals.values() if p]):
+        lines += ["", f"Proposal (owner decides): score threshold {prop['score_threshold']} at overlap "
+                      f"{prop['overlap_threshold']} (detection {fmt(prop['detection_rate'])}, false alarm "
+                      f"{fmt(prop['false_alarm_rate'])}); rule: {prop['rule']}"]
+    return "\n".join(lines) + "\n"
+
+
+def fetch_jpeg(path, url, opener=None):
+    """The image file at `path`, downloaded from `url` when missing. Returns its bytes."""
+    path = Path(path)
+    if not path.exists():
+        import urllib.request
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with (opener or urllib.request.urlopen)(url, timeout=60) as response:
+            raw = response.read(MAX_JPEG_BYTES + 1)
+        if not raw.startswith(b"\xff\xd8") or len(raw) > MAX_JPEG_BYTES:
+            raise ValueError(f"image download failed the JPEG or size check: {url}")
+        path.write_bytes(raw)
+    return path.read_bytes()
+
+
+def run_quality(split_path, annotations_path, root, out_dir, *, scores=DEFAULT_SCORES, overlaps=DEFAULT_OVERLAPS,
+                detector=None, opener=None, max_pixels=4_194_304, base_url=COCO_BASE_URL):
+    """C4 over the calibration images of an approved split. `detector.infer(jpeg, max_pixels)` returns
+    (detections, timings); the default is the workstation Tiny detector on the CPU provider. The held-out list is
+    never read. Writes `detections.json`, `calibration-dataset.json`, `quality.json` and `quality.txt`."""
+    split_data = json.loads(Path(split_path).read_text(encoding="utf-8"))
+    if split_data.get("status") != "approved":
+        raise PermissionError(f"quality not run: split status is {split_data.get('status')!r}; "
+                              "an approved split (OD2) is required")
+    root, out_dir = Path(root), Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    truth = load_annotations(annotations_path)
+    meta = {i["id"]: i for i in json.loads(Path(annotations_path).read_text(encoding="utf-8"))["images"]}
+    if detector is None:
+        from .detector import Detector, ModelOptions
+        detector = Detector("tiny", root, ModelOptions(("CPUExecutionProvider",), 4))
+    calibration = list(split_data["calibration"])
+    results, entries = {}, []
+    for image_id in calibration:
+        rel = f"val2017/{meta[image_id]['file_name']}"
+        jpeg = fetch_jpeg(root / rel, base_url + rel, opener)
+        entries.append({"id": image_id, "path": rel, "sha256": hashlib.sha256(jpeg).hexdigest()})
+        detections, _ = detector.infer(jpeg, max_pixels)
+        results[image_id] = [d if isinstance(d, dict) else {k: getattr(d, k) for k in DETECTOR_KEYS}
+                             for d in detections]
+    table = quality_table(results, truth, list(scores), list(overlaps))
+    present = sum(1 for i in calibration if truth[i]["eligible"])
+    annotation_sha = hashlib.sha256(Path(annotations_path).read_bytes()).hexdigest()
+    proposal = {str(o): propose_threshold(table, o) for o in overlaps}
+    report = {"layer": QUALITY_LAYER, "status": "draft: a table for the owner, nothing is selected",
+              "split": {"path": str(split_path), "status": split_data["status"], "calibration_images": len(calibration),
+                        "calibration_sha256": split_data["calibration_sha256"], "held_out_read": False},
+              "annotation_sha256": annotation_sha, "truth": {"present": present, "absent": len(calibration) - present},
+              "detector_score_floor": 0.1, "table": table,
+              "proposal": next(iter(proposal.values())) if len(proposal) == 1 else proposal}
+    dump(results, out_dir / "detections.json")
+    dump({"dataset": "COCO 2017 validation", "split": "week3-calibration", "source": "https://cocodataset.org/#download",
+          "seed": split_data["calibration_seed"], "selection": "the calibration list of the approved split",
+          "split_calibration_sha256": split_data["calibration_sha256"], "image_base_url": base_url,
+          "annotation": {"path": "annotations/instances_val2017.json", "sha256": annotation_sha}, "images": entries},
+         out_dir / "calibration-dataset.json")
+    dump(report, out_dir / "quality.json")
+    (out_dir / "quality.txt").write_text(quality_text(report), encoding="utf-8")
+    return report
 
 
 # CLI ----------------------------------------------------------------------------------------------------
@@ -465,8 +566,14 @@ def main(argv=None):
     s = sub.add_parser("manifest")
     s.add_argument("--design", type=Path, required=True)
     s.add_argument("--out", type=Path)
-    s = sub.add_parser("quality", help="gated on an approved split (OD2): refuses a draft split")
+    s = sub.add_parser("quality", help="C4: Tiny detector (CPU) over the calibration images of an approved split")
     s.add_argument("--split", type=Path, required=True)
+    s.add_argument("--annotations", type=Path, required=True)
+    s.add_argument("--root", type=Path, required=True,
+                   help="artifact root with yolox_tiny.onnx and val2017/ (images are fetched when missing)")
+    s.add_argument("--out-dir", type=Path, required=True)
+    s.add_argument("--scores", type=float, nargs="+", default=list(DEFAULT_SCORES))
+    s.add_argument("--overlaps", type=float, nargs="+", default=list(DEFAULT_OVERLAPS))
     args = parser.parse_args(argv)
     if args.command == "score":
         scoring = load_scoring(args.scoring)
@@ -507,10 +614,12 @@ def main(argv=None):
     elif args.command == "manifest":
         dump(build_manifest(json.loads(args.design.read_text())), args.out)
     elif args.command == "quality":
-        status = json.loads(args.split.read_text()).get("status")
-        if status != "approved":
-            parser.exit(2, f"quality not run: split status is {status!r}; an approved split (OD2) is required\n")
-        parser.exit(2, "quality needs the Tiny detector and artifacts; run it on the approved calibration split\n")
+        try:
+            run_quality(args.split, args.annotations, args.root, args.out_dir, scores=args.scores,
+                        overlaps=args.overlaps)
+        except PermissionError as exc:
+            parser.exit(2, f"{exc}\n")
+        sys.stdout.write((args.out_dir / "quality.txt").read_text(encoding="utf-8"))
     return 0
 
 
