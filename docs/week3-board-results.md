@@ -1,6 +1,6 @@
 # Week 3 board policy comparison: measured results (calibration only)
 
-**Label: MEASURED on the boards (Raspberry Pi 5 requester, Jetson Orin Nano helper), calibration only, not held-out, nothing frozen (OD4 is open).** One repeat per arm, except the B-4 reversed repeats of B-2 and B-3. No significance claims. Every value in the plan is provisional. Raw data, plan and deployment records are private (ignored by Git) under `runs/`.
+**Label: MEASURED on the boards (Raspberry Pi 5 requester, Jetson Orin Nano helper), calibration only, not held-out, nothing frozen (OD4 is open; it was approved later on 29 Nov, and this calibration evidence is unchanged).** One repeat per arm, except the B-4 reversed repeats of B-2 and B-3. No significance claims. Every value in the plan is provisional. Raw data, plan and deployment records are private (ignored by Git) under `runs/`.
 
 ## Run
 

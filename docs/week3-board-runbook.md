@@ -1,6 +1,6 @@
 # Week 3 board-stage runbook (policy comparison, calibration only)
 
-The exact steps for the one scripted, resumable board run of the Week 3 policy comparison. Calibration only: nothing here is a held-out result and nothing is frozen (OD4 is open). The driver is `src/policy_boards.py` (see `docs/policy-evaluation.md`); the filled plan, policy config, runtime profile and digests are in the private run directory `runs/week3-board-plan-20261129T023637Z/`, which holds a copy of this runbook. Board addresses, users, keys and the board password never go in this file, the plan or the run directory records.
+The exact steps for the one scripted, resumable board run of the Week 3 policy comparison. Calibration only: nothing here is a held-out result and nothing is frozen (OD4 is open; it was approved later on 29 Nov, and this calibration evidence is unchanged). The driver is `src/policy_boards.py` (see `docs/policy-evaluation.md`); the filled plan, policy config, runtime profile and digests are in the private run directory `runs/week3-board-plan-20261129T023637Z/`, which holds a copy of this runbook. Board addresses, users, keys and the board password never go in this file, the plan or the run directory records.
 
 ## What is being run
 
