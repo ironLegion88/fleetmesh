@@ -176,6 +176,24 @@ class ChronyReferenceTests(unittest.TestCase):
         self.assertEqual(facts["chrony_reference_id"], "7F7F0101")
 
 
+class BoardEnvTests(unittest.TestCase):
+    """The helper probe of a board run asks the env for a proxy port even though no policy arm uses a proxy."""
+
+    def test_board_env_has_a_proxy_port(self):
+        config = {"helper": {"dedup_max_keys": 1}, "shared": {"max_pixels": 64}}
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "profile.json"
+            cfg.write_text(json.dumps(config))
+            node = {"target": "t", "workdir": "w", "root": "r", "python": "py"}
+            deployment = {"port": 50051, "config": str(cfg), "revision": "r", "dataset": {}, "scale": 1,
+                          "pi": node, "jetson": node}
+            plan = {"policy": {"foreground": {"state_port": 50071}}, "start_lead_s": 60, "arm_timeout_min": 6}
+            env = pb.build_env(None, deployment, plan, Path(tmp) / "run", False)
+            self.assertEqual((env.port("helper"), env.port("state"), env.port("proxy")), (50051, 50071, 50052))
+            env = pb.build_env(None, {**deployment, "proxy_port": 50099}, plan, Path(tmp) / "run", False)
+            self.assertEqual(env.port("proxy"), 50099)
+
+
 class StandInTests(unittest.TestCase):
     def test_stand_in_run_completes_on_loopback(self):
         with tempfile.TemporaryDirectory() as tmp:
