@@ -70,6 +70,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `docs/week3-heldout-implementer-tasks.md` | Ordered implementer tasks, the defects found while planning, the checks before the boards, the clock-check-only pre-steps and the Orchestrator gates for the held-out and fault runs. |
 | `docs/week3-heldout-runbook.md` | The held-out and fault session runbook: the board-prep venv install, deployment, start and resume commands, what to expect and cleanup. |
 | `docs/week3-heldout-results.md` | The measured held-out results: E3 block-paired tables, the B3 sweep, B4 against B4-onnx with predicted against measured admission, the E4 fault arms, exclusions and repeats, the two checker findings, risks and talking points. |
+| `docs/week3-findings-diagnosis.md` | Diagnosis of every repeat, exclusion and checker failure of the Week 3 calibration and held-out board runs (classes A to E), the start-of-arm and schedule effects behind notable accepted arms, and the findings worded for the report. |
 | `docs/testbed-setup.md` | Board preparation, static Ethernet, helper restriction, artifact checks, matched smoke, provider proof. |
 | `docs/performance-profiling.md` | Deployment record, clock alignment, input pinning, warm service profiling, remote load replay, paired foreground trials. |
 | `docs/checkpoint-1/specification.md` | Scope, requirements, acceptance evidence. |
