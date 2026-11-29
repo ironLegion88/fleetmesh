@@ -69,9 +69,13 @@ class BoardSessionTests(unittest.TestCase):
             self.assertEqual(calls, ["b-a2"])
             self.assertEqual([a["name"] for a in again.state["arms"]["b"]["attempts"]], ["b", "b-a1", "b-a2"])
             calls.clear()
-            last = make_session(tmp, specs, {}, FakeClock(), 60, calls, extra_attempt={"b"})
-            last.run()
-            self.assertEqual(calls, [])
+            fail["b-a3"] = {"pass": False}
+            fourth = make_session(tmp, specs, fail, FakeClock(), 60, calls, extra_attempt={"b"})
+            fourth.run()                                            # a later owner-directed session: b-a3 once, never two in one session
+            self.assertEqual(calls, ["b-a3"])
+            calls.clear()
+            self.assertEqual(make_session(tmp, specs, fail, FakeClock(), 60, calls).run(), pb.EXIT_FAILED)
+            self.assertEqual(calls, [])                             # without the flag nothing more runs
             self.assertTrue((Path(tmp) / "arms" / "b" / "raw.jsonl").exists())      # earlier attempts keep their data
 
     def test_budget_gate_pauses_before_an_arm_that_does_not_fit(self):

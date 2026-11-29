@@ -432,7 +432,8 @@ class BoardSession:
     def __init__(self, rundir, specs, run_arm, *, budget_min, gate_margin_min, clock=time.monotonic, log=print,
                  meta=None, extra_attempt=()):
         self.rundir, self.specs, self.run_arm = Path(rundir), specs, run_arm
-        self.extra_attempt = set(extra_attempt)         # arms the owner explicitly allowed one more attempt, as -a2
+        self.extra_attempt = set(extra_attempt)         # arms the owner explicitly allowed one more attempt, as -a2, -a3, ...
+        self.extra_used = set()                         # arms that already ran their one extra attempt in this session
         self.budget_min, self.gate_margin_min, self.clock, self.log = budget_min, gate_margin_min, clock, log
         self.path = self.rundir / "state.json"
         self.state = json.loads(self.path.read_text()) if self.path.exists() else {
@@ -459,8 +460,8 @@ class BoardSession:
             return spec["name"]
         if len(entry["attempts"]) == 1:
             return f"{spec['name']}-a1"                  # at most one repeat, named -a1
-        if len(entry["attempts"]) == 2 and spec["name"] in self.extra_attempt:
-            return f"{spec['name']}-a2"                  # owner-directed third attempt, only for a named arm
+        if len(entry["attempts"]) >= 2 and spec["name"] in self.extra_attempt and spec["name"] not in self.extra_used:
+            return f"{spec['name']}-a{len(entry['attempts'])}"   # owner-directed extra attempt, one per session, named arm only
         return None
 
     def run(self):
@@ -476,6 +477,8 @@ class BoardSession:
                         self.state["status"] = "paused-budget"
                         self.state["paused_before"] = attempt
                         return EXIT_PAUSED
+                    if len(self.entry(spec)["attempts"]) >= 2:
+                        self.extra_used.add(spec["name"])
                     self.log(f"[{attempt}] running")
                     t0 = self.clock()
                     try:
