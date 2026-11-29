@@ -24,6 +24,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 
 from . import arm_verify, evaluation, policy_scenarios as ps
 from .acceptance import (ROOT, SshHost, Env, LocalHost, build_requester_workspace, build_workspace, evaluate_preflight,
@@ -420,6 +421,13 @@ def evaluate_board_preflight(facts, deployment, plan, specs, profile=None, stand
         offset = facts.get("clock_offset_s")
         if offset is None or abs(offset) > MAX_WALL_OFFSET_S:
             problems.append(f"Pi minus Jetson wall-clock offset {offset!r} s exceeds {MAX_WALL_OFFSET_S} s: the start anchor would never arrive")
+        for node in ("pi", "jetson"):
+            if not facts.get(f"{node}_hostname"):
+                problems.append(f"ssh to the {node} alias {facts.get(f'{node}_ssh_target')!r} did not answer `hostname` "
+                                "(a -wifi fallback alias is used only after the owner is told)")
+        if deployment.get("ssh_config_sha256") and facts.get("ssh_config_sha256") != deployment["ssh_config_sha256"]:
+            problems.append("~/.ssh/config differs from the baseline sha256 recorded in the deployment (the aliases are "
+                            "permanent now; cleanup must not restore over them)")
         if not facts.get("udp_probe_ok"):
             problems.append("the Jetson loopback UDP state-channel probe failed")
         if facts.get("chrony_reference_id") != plan["clock"]["reference_id"]:
@@ -529,6 +537,12 @@ def collect_board_facts(env, deployment, plan, rundir):
             facts["pi_requester_dataset_count"] = len(json.loads(text)["images"]) if rc == 0 else None
         except (ValueError, KeyError):
             facts["pi_requester_dataset_count"] = None
+    for node, host in (("pi", pi), ("jetson", jet)):           # the ssh alias answers (the USB route aliases, no fallback)
+        rc, out, _ = host.run(["hostname"])
+        facts[f"{node}_hostname"] = out.strip() if rc == 0 else None
+        facts[f"{node}_ssh_target"] = deployment[node].get("target")        # which alias was used (recorded, never an address)
+    config = Path.home() / ".ssh" / "config"
+    facts["ssh_config_sha256"] = hashlib.sha256(config.read_bytes()).hexdigest() if config.exists() else None
     facts["foreground_providers"] = facts.get("session_providers")
     facts["local_config_sha256"], _ = local_digests(deployment, plan)
     return facts
@@ -678,14 +692,16 @@ class BoardSession:
                     try:
                         result = self.run_arm(spec, attempt)
                     except Exception as exc:                  # an orchestration error is a failed attempt, raw data kept
-                        result = {"pass": False, "rejected": None, "error": f"{type(exc).__name__}: {exc}"}
+                        result = {"pass": False, "rejected": None, "error": f"{type(exc).__name__}: {exc}",
+                                  "traceback": traceback.format_exc()}
                     entry = self.entry(spec)
                     status = "done" if result["pass"] and not result.get("rejected") else (
                         "rejected" if result.get("rejected") else "failed")
                     entry["attempts"].append({"name": attempt, "status": status, "reason": result.get("rejected")
                                               or result.get("error"), "dir": f"arms/{attempt}",
                                               "seconds": round(self.clock() - t0, 1),
-                                              **({"correctness_finding": result["finding"]} if result.get("finding") else {})})
+                                              **({"correctness_finding": result["finding"]} if result.get("finding") else {}),
+                                              **({"traceback": result["traceback"]} if result.get("traceback") else {})})
                     entry["status"] = "done" if status == "done" else status
                     if status == "done":
                         (self.rundir / "arms" / attempt).mkdir(parents=True, exist_ok=True)
@@ -896,13 +912,18 @@ def make_arm_runner(env, plan, deployment, rundir, stand_in, ledger):
         state_before = read_node_state(deployment, pi_host, jet_host, stand_in)
         res = run_arm(env, arm, "arms", state_port=env.standin_state_port if stand_in else plan["policy"]["foreground"]["state_port"],
                       run_hex=wire, anchor_fn=anchor_fn_for(pi_host), hooks=hooks)
-        verified = arm_verify.verify_arm(rundir / "arms" / attempt, spec.get("expected"), control=spec["kind"] == "control",
+        expected = dict(spec.get("expected") or {})
+        if stand_in:             # the stand-in's foreground state port differs from the board's 50071, so the policy bytes do too
+            expected.pop("policy_config_sha256", None)
+        verified = arm_verify.verify_arm(rundir / "arms" / attempt, expected, control=spec["kind"] == "control",
                                          fault_allowed=bool(spec.get("fault")) or env.detector == "fake", state_before=state_before,
                                          state_after=read_node_state(deployment, pi_host, jet_host, stand_in))
         (rundir / "arms" / attempt / "verification.json").write_text(json.dumps(verified, indent=1))
         why = arm_verify.reason(verified)
         if not res["pass"] and verified["findings"]:                  # a checker failure is a correctness finding
-            return {"pass": False, "rejected": None, "error": why, "finding": verified["findings"]}
+            head = arm_verify.reason({"mismatches": [], "disruptions": [], "findings": verified["findings"]})
+            others = f" | also: {why}" if verified["mismatches"] or verified["disruptions"] else ""
+            return {"pass": False, "rejected": None, "error": head + others, "finding": verified["findings"]}
         rejected = None
         if res["pass"]:
             if clock is not None:
@@ -965,9 +986,9 @@ def dry_run(args, deployment, plan, specs, stand_in):
 
 
 def cmd_boards(args, facts_fn=None):
-    runs_dir = Path(args.runs_dir)
+    runs_dir = Path(args.runs_dir).resolve()
     if args.resume:
-        rundir = Path(args.resume)
+        rundir = Path(args.resume).resolve()          # processes run in the arm directory: a relative path would break
         state = json.loads((rundir / "state.json").read_text())
         deployment_path, plan_path = Path(state["deployment"]["path"]), Path(state["plan"]["path"])
         for item, path in (("deployment", deployment_path), ("plan", plan_path)):

@@ -49,7 +49,7 @@ def block_schedule_sha256(offsets_ms, observation_ids, dataset):
     return sha(data)
 
 
-def build_plan(design_dir, *, requester_dataset=None, standin=False, standin_lead_s=4):
+def build_plan(design_dir, *, requester_dataset=None, standin=False, standin_lead_s=20):
     """The plan for the whole stage list. `requester_dataset` is the verified held-out manifest's record
     (`sha256`, `count`, `annotation_sha256` and `observations`: [{id, sha256}]); with it each block also records its
     requester schedule digest. `standin` labels the plan test-provisional (a loopback plan, never a board plan)."""
@@ -191,3 +191,35 @@ def check_plan(plan, design_dir):
         if spec["expect_extra"] != arm["expect"]:
             problems.append(f"{spec['name']}: expectation differs from the design")
     return problems
+
+
+def main(argv=None):
+    import argparse
+    import sys
+    parser = argparse.ArgumentParser(description="Held-out and fault plan generator and checker")
+    sub = parser.add_subparsers(dest="command", required=True)
+    build = sub.add_parser("build", help="write a plan from a design folder (the board plan needs the verified dataset record)")
+    build.add_argument("--design", type=Path, required=True)
+    build.add_argument("--out", type=Path, required=True, help="a new plan file under runs/ (never overwritten)")
+    build.add_argument("--dataset-record", type=Path, help="heldout dataset record (`<manifest>.record.json`); records each block's schedule digest")
+    build.add_argument("--standin", action="store_true", help="a loopback stand-in plan (test-provisional, no frozen runtime digest)")
+    check = sub.add_parser("check", help="assert a plan equals its design; exit 1 with the problems listed otherwise")
+    check.add_argument("--design", type=Path, required=True)
+    check.add_argument("--plan", type=Path, required=True)
+    args = parser.parse_args(argv)
+    if args.command == "build":
+        if args.out.exists():
+            parser.error(f"{args.out} exists; plans are never overwritten")
+        record = json.loads(args.dataset_record.read_text()) if args.dataset_record else None
+        plan = build_plan(args.design, requester_dataset=record, standin=args.standin)
+        args.out.write_text(json.dumps(plan, indent=1))
+        print(f"wrote {args.out} (sha256 {sha(args.out.read_bytes())})")
+        return 0
+    problems = check_plan(json.loads(args.plan.read_text()), args.design)
+    print("\n".join(problems) if problems else f"plan matches the design ({args.design.name}): no problems")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())

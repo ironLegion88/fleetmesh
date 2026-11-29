@@ -172,5 +172,28 @@ class RequesterDatasetPreflightTests(unittest.TestCase):
         self.assertEqual(preflight(pb.standin_plan(), [], {}, {}), [])
 
 
+class SshPreflightTests(unittest.TestCase):
+    def problems(self, facts, deployment):
+        plan = pb.standin_plan()
+        deployment = {"revision": "r", "nano_sha256": "n", "power_mode": "25W", "port": 1, "connect_allowance_ms": 1,
+                      "manifest_sha256": "m", "pins": {}, "dataset": {"observations": [{"id": 1}, {"id": 2}, {"id": 3}]},
+                      **deployment}
+        found = pb.evaluate_board_preflight({"pi_config_sha256": "a", "jetson_config_sha256": "a", "pi_policy_sha256": "b",
+                                             "jetson_policy_sha256": "b", **facts}, deployment, plan, [], None, False)
+        return [p for p in found if "ssh" in p or "hostname" in p]
+
+    def test_an_alias_that_does_not_answer_hostname_fails_the_preflight(self):
+        found = self.problems({"pi_hostname": "pi-host", "jetson_hostname": None, "jetson_ssh_target": "fm-jetson"}, {})
+        self.assertEqual(len(found), 1)
+        self.assertIn("fm-jetson", found[0])
+        self.assertEqual(self.problems({"pi_hostname": "a", "jetson_hostname": "b"}, {}), [])
+
+    def test_the_ssh_config_baseline_is_enforced_only_when_recorded(self):
+        facts = {"pi_hostname": "a", "jetson_hostname": "b", "ssh_config_sha256": "x" * 64}
+        self.assertEqual(self.problems(facts, {}), [])
+        self.assertEqual(self.problems(facts, {"ssh_config_sha256": "x" * 64}), [])
+        self.assertTrue(self.problems(facts, {"ssh_config_sha256": "y" * 64}))
+
+
 if __name__ == "__main__":
     unittest.main()

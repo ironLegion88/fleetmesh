@@ -183,9 +183,21 @@ class PlanTests(unittest.TestCase):
 
     def test_standin_plan_has_no_frozen_runtime_digest_and_is_test_provisional(self):
         plan = hp.build_plan(self.design, standin=True)
-        self.assertEqual((plan["status"], plan["start_lead_s"]), ("test-provisional", 4))
+        self.assertEqual((plan["status"], plan["start_lead_s"]), ("test-provisional", 20))
         self.assertEqual(pb.validate_plan(plan, stand_in=True), [])
         self.assertTrue(all("runtime_config_sha256" not in s.get("expected", {}) for s in pb.expand_plan(plan)))
+
+    def test_the_cli_builds_checks_and_never_overwrites(self):
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "plan.json"
+            self.assertEqual(hp.main(["build", "--design", str(self.design), "--out", str(out)]), 0)
+            self.assertEqual(hp.main(["check", "--design", str(self.design), "--plan", str(out)]), 0)
+            with self.assertRaises(SystemExit):
+                hp.main(["build", "--design", str(self.design), "--out", str(out)])
+            standin = Path(tmp) / "standin.json"
+            hp.main(["build", "--design", str(self.design), "--out", str(standin), "--standin"])
+            self.assertEqual(hp.main(["check", "--design", str(self.design), "--plan", str(standin)]), 1)    # not a board plan
 
 
 if __name__ == "__main__":
