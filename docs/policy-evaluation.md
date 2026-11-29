@@ -2,6 +2,8 @@
 
 How to run and read the Week 3 policy harness: the workstation loopback scenarios, the B3 allowance sweep (C1), the foreground guard check (C2), the evaluation tools and the metrics. The design is in the reviewed Week 3 plan and the Version 1 runtime details of `docs/checkpoint-1/architecture-and-contracts.md`. Every setting used here is a test-only fixture (`status: test-provisional`). Nothing is approved, selected or frozen.
 
+The held-out comparison (E3) and the policy-level fault runs (E4) have their own documents: the frozen design in `docs/week3-heldout-freeze.md`, the implementer tasks in `docs/week3-heldout-implementer-tasks.md` and the session steps in `docs/week3-heldout-runbook.md`.
+
 ## What this layer is and is not
 
 The workstation layer runs the real helper, foreground stream and requester as separate loopback processes. The device, the services and the detections are fake: a shared fake device (`python -m fleetmesh.fake_device`, concurrency 1) serializes foreground and borrowed work on purpose, which is not how the Jetson GPU behaved at the Week 1 loads. Outputs from this layer carry the label **harness exercised, not a result**. A workstation curve is never a tradeoff, a guard result or a held-out result, and loopback runs report timely valid rates only because fake detections cannot be scored.

@@ -53,7 +53,7 @@ Ordered work for the Implementer to turn the [frozen design](week3-heldout-freez
 
 **T12 · Runbook (S).** `docs/week3-heldout-runbook.md`: pre-steps (section 4 below), deployment, start and resume commands, what to expect, cleanup, and links to the freeze doc. Update `docs/repository-map.md` and point `docs/policy-evaluation.md` at the new docs.
 
-**T13 · Board session (after G1 to G3).** S0 deployment and dataset verification, then the stages in order, then cleanup as in the calibration runbook (temporary rule and aliases removed, nothing left running, power mode and boot IDs checked). Then T9 and a QA reproduction.
+**T13 · Board session (after G1 to G3).** S0 deployment and dataset verification, then the stages in order, then cleanup as in the calibration runbook (temporary helper-port rule removed, the permanent ssh aliases left untouched, nothing left running, power mode and boot IDs checked). Then T9 and a QA reproduction.
 
 ## 3. Checks before the boards
 
@@ -68,7 +68,7 @@ Ordered work for the Implementer to turn the [frozen design](week3-heldout-freez
 ## 4. Board pre-steps
 
 - **Clock check only, never a change.** The Jetson has no battery clock, so after a power cycle its wall clock can be far off; the Pi follows the Jetson through chrony. Read `chronyc tracking` on both boards (the Jetson reports the local reference `7F7F0101`, the Pi's reference names the Jetson), read both wall clocks back to back (`date +%s.%N`) and confirm the Pi minus Jetson offset is under 1 s and the Jetson date is plausible. If anything fails, stop at G2. Do not set, step or slew a clock, restart chrony or change NTP or firewall rules for NTP without the owner.
-- Everything else follows the calibration procedure already used: both boards reachable, the direct link profile active (if it is down, stop at G2), the revision deployed with its stamp, the runtime profile and base policy staged byte-exact, the temporary helper-port rule and ssh aliases created with backups and removed afterwards, 25 W.
+- Everything else follows the calibration procedure already used: both boards reachable, the direct link profile active (if it is down, stop at G2), the revision deployed with its stamp, the runtime profile and base policy staged byte-exact, the temporary helper-port rule created with a backup and removed afterwards, 25 W. The ssh aliases `fm-jetson` (USB-C device mode) and `fm-pi` (through the Jetson over the direct link) are permanent (owner-approved): the deployment `target` values are `fm-jetson` and `fm-pi`, no temporary alias is created and cleanup never removes or restores over them. Record the current `~/.ssh/config` sha256 as the baseline (deployment `ssh_config_sha256`) and confirm `ssh fm-jetson hostname` and `ssh fm-pi hostname` in the preflight (the driver does). The `-wifi` fallback aliases are used only after the owner is told, and the alias used is recorded. The USB route needs the Jetson USB-C cable plugged into the laptop and the laptop's USB network adapter configured for the Jetson's device-mode subnet.
 
 ## 5. Gates where the Orchestrator must be asked
 
