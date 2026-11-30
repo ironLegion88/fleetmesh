@@ -2,7 +2,7 @@
 
 A quick orientation for people and agents. Read this before searching the tree. Start with [START-HERE](START-HERE.md) and the [master plan](master-plan.md) for state and direction; this page is the layout. Update it in the same commit that moves or adds a module, command, guide or run family.
 
-Last verified: 2026-11-30 against `main` at `ec2a6eb`.
+Last verified: 2026-11-30 against `main` at `3855223`.
 
 ## Layout
 
@@ -15,7 +15,7 @@ Last verified: 2026-11-30 against `main` at `ec2a6eb`.
 | `tests/` | Workstation unit tests, one `test_<module or topic>.py` per area (runtime, policy, guards, foreground, held-out, reproduction, telemetry and others), plus `heldout_fixture.py` and `fixtures/week3-annotations.json`. Run with `python -m unittest discover tests` after the editable install. |
 | `configs/` | Run configuration templates. `week2-test-profile.template.json`, `week3-policy.template.json` and `week3-board-plan.template.json` are all nulls until the owner approves a profile. |
 | `docs/` | Public guides, the Checkpoint 1 documents and the plan (index below). `docs/archive/` holds superseded planning material, `docs/experiments/` the experiment designs and `docs/maintenance/` the documentation checks. |
-| `runs/` | Local evidence, one directory per run ID, plus private drafts, driver directories and the sudo log. Ignored by Git. See Run directories. |
+| `runs/` | Local evidence, one directory per run ID, grouped by purpose (`foundations/`, `runtime/`, `policies/`, `reproduction/`, `designs/`, `notes/`, `logs/`), plus the generated `INDEX.md`, the sudo log and `_env/`. Ignored by Git. See [evidence layout](evidence-layout.md). |
 | `artifacts/` | Downloaded model and dataset files. Ignored by Git. |
 | `.venv/` | Local virtual environment. Ignored by Git. |
 | `build/`, `dist/`, `*.egg-info/`, `__pycache__/` | Build output. Ignored by Git. |
@@ -47,6 +47,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `policy_boards.py` | Week 3 resumable board driver behind `policy_runs boards`: plan and deployment handling, steady or variable foreground regime per stage, a labelled B4 sensitivity stage, preflight (exit 3), per-arm clock rules, budget gate (exit 4), resume with `-a1` repeats, and a loopback stand-in. Written, not run on the boards. |
 | `policy_runs.py` | Week 3 workstation driver (`python -m fleetmesh.policy_runs workstation`): per-arm processes (fake device, helper, foreground, requester), checker, C1 sweep and C2 guard check, labelled harness exercised. |
 | `reproduce.py` | Evidence reproduction (`python -m fleetmesh.reproduce`): recomputes every headline claim from the raw traces in `runs/`, compares it with the quoted numbers (PASS or MISMATCH), writes `reproduction.json` and `.md`, exits non-zero on a mismatch or missing evidence. See `docs/reproducibility.md`. |
+| `run_layout.py` | Evidence layout (`python -m fleetmesh.run_layout`): locates a run by ID across the groups of `runs/` with a flat fallback, maps recorded flat paths (`relocate`), places new runs by prefix, generates `runs/INDEX.md` and `index.json`, and runs layout migrations with a journal and an undo script (`locate`, `index`, `lint`, `migrate`, `undo`, `adopt`, `flatview`, `rewrite-docs`). |
 | `inference.proto` | Wire contract. Matches `docs/checkpoint-1/architecture-and-contracts.md`. |
 | `artifacts.py` | Manifest loading, SHA-256 checks, download and materialize of models and COCO inputs. |
 | `profiling.py` | Week 1 profiling CLI (`python -m fleetmesh.profiling`). Subcommands: `select`, `schedule`, `model`, `foreground`, `remote`, `summarize`, `pair`. A Week 1 tool: it needs the Week 1 helper revision (`c0c22b3`), not the Week 2 helper. |
@@ -76,6 +77,7 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 | `docs/archive/README.md` | Superseded planning material and how to read week-prefixed names. |
 | `docs/decisions-and-talking-points.md` | The decision log: what was decided, when, why. |
 | `docs/reproducibility.md` | Recomputing the headline numbers from `runs/` with `reproduce`. |
+| `docs/evidence-layout.md` | Where evidence lives under `runs/`, naming and placing new runs, finding a run by ID, the generated index, what never moves. |
 | `docs/week3-board-results.md` | The Week 3 calibration board results. |
 | `docs/runtime-acceptance.md` | Running and reading the Week 2 trace checker, fault tools and the workstation and board acceptance drivers. |
 | `docs/policy-evaluation.md` | Running and reading the Week 3 policy harness, the sweep and guard check, the metrics and what is not run. |
@@ -97,8 +99,8 @@ Generated and ignored: `src/inference_pb2.py` and `src/inference_pb2_grpc.py` co
 python -m pip install -r requirements-cpu.txt   # CPU environment
 python -m pip install -e .                      # builds gRPC stubs
 python -m unittest discover tests               # workstation tests
-python -m fleetmesh.acceptance workstation      # Week 2 workstation acceptance run (writes runs/)
-python -m fleetmesh.policy_runs workstation     # Week 3 policy harness run (fake-service model, writes runs/)
+python -m fleetmesh.acceptance workstation      # Week 2 workstation acceptance run (writes runs/runtime/workstation/)
+python -m fleetmesh.policy_runs workstation     # Week 3 policy harness run (fake-service model, writes runs/policies/harness/)
 python -m fleetmesh --help
 python -m fleetmesh.profiling --help
 ```
@@ -114,19 +116,21 @@ python -m fleetmesh.heldout_report --help          # read-only held-out analysis
 python -m fleetmesh.evaluation --help              # score, summarize, foreground, pair, sweep, split, manifest, heldout-dataset, quality
 python -m fleetmesh.trace_check --help             # Week 2 trace checker
 python -m fleetmesh.policy_check --help            # trace checker plus policy and foreground rules
-python -m fleetmesh.reproduce                      # recompute headline claims from runs/
+python -m fleetmesh.reproduce                      # recompute headline claims from runs/ (writes runs/reproduction/)
+python -m fleetmesh.run_layout locate <run ID>     # where a run lives now
 ```
 
 Board access uses the `fm-jetson` and `fm-pi` ssh aliases with the Windows OpenSSH client; see the board rules in [START-HERE](START-HERE.md) and `AGENTS.md`. Run the tools from the editable install so `python -m fleetmesh.<module>` resolves.
 
 ## Run directories
 
-- A run ID names one directory under `runs/`: `<family>-<revision or tag>-<UTC timestamp>`, for example `week1-direct-c0c22b3-20261126T183222Z` or `week3-heldout-analysis-20261129T172922Z`. Families seen: `workstation-*`, `week1-*`, `week2-*`, `week3-*`, `reproduce-*`, plus drafts, driver directories and logs.
-- Week-prefixed run IDs are immutable evidence: never rename, move or edit them. Docs, reports, frozen design folders and the deck cite them by name. Read old names through [label mapping](label-mapping.md). New runs use block names.
+- A run ID names one directory: `<family>-<revision or tag>-<UTC timestamp>`, for example `week1-direct-c0c22b3-20261126T183222Z` or `week3-heldout-analysis-20261129T172922Z`. It lives at `runs/<group>/<run ID>/`; [evidence layout](evidence-layout.md) has the groups and the placement rules, and `python -m fleetmesh.run_layout locate <run ID>` or `runs/INDEX.md` finds any run.
+- Run IDs are immutable evidence: never rename or edit them. Only the parent folder may change, and only through a recorded layout migration. Docs, reports, frozen design folders and the deck cite runs by ID. Read old names through [label mapping](label-mapping.md). New runs use block names, and the drivers place them in their group.
 - Keep a new directory per attempt, failed ones included, with a suffix naming the outcome when useful (`-aborted-...`, `-INVALID-...`, `-aN` for a repeat). Never reuse an ID.
-- Each run directory carries the commands, revision, input digests, raw output and a short README or notes. Board addresses and deployment records stay in `runs/`, never in public docs.
-- Frozen design folders (`week3-heldout-design-*`) are never overwritten; reproduce in a `-repro-` copy.
-- Private and ignored: `runs/sudo-actions-log.md`, plans and drafts, and driver directories. A fresh clone cannot rebuild the frozen design from the repository alone.
+- Each run directory carries the commands, revision, input digests, raw output and a short README or notes. Board addresses and deployment records stay inside the run's deploy directory under `runs/`, never in public docs.
+- Nothing new goes at the root of `runs/`: logs go to `runs/logs/`, notes to `runs/notes/`, ad hoc output to `runs/scratch/<UTC>-<topic>/`, environments to `runs/_env/`.
+- Frozen design folders (`week3-heldout-design-*`) are never overwritten. Reproduce in a `-repro-` copy made in a flat copy outside `runs/` (`run_layout flatview`).
+- Private and ignored: everything under `runs/`, including `runs/sudo-actions-log.md` and the drafts in `runs/designs/`. A fresh clone cannot rebuild the frozen design from the repository alone.
 
 ## Branches and worktrees
 
@@ -137,8 +141,8 @@ Board access uses the `fm-jetson` and `fm-pi` ssh aliases with the Windows OpenS
 
 ## Keeping this map current
 
-- Update this map in the same PR or commit series as any change that adds or moves a module, command, doc, run family, branch or worktree.
-- At the close of each block or experiment run the freshness checklist: this map, the `docs/master-plan.md` status table, `docs/START-HERE.md` current state, `AGENTS.md` rules, the label mapping, the archive guide and the workspace map.
+- Update this map in the same PR or commit series as any change that adds or moves a module, command, doc, run family, run group, branch or worktree.
+- At the close of each block or experiment run the freshness checklist: this map, the `docs/master-plan.md` status table, `docs/START-HERE.md` current state, `AGENTS.md` rules, the label mapping, the archive guide, the evidence layout (with `runs/INDEX.md` regenerated and `run_layout lint` clean) and the workspace map.
 - Refresh the "Last verified" line (date and head revision) each time.
 - Open an issue for a stale statement the current change cannot fix.
 - Never leave "not run" or "planned" text standing after the work has run.

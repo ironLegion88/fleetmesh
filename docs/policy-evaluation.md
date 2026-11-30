@@ -12,7 +12,7 @@ The workstation layer runs the real helper, foreground stream and requester as s
 
 | Piece | Command | Role |
 | --- | --- | --- |
-| Policy run driver | `python -m fleetmesh.policy_runs workstation [--only P0,P4d] [--skip-unit] [--skip-calibration] [--seconds N] [--sweep-seconds N]` | Runs the scenario catalog, C1 and C2 and writes `runs/week3-workstation-<rev>-<UTC>/`. |
+| Policy run driver | `python -m fleetmesh.policy_runs workstation [--only P0,P4d] [--skip-unit] [--skip-calibration] [--seconds N] [--sweep-seconds N]` | Runs the scenario catalog, C1 and C2 and writes `runs/policies/harness/week3-workstation-<rev>-<UTC>/`. |
 | Scenario catalog | `src/policy_scenarios.py` | Data: fixture runtime and policy profiles, fake service times, schedules, scenarios P0 to P5, VS, VP1 to VP3, the C1 grid and the C2 pairs. Records each deviation from the plan's fixture values next to the value. |
 | Policy checker | `python -m fleetmesh.policy_check --pi --jetson [--foreground] --expect --out` | Runs the Week 2 `trace_check` and adds the policy, guard, parallel and foreground invariants (`src/policy_check.py`). `trace_check.py` itself is unchanged. |
 | Evaluation tools | `python -m fleetmesh.evaluation score\|summarize\|foreground\|pair\|sweep\|split\|manifest\|quality` | Metrics from retained traces (below). |
@@ -39,14 +39,14 @@ An arm starts a fake device, the helper (guard per policy), the foreground strea
 ## Board stage (ran on the boards in the calibration and held-out sessions)
 
 ```sh
-python -m fleetmesh.policy_runs boards --deployment runs/<private>.json --plan runs/<private>/week3-board-plan.json --budget-min N
-python -m fleetmesh.policy_runs boards --resume runs/week3-board-<rev>-<UTC> --budget-min N
+python -m fleetmesh.policy_runs boards --deployment runs/<group>/<item>-deploy-<rev>-<UTC>/deployment.json --plan runs/<group>/<item>-plan-<UTC>/plan.json --budget-min N
+python -m fleetmesh.policy_runs boards --resume <run ID or path> --budget-min N
 python -m fleetmesh.policy_runs boards --deployment ... --plan ... --budget-min N --dry-run     # validate and list the arms, start nothing
 ```
 
 The driver is `src/policy_boards.py`, in the style of the Week 2 board driver (`docs/runtime-acceptance.md`).
 
-- **Private files.** The deployment file (Week 2 keys plus `foreground_providers`, `nano_sha256`, `throttled_query`, per-board `clock_script`, `config_path`, `policy_path`, `nano_path`) and the plan file stay under `runs/`. The plan carries every setting (copy `configs/week3-board-plan.template.json`, all nulls, so the template cannot run); a board run needs plan `status: approved` (owner approval of the calibration settings, OD1). The run directory records only a redacted deployment summary and the file digests. `commands.txt` still lists board commands, so the run directory is private (ignored by Git).
+- **Private files.** The deployment file (Week 2 keys plus `foreground_providers`, `nano_sha256`, `throttled_query`, per-board `clock_script`, `config_path`, `policy_path`, `nano_path`) and the plan file stay in their run directories under `runs/`. The plan carries every setting (copy `configs/week3-board-plan.template.json`, all nulls, so the template cannot run); a board run needs plan `status: approved` (owner approval of the calibration settings, OD1). The run directory records only a redacted deployment summary and the file digests. `commands.txt` still lists board commands, so the run directory is private (ignored by Git).
 - **Run ID and layout.** `week3-board-<rev>-<UTC>` (`week3-standin-...` for the stand-in). `state.json` holds per-arm status, `arms/<arm>/` the raw data and `.done` marks an accepted arm. Each attempt gets a fresh helper wire run ID derived from the run name and the attempt name and recorded in `wire-run-ids.txt`; a reused ID is refused.
 - **Stages, in value order.** B-0 (preflight, then the Week 2 scenario `B01` through `acceptance boards`), B-2 (B4 and B0 each with a control, one B4 stale arm), B-2S (the labelled B4 sensitivity pair, when the plan has it), B-3 (the plan's allowance grid plus the no-allowance reference, each with a control), B-1 (policy and variant smoke without controls) and B-4 (reversed repeat). Pair order alternates per point and per repeat.
 - **Budget gate.** Before each arm the remaining `--budget-min` must cover the arm estimate plus the plan's margin, else the run stops as `paused-budget` (exit 4) and resumes later.
@@ -65,7 +65,7 @@ The driver is `src/policy_boards.py`, in the style of the Week 2 board driver (`
 
 Superseded: the draft below was replaced by the frozen design rev 3 (see `docs/week3-heldout-freeze.md`).
 
-`runs/week3-heldout-manifest-draft/` is produced by `evaluation manifest` from a design file whose seed, block count, dataset, schedule, link condition and digests are all `pending`. It is a draft only (`status: draft`), not an approved or frozen design. Held-out split, approved settings, repeats, uncertainty and disrupted-run rules and the miss budget also stay `pending`.
+`runs/designs/week3-heldout-manifest-draft/` is produced by `evaluation manifest` from a design file whose seed, block count, dataset, schedule, link condition and digests are all `pending`. It is a draft only (`status: draft`), not an approved or frozen design. Held-out split, approved settings, repeats, uncertainty and disrupted-run rules and the miss budget also stay `pending`.
 
 ## Split and quality table (OD2, workstation)
 

@@ -167,7 +167,7 @@ Optional extension placements: the plan's "repeat over Wi-Fi" is F.1 plus the D4
 | G.4 | Reproduction of the held-out headline numbers from raw traces (extend `reproduce` or add a held-out section driven by `heldout_report`), and a pinned-evidence check before any change to `profiling` or `profile_summary` | PLANNED |
 | G.5 | A private errata index for run READMEs with stale status text (evidence directories are never edited) | PLANNED |
 | G.6 | Publish the frozen design inputs that carry no access details, byte-identical and listed by digest (scrubbing a file breaks its digest), so a fresh clone can verify the frozen design | Approved 2026-11-30 (byte-identical digest-listed files only); PLANNED |
-| G.7 | Public evidence index: run families, what each proves, where it is cited | PLANNED |
+| G.7 | Evidence layout and index: `runs/` grouped by purpose with a resolver (`src/run_layout.py`), a generated private `runs/INDEX.md` and a journalled, reversible migration ([evidence layout](evidence-layout.md)); then a public evidence index: run families, what each proves, where it is cited | Layout and private index done 2026-11-30 at `3855223`; public index PLANNED |
 | G.8 | Test-suite count quoted only from a fresh run; optional CI for the unit tests | Decision pending (CI) |
 | G.9 | Complete name refactor (doc files, headings, help strings, template names, with link and test updates), never run IDs or recorded strings | Last, after every other block including H and S10 |
 
@@ -225,9 +225,9 @@ H (report and deck fold) until requested; H.4 (monitoring view) until every othe
 Documentation in this repository is maintained as part of the work, not after it.
 
 - Update a stale document in the same pull request as the change that made it stale.
-- When a block or an experiment closes, run the freshness checklist: the [repository map](repository-map.md), the status table in this plan, the current state in [START-HERE](START-HERE.md), the rules in [AGENTS.md](../AGENTS.md), the [label mapping](label-mapping.md), the [archive guide](archive/README.md) and the workspace map.
+- When a block or an experiment closes, run the freshness checklist: the [repository map](repository-map.md), the status table in this plan, the current state in [START-HERE](START-HERE.md), the rules in [AGENTS.md](../AGENTS.md), the [label mapping](label-mapping.md), the [archive guide](archive/README.md), the [evidence layout](evidence-layout.md) with `runs/INDEX.md` regenerated and `python -m fleetmesh.run_layout lint` clean, and the workspace map.
 - Stamp each of those documents "last verified" with the date and the head revision it was checked against.
 - Open an issue for any stale statement that cannot be fixed at once, and link it from the page.
 - Never leave "not run" or "planned" text standing after the work it describes has run; replace it with the result and its run ID, or with a pointer.
 
-Last verified: 2026-11-30 against `main` at `ec2a6eb`.
+Last verified: 2026-11-30 against `main` at `3855223`.

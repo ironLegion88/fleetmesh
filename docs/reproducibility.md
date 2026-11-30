@@ -7,7 +7,7 @@ python -m fleetmesh.reproduce [--evidence-root DIR] [--out-dir DIR] [--report-da
 ```
 
 - `--evidence-root` defaults to the main checkout's `runs/` (the sibling `fleetmesh/runs`, else this checkout's `runs/`).
-- `--out-dir` defaults to `runs/reproduce-<UTC>/` (ignored by Git). It writes `reproduction.json` (every claim, quotes, per-window clock results) and `reproduction.md`. It refuses to write inside an existing run directory.
+- `--out-dir` defaults to `runs/reproduction/reproduce-<UTC>/` (ignored by Git). It writes `reproduction.json` (every claim, quotes, per-window clock results) and `reproduction.md`. It refuses to write inside an existing run directory, a group folder or the root of `runs/`.
 - `--report-data` and `--deck-data` default to the presentation worktree's `report/data.json` and `presentation/deck/data/results.json` when present; without them only the saved run summaries and the embedded docs figures are compared.
 - Offline, read-only, about 10 seconds. It never contacts a board and never writes to the evidence.
 - Exit code 0 only if there is no MISMATCH and nothing is missing. 1 means a MISMATCH or missing or unreadable evidence; 2 means a refused output directory.
@@ -38,9 +38,24 @@ The raw-trace paths reuse the project's own validators (`profile_summary.check_r
 - Week 2 scenario labels such as `F11-B07-r1` are numbered per invocation, so they repeat across runs. The 43-run schedule is the 15 + 24 + 4 runs of the first three board runs; with the 12 reruns there are 55 executions, each with its own wire run ID.
 - Quotes taken from prose (docs) are encoded in the tool with the rounding the prose used; an edit to the prose needs the same edit there.
 
+## Run IDs and the grouped layout
+
+The tool looks up each run ID in the grouped `runs/` folder with `fleetmesh.run_layout`, so `IDS` holds IDs, not paths. Absolute paths saved inside clock windows before the grouping are mapped to the run's current folder. Sources in the output stay relative to the run's parent (`<run ID>/...`), so a reproduction is comparable across layouts.
+
+## Re-deriving a frozen design
+
+The derivation scripts inside a frozen design folder read sibling folders by name and are never run in place:
+
+1. Run `python -m fleetmesh.run_layout flatview --names <the inputs the design names> --to <dir outside runs/>`.
+2. Copy the design folder there as `<item>-design-repro-<UTC>`.
+3. Run its scripts with that directory as the working directory, and compare the outputs with `digests.txt`. For rev 3, all 21 outputs equal the frozen digests.
+4. Adopt the repro folder into the design's group.
+
 ## Tests
 
-`tests/test_reproduce.py` uses small synthetic traces, and, when the ignored evidence is present, one read-only integration test (skipped otherwise).
+`tests/test_reproduce.py` uses small synthetic traces, and, when the ignored evidence is present, read-only integration tests that find the evidence through the layout (skipped only when `runs/` is missing or empty), and `tests/test_layout_real.py` checks that every cited run and recorded path resolves and that `run_layout lint` is clean.
+
+The full suite has one expected skip, the POSIX-shell test in `tests/test_acceptance.py`: it needs `sh` on the PATH, so it is skipped from PowerShell and runs from Git Bash. Run from PowerShell, a green suite reads `OK (skipped=1)`; quote the count from a fresh run.
 
 ## Read-only guarantee
 
