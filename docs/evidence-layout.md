@@ -71,7 +71,7 @@ python -m fleetmesh.run_layout locate week1-paired-c0c22b3-20261127T014355Z   # 
 
 - `runs/INDEX.md` lists every entry: ID, group, date, kind, status, related run and the tracked files that cite it. `runs/index.json` holds the same information for scripts that do not import `fleetmesh`.
 - In code, `fleetmesh.run_layout.locate(root, run_id)` returns the directory, and it raises if an ID exists twice. `relocate(path, root)` maps a path recorded before a run was grouped (`...\runs\<run ID>\...`, absolute or relative) to its current location. `reproduce`, the board driver's resume and the deployment loader use it, so recorded paths inside evidence are never edited.
-- A command-line argument that names an old flat path (for example `--design runs/week3-heldout-design-20261129T115318Z`) is mapped the same way, and the tool prints the mapping.
+- A command-line argument that names an old flat path (for example `--design runs/<run ID>` with a pre-layout run ID) is mapped the same way, and the tool prints the mapping.
 - Without `_layout.json`, as in a temporary test directory or a worktree's `runs/`, every tool uses flat paths.
 
 ## The index
