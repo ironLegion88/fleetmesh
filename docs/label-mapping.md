@@ -36,6 +36,7 @@ The project's planning structure changed on 2026-11-30 from four weeks to the bl
 | `docs/runtime-acceptance.md` (title "Runtime acceptance (Week 2)") | B | Title only |
 | `docs/policy-evaluation.md` (title "Policy evaluation (Week 3)") | C | Title only |
 | `docs/reproducibility.md` | C, G | No |
+| `docs/evidence-layout.md` | G | No |
 | `docs/week3-board-runbook.md` | D1, executed runbook | Indexed in the archive; may move at G.9 if no frozen record cites the path |
 | `docs/week3-board-results.md` | D1 | Possible, with link updates |
 | `docs/week3-heldout-freeze.md` | D2, frozen | **Never move.** Its path is written into the frozen design folders (README, derivation, and the `manifest-*.json` files, all part of the digest set) |
@@ -58,36 +59,45 @@ The project's planning structure changed on 2026-11-30 from four weeks to the bl
 
 ## Run ID prefixes
 
-All prefixes below are permanent. Counts are of entries under `runs/` on 2026-11-30.
+All prefixes below are permanent. Counts are of entries under `runs/` on 2026-11-30. Since 2026-11-30 each family lives in a group folder of `runs/` ([evidence layout](evidence-layout.md)); the run IDs did not change.
 
-| Prefix family | Block | What it holds |
-| --- | --- | --- |
-| `board-bootstrap-*`, `board-rounding-*`, `workstation-layout-*`, `workstation-profile-*`, `workstation-qa-*`, `workstation-rounding-*`, `workstation-smoke-*`, `profile-*`, `upstream-asset-verification` | A | Bring-up, early QA, rounding diagnostic, provenance |
-| `week1-tenda-*`, `week1-direct-*`, `week1-preflight-*` | A | Matched smoke (S1), direct-link commissioning |
-| `week1-clock-*` | A | Clock qualification |
-| `week1-cpu-warm-*`, `week1-jetson-accel-*`, `week1-smoke-xprov-*` | A | Warm CPU and CUDA profiles, cross-provider smoke |
-| `week1-load-*`, `week1-constrained-*`, `week1-paired-*` | A | Load pilot and sweep, constrained link, paired foreground trials (their shared README text saying nothing touched a board is stale; see the private errata index) |
-| `week2-s0-*`, `week2-plan-draft`, `week2-t0b-package`, `week2-p3-*`, `week2-t*-unittest.txt` | B | Spike, plan and package records, review mutants, unit-test logs |
-| `week2-workstation-*` (25) | B | Loopback acceptance runs, including reruns made on 29 Nov |
-| `week2-standin-*`, `week2-board-*`, `week2-direct-*` | B | Stand-ins, early and failed board attempts, the passing board acceptance runs |
-| `week3-workstation-*` (10), `week3-standin-*` | C | Harness exercised, not results |
-| `week3-plan-draft`, `week3-board-plan-*`, `week3-calibration-split-*`, `week3-board-deploy-*` | C, D1 | Plan, split, deployment |
-| `week3-board-885595b-*` | D1 | Calibration session, aborted and invalid attempts kept |
-| `week3-par-rule-check-*` | D1, D2 | Read-only rule validation |
-| `week3-heldout-design-*` (rev 1 to 3 and a `-repro-` copy) | D2 | Frozen design folders |
-| `week3-heldout-data-*`, `week3-heldout-plan-*`, `week3-heldout-deploy-*`, `week3-heldout-standin-*`, `week3-heldout-manifest-draft`, logs | D2 | Held-out preparation and gates |
-| `week3-board-458fa0f-20261129T125002Z` | D2 | The held-out and fault session (its README status "failed (exit 1)" means two fault arms failed twice; every experiment-E3 pair is complete) |
-| `week3-heldout-analysis-*` | D2 | Read-only analysis |
-| `reproduce-*` | C, G | Reproduction outputs (all predate D1 and D2) |
-| `sudo-actions-log.md`, `week3-heldout-run-notes.md`, `venv-*`, consoles and logs | process | Private records |
+| Prefix family | Block | Group under `runs/` | What it holds |
+| --- | --- | --- | --- |
+| `board-bootstrap-*`, `board-rounding-*`, `workstation-layout-*`, `workstation-profile-*`, `workstation-rounding-*`, `profile-*`, `upstream-asset-verification` | A | `foundations/bringup/` | Bring-up, rounding diagnostic, provenance |
+| `workstation-qa-*`, `workstation-smoke-*` | A | `foundations/qa/` | Early independent QA and smoke runs |
+| `week1-tenda-*`, `week1-direct-*`, `week1-preflight-*` | A | `foundations/link/` | Matched smoke (S1), direct-link commissioning |
+| `week1-clock-*` | A | `foundations/clock/` | Clock qualification |
+| `week1-cpu-warm-*`, `week1-jetson-accel-*`, `week1-smoke-xprov-*` | A | `foundations/profiles/` | Warm CPU and CUDA profiles, cross-provider smoke |
+| `week1-load-*`, `week1-constrained-*`, `week1-paired-*` | A | `foundations/load/` | Load pilot and sweep, constrained link, paired foreground trials (their shared README text saying nothing touched a board is stale; see the private errata index) |
+| `week2-s0-*`, `week2-t0b-package`, `week2-p3-*` | B | `runtime/method/` | Spike, package record, review mutants |
+| `week2-plan-draft`, `week2-t*-unittest.txt` | B | `designs/`, `logs/` | Plan record, unit-test logs |
+| `week2-workstation-*` (25) | B | `runtime/workstation/` | Loopback acceptance runs, including reruns made on 29 Nov |
+| `week2-standin-*` | B | `runtime/standin/` | Stand-ins |
+| `week2-board-*`, `week2-direct-*` | B | `runtime/boards/` | Early and failed board attempts, the passing board acceptance runs |
+| `week3-workstation-*` (10) | C | `policies/harness/` | Harness exercised, not results |
+| `week3-standin-placeho-*` | C | `policies/calibration/` | Stand-ins of the calibration plan; not results |
+| `week3-standin-sssssss-*` | C | `policies/heldout/` | Stand-ins of the frozen held-out design; not results |
+| `week3-plan-draft` | C | `designs/` | Plan record |
+| `week3-board-plan-*`, `week3-calibration-split-*`, `week3-board-deploy-*` | C, D1 | `policies/calibration/` | Plan, split, deployment |
+| `week3-board-885595b-*` | D1 | `policies/calibration/` | Calibration session, aborted and invalid attempts kept |
+| `week3-par-rule-check-*` | D1, D2 | `policies/calibration/` | Read-only rule validation |
+| `week3-heldout-design-*` (rev 1 to 3 and a `-repro-` copy) | D2 | `policies/heldout/` | Frozen design folders |
+| `week3-heldout-data-*`, `week3-heldout-plan-*`, `week3-heldout-deploy-*`, `week3-heldout-standin-*` | D2 | `policies/heldout/` | Held-out preparation and gates |
+| `week3-heldout-manifest-draft` | C | `designs/` | Draft manifest, never approved |
+| `week3-board-458fa0f-20261129T125002Z` | D2 | `policies/heldout/` | The held-out and fault session (its README status "failed (exit 1)" means two fault arms failed twice; every experiment-E3 pair is complete) |
+| `week3-heldout-analysis-*` | D2 | `policies/heldout/` | Read-only analysis |
+| `reproduce-*` | C, G | `reproduction/` | Reproduction outputs (all predate D1 and D2) |
+| `sudo-actions-log.md` | process | root | Private sudo log |
+| Run notes, consoles and logs | process | `notes/`, `logs/` | Private records |
+| `venv-*` | process | replaced by `_env/venv-main` | Environments, not evidence |
 
-**New runs** use block names: `<item>-<layer>-<revision>-<UTC>` for sessions (for example `d3-board-<rev>-<UTC>`, `d4p1-board-<rev>-<UTC>`, `d4p0-standin-<rev>-<UTC>`), and `<item>-design-<UTC>`, `<item>-plan-<UTC>`, `<item>-deploy-<rev>-<UTC>`, `<item>-analysis-<UTC>` for the rest. Inside a ladder session, arm names carry the ladder and level, for example `load-r16-b2-B5`, `rdl-100-b1-B1`, `fgdl-60-b3-B4`, `link-20m-b1-B2-ctl2`. The drivers get a run-name prefix option (D0.12) for this; their current defaults stay unchanged because the tests rely on them.
+**New runs** use block names: `<item>-<layer>-<revision>-<UTC>` for sessions (for example `d3-board-<rev>-<UTC>`, `d4p1-board-<rev>-<UTC>`, `d4p0-standin-<rev>-<UTC>`), and `<item>-design-<UTC>`, `<item>-plan-<UTC>`, `<item>-deploy-<rev>-<UTC>`, `<item>-analysis-<UTC>` for the rest. Inside a ladder session, arm names carry the ladder and level, for example `load-r16-b2-B5`, `rdl-100-b1-B1`, `fgdl-60-b3-B4`, `link-20m-b1-B2-ctl2`. The drivers get a run-name prefix option (D0.12) for this; their current defaults stay unchanged because the tests rely on them. A new run is placed in the group that `runs/_layout.json` gives for its prefix, for example `d3-` in `policies/heldout-repeats/` and `d4p1-` in `policies/breadth/phase1/`; see [evidence layout](evidence-layout.md).
 
 ## Names that must not be renamed
 
 | Name | Where | Why |
 | --- | --- | --- |
-| Every run directory name | `runs/` | Cited by about 180 run-ID references in the docs, written into `run_start` records inside traces, hard-coded in `src/reproduce.py` (`IDS`, 14 IDs), recorded in frozen design digests, in merged pull requests and in the presentation data. Renaming would orphan the evidence. |
+| Every run directory name | `runs/` | Cited by about 180 run-ID references in the docs, written into `run_start` records inside traces, hard-coded in `src/reproduce.py` (`IDS`, 14 IDs), recorded in frozen design digests, in merged pull requests and in the presentation data. Renaming would orphan the evidence. Grouping changes only the parent folder, through a recorded layout migration; `fleetmesh.run_layout` finds a run by its ID. |
 | Wire run IDs | traces | Derived from run names and recorded by both nodes |
 | `week2_contract_cases` key | the frozen `e4-design.json` (sha256 `524f10e3...`), `src/heldout_plan.py`, `tests/heldout_fixture.py` | Part of the frozen design; `heldout_plan check` compares the plan with it |
 | `"split": "week3-calibration"`, `"split": "week3-heldout"` | `src/evaluation.py`, `src/heldout_dataset.py`, recorded manifests | Inside recorded manifests whose digests the runs hold (held-out manifest `9f8c661d...`) |
