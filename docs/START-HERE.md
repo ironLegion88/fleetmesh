@@ -81,17 +81,17 @@ Workstation runs with the fake-service model are "harness exercised, not a resul
 
 ### Frozen means frozen
 
-A frozen design folder is never overwritten (a changed answer makes a new folder; reproduce in a `-repro-` copy). Analysis choices made after seeing data are labelled post hoc and never replace the frozen analysis. Exclusions never depend on a performance metric.
+A frozen design folder is never overwritten (a changed answer makes a new folder; reproduce in a `-repro-` copy made in a flat copy outside `runs/`: `run_layout flatview`, see [evidence layout](evidence-layout.md)). Analysis choices made after seeing data are labelled post hoc and never replace the frozen analysis. Exclusions never depend on a performance metric.
 
 ## Keeping the plan current
 
 - Update a stale document in the same pull request as the change that made it stale.
-- When a block or an experiment closes, run the freshness checklist: [repository map](repository-map.md), the status table in the [master plan](master-plan.md), the current state on this page, the rules in [AGENTS.md](../AGENTS.md), the [label mapping](label-mapping.md), the [archive guide](archive/README.md) and the workspace map.
+- When a block or an experiment closes, run the freshness checklist: [repository map](repository-map.md), the status table in the [master plan](master-plan.md), the current state on this page, the rules in [AGENTS.md](../AGENTS.md), the [label mapping](label-mapping.md), the [archive guide](archive/README.md), the [evidence layout](evidence-layout.md) with `runs/INDEX.md` regenerated and `python -m fleetmesh.run_layout lint` clean, and the workspace map.
 - Stamp each of them "last verified" with the date and the head revision.
 - Open an issue for any stale statement that cannot be fixed at once.
 - Never leave "not run" or "planned" text standing after the work has run.
 
-Last verified: 2026-11-30 against `main` at `ec2a6eb`.
+Last verified: 2026-11-30 against `main` at `3855223`.
 
 ## Running the tests and tools
 
@@ -99,9 +99,9 @@ Last verified: 2026-11-30 against `main` at `ec2a6eb`.
 python -m pip install -r requirements-cpu.txt   # Python 3.10 to 3.13
 python -m pip install -e .                      # also builds the gRPC stubs from src/inference.proto
 python -m unittest discover tests               # workstation unit tests
-python -m fleetmesh.acceptance workstation      # runtime acceptance on loopback (writes runs/)
-python -m fleetmesh.policy_runs workstation     # policy harness on loopback, fake service (writes runs/)
-python -m fleetmesh.reproduce                   # recompute Block A and B headline numbers from runs/
+python -m fleetmesh.acceptance workstation      # runtime acceptance on loopback (writes runs/runtime/workstation/)
+python -m fleetmesh.policy_runs workstation     # policy harness on loopback, fake service (writes runs/policies/harness/)
+python -m fleetmesh.reproduce                   # recompute Block A and B headline numbers from runs/ (writes runs/reproduction/)
 python -m fleetmesh.heldout_report --help       # read-only held-out analysis
 python -m fleetmesh.policy_check --help         # trace invariants
 ```
@@ -110,9 +110,9 @@ Quote a test count only from a fresh run. Before changing `profiling.py` or `pro
 
 ## Where evidence lives
 
-- `runs/` (ignored by Git, private): one directory per run ID, never edited after the fact. Frozen design folders, plans, deployments, analysis outputs, the sudo log and run notes are there too. A fresh clone cannot rebuild the frozen design from the repository alone.
+- `runs/` (ignored by Git, private): one directory per run ID, never edited after the fact, grouped by purpose (`foundations/`, `runtime/`, `policies/`, `reproduction/`, ...; see [evidence layout](evidence-layout.md)). Frozen design folders, plans, deployments, analysis outputs, run notes and logs are there too; `runs/INDEX.md` lists every entry and where it is cited. A fresh clone cannot rebuild the frozen design from the repository alone.
 - Public documents cite run IDs; the [evidence families and what they prove](label-mapping.md#run-id-prefixes) are listed in the label mapping.
-- Run IDs with `week1-`, `week2-` and `week3-` prefixes are immutable; new runs use block names.
+- Run IDs are immutable; only their group folder may change, through a recorded layout migration. Find a run with `python -m fleetmesh.run_layout locate <run ID>`. New runs use block names and are placed in their group by the drivers.
 - Model weights and dataset images stay outside Git; pinned manifests and checksums are in `manifests/`.
 
 ## Parked and on hold
@@ -126,4 +126,4 @@ The report and deck fold (only on request; they live on the unmerged `feat/prese
 3. [Held-out freeze](week3-heldout-freeze.md), [held-out results](week3-heldout-results.md) and [diagnosis](week3-findings-diagnosis.md) for the current evidence.
 4. [Decisions and talking points](decisions-and-talking-points.md) for why things are as they are.
 5. [Breadth and stress design outline](experiments/breadth-experiments-design.md) for what comes next.
-6. [Label mapping](label-mapping.md) and [the archive guide](archive/README.md) when a week-prefixed name needs decoding.
+6. [Label mapping](label-mapping.md), [the archive guide](archive/README.md) and [evidence layout](evidence-layout.md) when a week-prefixed name or an old `runs/` path needs decoding.
