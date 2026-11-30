@@ -10,7 +10,7 @@ How to run and read the Week 2 runtime acceptance suites. The design is in the V
 | Fault proxy | `python -m fleetmesh.fault_proxy` | Userspace TCP proxy (modes `pass`, `refuse`, `refuse_window`, `reset_after`, `blackhole`, `delay`). Test-only. |
 | Dedup probe | `python -m fleetmesh.dedup_probe` | Timed crafted attempts (identity and payload mutations, cancel-after). Test-only. |
 | Scenario catalog | `src/acceptance_scenarios.py` | Data: config overrides, fault plans, proxy and probe scripts, schedules, expectations. |
-| Drivers | `python -m fleetmesh.acceptance workstation` and `boards` | Run the catalog and write a run directory under `runs/`. |
+| Drivers | `python -m fleetmesh.acceptance workstation` and `boards` | Run the catalog and write a run directory under `runs/runtime/` (`workstation/`, `boards/` or `standin/`). |
 
 Fault injection is inert unless `--allow-fault-injection` is given. Do not use fault plans for E1 to E3 runs.
 
@@ -20,19 +20,19 @@ Fault injection is inert unless `--allow-fault-injection` is given. Do not use f
 python -m fleetmesh.acceptance workstation [--detector fake|tiny] [--only F1,F2] [--skip-unit]
 ```
 
-It runs the pip build check, the unit tests, each loopback scenario (helper, optional proxy and requester or probe as separate processes) and the checker. It writes `runs/week2-workstation-<rev>-<UTC>/` with `README.md`, `commands.txt`, `revision.txt`, `digests.txt`, `unit/`, `scenarios/<id>/{config.json,pi.jsonl,jetson.jsonl,proxy.jsonl,check.json,...}` and `summary.json`, and exits nonzero on failure. Every attempt gets a new directory; failed attempts are kept. F17 and F20 have no loopback run (layer W only, named in `summary.json`). The summary also carries the B01 comparison (`b01_comparison`) and `not_run`. With `--detector tiny` the driver first starts the helper once, measures its service time and warms both models, as the board preflight does.
+It runs the pip build check, the unit tests, each loopback scenario (helper, optional proxy and requester or probe as separate processes) and the checker. It writes `runs/runtime/workstation/week2-workstation-<rev>-<UTC>/` with `README.md`, `commands.txt`, `revision.txt`, `digests.txt`, `unit/`, `scenarios/<id>/{config.json,pi.jsonl,jetson.jsonl,proxy.jsonl,check.json,...}` and `summary.json`, and exits nonzero on failure. Every attempt gets a new directory; failed attempts are kept. F17 and F20 have no loopback run (layer W only, named in `summary.json`). The summary also carries the B01 comparison (`b01_comparison`) and `not_run`. With `--detector tiny` the driver first starts the helper once, measures its service time and warms both models, as the board preflight does.
 
 The matched smoke at the Week 2 revision now needs an owner-approved profile (`--config`, status `approved`); the Week 1 smoke commands in `docs/testbed-setup.md` apply only to the Week 1 helper (`c0c22b3`).
 
 ## Board run
 
 ```sh
-python -m fleetmesh.acceptance boards --deployment runs/<private deployment>.json            # the CORE set (default)
-python -m fleetmesh.acceptance boards --deployment runs/<private deployment>.json --full     # every scenario
-python -m fleetmesh.acceptance boards --deployment runs/<private deployment>.json --only B01,F21
+python -m fleetmesh.acceptance boards --deployment runs/<group>/<item>-deploy-<rev>-<UTC>/deployment.json            # the CORE set (default)
+python -m fleetmesh.acceptance boards --deployment runs/<group>/<item>-deploy-<rev>-<UTC>/deployment.json --full     # every scenario
+python -m fleetmesh.acceptance boards --deployment runs/<group>/<item>-deploy-<rev>-<UTC>/deployment.json --only B01,F21
 ```
 
-Runs over ssh with no root. The deployment file stays under `runs/` (private). Keys: `kind` (`ssh`, or `stand-in` for a loopback orchestration check), `revision` (exact commit on both boards), `port`, `proxy_port`, `bind`, `pi_ip`, `target_ip`, `connect_allowance_ms`, `config` (profile file, a byte-exact copy of the approved profile), `scale` (multiplier for scenario durations), `pins` (grpcio, grpcio-tools, protobuf), `power_mode`, `power_query`, `firewall_readback`, `manifest_sha256`, `dataset` (`manifest`, `sha256`, `observations`), `pi` and `jetson` (`target`, `repo`, `python`, `root`, `workdir`, `key`), optional `archive_sha256` (checked against the stamp), optional `stamp` per board (path of its `REVISION` file), optional `repeats` (per board ID, overrides the defaults) and `warmup_calls` (default 3). No profile value is hardcoded in the driver: deadlines, estimates, limits and `connect_allowance_ms` come from the profile and deployment files.
+Runs over ssh with no root. The deployment file stays in its deploy directory under `runs/` (private). Keys: `kind` (`ssh`, or `stand-in` for a loopback orchestration check), `revision` (exact commit on both boards), `port`, `proxy_port`, `bind`, `pi_ip`, `target_ip`, `connect_allowance_ms`, `config` (profile file, a byte-exact copy of the approved profile), `scale` (multiplier for scenario durations), `pins` (grpcio, grpcio-tools, protobuf), `power_mode`, `power_query`, `firewall_readback`, `manifest_sha256`, `dataset` (`manifest`, `sha256`, `observations`), `pi` and `jetson` (`target`, `repo`, `python`, `root`, `workdir`, `key`), optional `archive_sha256` (checked against the stamp), optional `stamp` per board (path of its `REVISION` file), optional `repeats` (per board ID, overrides the defaults) and `warmup_calls` (default 3). No profile value is hardcoded in the driver: deadlines, estimates, limits and `connect_allowance_ms` come from the profile and deployment files.
 
 - `manifest_sha256` is the helper's model manifest digest (the `model_manifest_sha256` its `run_start` reports). The probe and the F19 manifest step send it as the model identity; without it every probe request is refused `MODEL_NOT_ALLOWED`. Preflight fails if it is missing or differs from what the live helper reports.
 - The dataset must list observation IDs 1, 2 and 3 (schedules and probes use them). The over-pixel image for F19 is not a dataset image: the driver generates a solid-colour JPEG a few pixels over `shared.max_pixels` (`overpixel.jpg` in the run directory, sha256 in `digests.txt` under `test-input/`), ships it to the Pi, and the probe serves it as observation 4 (`--extra-image 4=<path>`).
@@ -149,7 +149,7 @@ No repeat failed and no variance beyond a few milliseconds. Preflight again with
 
 **Failed attempts kept:** `week2-direct-ef30efa-20261127T024300Z` (preflight failed: no REVISION stamp, no git on the Pi), `...T024857Z` (driver crashed on a hung ssh fetch after the missing local scenario directory), `...T025115Z` (preflight failed on the missing local scenario directory).
 
-**Per-value checks of the test-profile package (`runs/week2-t0b-package/package.md`) against the board evidence.** Distances in ms; sources are the four board runs.
+**Per-value checks of the test-profile package (`runs/runtime/method/week2-t0b-package/package.md`) against the board evidence.** Distances in ms; sources are the four board runs.
 
 | Check | Evidence | Result |
 | --- | --- | --- |
@@ -189,7 +189,7 @@ Cleanup: the Jetson helper-port rules were removed (readback shows only the UDP 
 - The owner-approved Q3 test profile package from the Planner (`config`, `scale`, boundary margin, `connect_allowance_ms`, the F21 proxy delay). Nothing is frozen: the values stay test-provisional until approved.
 - The exact revision deployed on both boards, a CUDA helper (approved pins, 25 W) and the isolated link up.
 - The helper-port firewall rule and a readable readback.
-- A private deployment file under `runs/` with `manifest_sha256` and a dataset listing IDs 1 to 3.
+- A private deployment file in a deploy directory under `runs/` with `manifest_sha256` and a dataset listing IDs 1 to 3.
 - F10a and F11 in the core set re-confirm the S0 status codes on Linux.
 
 ## Spec mapping
