@@ -9,7 +9,7 @@
   const EASE = 'cubic-bezier(.65,0,.35,1)';
   const $ = (s, r = document) => r.querySelector(s);
   const stage = $('#stage'), viewport = $('#viewport');
-  let slides = [], results = {}, cur = -1, busy = false, queued = null, curEl = null;
+  let slides = [], results = {}, heldout = {}, cur = -1, busy = false, queued = null, curEl = null;
   const chan = 'BroadcastChannel' in window ? new BroadcastChannel('fleetmesh-deck') : null;
 
   /* ---------- results binding ---------- */
@@ -32,7 +32,7 @@
     const tiles = sim ? '' : [0, 1, 2].map(i => `<rect x="${24 + i * 240}" y="24" width="216" height="100" fill="#F6E0B4" stroke="#662121" stroke-width="3"/><rect x="${40 + i * 240}" y="46" width="90" height="14" fill="#662121" opacity=".5"/><rect x="${40 + i * 240}" y="76" width="140" height="30" fill="#662121" opacity=".8"/>`).join('');
     return `<svg viewBox="0 0 760 560" style="width:100%;height:100%">${tiles}<g fill="none" stroke="#662121" stroke-opacity=".35" stroke-width="3"><path d="M0 250C120 210 240 320 380 270S640 200 760 280"/><path d="M0 420C140 370 300 470 460 420S660 400 760 450"/><path d="M200 ${sim ? 0 : 140}C230 260 170 380 230 560"/></g>${dots}<rect x="0" y="526" width="760" height="34" fill="#662121"/><text x="380" y="551" text-anchor="middle" style="font-family:var(--font-label);font-size:22px;letter-spacing:.08em;fill:#F6E0B4">ILLUSTRATION, NOT DATA</text></svg>`;
   }
-  const ctx = { R, tpl, plain, mockPanel };
+  const ctx = { R, tpl, plain, mockPanel, get H() { return heldout; } };
 
   /* ---------- rendering ---------- */
   function jitter(el, seed) {
@@ -207,8 +207,8 @@
 
   /* ---------- boot ---------- */
   async function boot() {
-    const [sl, rs] = await Promise.all([fetch('slides.json').then(r => r.json()), fetch('data/results.json').then(r => r.json())]);
-    slides = sl.slides; results = rs; window.DECK = { slides, meta: sl.meta, results };
+    const [sl, rs, ho] = await Promise.all([fetch('slides.json').then(r => r.json()), fetch('data/results.json').then(r => r.json()), fetch('data/heldout.json').then(r => r.json())]);
+    slides = sl.slides; results = rs; heldout = ho; window.DECK = { slides, meta: sl.meta, results, heldout };
     addEventListener('resize', fit); fit();
     await (document.fonts && document.fonts.ready);
     if (PRINT) {

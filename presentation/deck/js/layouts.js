@@ -192,6 +192,15 @@
     ${stk('sparkle', 90, 1230, 90, -8, 1800)}
     </div>`;
 
+  /* a native chart from js/charts.js (slide.chart) with the lead text and aside tiles of the bars layout */
+  L.fig = (s, ctx) => `
+    <div class="bars fig dense">
+    ${title(s)}
+    ${s.lead ? `<div class="lead-t a-right" style="--d:300ms">${ctx.tpl(s.lead)}</div>` : ''}
+    <div class="chartbox a-up" style="--d:300ms"><span class="tape"></span>${DeckCharts[s.chart](s, ctx)}</div>
+    ${asideHTML(s.aside || [], ctx, 600)}
+    </div>${stk(s.sticker || 'cat-laptop', s.sticker_w || 115, s.sticker_x || 1790, s.sticker_y || 918, 5, 1500)}${stk('star', 60, 1750, 14, 0, 1500, 'wig')}${tags(s)}`;
+
   /* evidence chips + one-line limit, bottom right of claim slides. Full run IDs live only in the chip tooltips. */
   L.limitLine = (s) => `<div class="limit-line a-fade" style="--d:1400ms">${(s.ev || []).map(e => `<b class="evc" title="${esc(e.id)}">${esc(e.k)}</b>`).join('')}${s.limit ? `<span class="lim"><b>Limit:</b> ${esc(s.limit)}</span>` : ''}</div>`;
   g.DeckLayouts = L;
