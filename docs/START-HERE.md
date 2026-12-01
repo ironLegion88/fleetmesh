@@ -19,7 +19,7 @@ The work is organised in blocks ([master plan](master-plan.md)); the older Week 
 | E Models, quality and workload realism | Planned. |
 | F Single-pair extensions | Planned: Wi-Fi (access point), AP-less link (peer-to-peer, later), TensorRT, MAXN, stricter COCO scoring, thermal correlation. |
 | G Evidence, reproducibility, documentation | In progress; the complete name refactor is the very last item. |
-| H Deliverables | Parked: the report and deck are folded only on request; the monitoring view is on hold until everything else is done. |
+| H Deliverables | Report and deck folded from the board results (2026-12-01, issue #15); later updates only on request. The monitoring view is on hold until everything else is done. |
 | I Beyond Checkpoint 1 | Recorded, not scheduled. |
 
 Headline so far (MEASURED, one hardware pair, 8 offers/s, 250 ms deadline, wired link): local-only B0 had the highest timely-useful rate; every borrowing policy cost the foreground tail and slack; the foreground never missed a job; foreground-informed B4 kept the tail close to B0 by borrowing little. Where borrowing starts to pay, and where lending starts to cause real misses, has not been found yet: that is the purpose of D3 to D5.
@@ -117,7 +117,7 @@ Quote a test count only from a fresh run. Before changing `profiling.py` or `pro
 
 ## Parked and on hold
 
-The report and deck fold (only on request; they live on the unmerged `feat/presentation` branch, which predates the board results); the monitoring view of the real runtime (after everything else); Block I directions (including peer-to-peer topologies without access points; the single-pair AP-less link is F.6, later than the Wi-Fi level); the complete name refactor (last).
+Later updates to the report and deck (only on request); the monitoring view of the real runtime (after everything else); Block I directions (including peer-to-peer topologies without access points; the single-pair AP-less link is F.6, later than the Wi-Fi level); the complete name refactor (last).
 
 ## Reading order
 

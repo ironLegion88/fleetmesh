@@ -135,7 +135,7 @@ Board access uses the `fm-jetson` and `fm-pi` ssh aliases with the Windows OpenS
 ## Branches and worktrees
 
 - `main` is the only long-lived branch; there is no `develop`. Work on `feat/<issue#>-<topic>`, `fix/<issue#>-<topic>`, `docs/...` or `chore/...`, one issue per branch, and merge by PR with a merge commit on GitHub when the maintainer says so. Never commit to or merge locally into `main`.
-- `feat/presentation` (deck, dashboard, simulation view, report) is unmerged on purpose and predates the board results. Do not merge it. It lives in the sibling worktree `../fleetmesh-wt-presentation`.
+- `feat/presentation` (deck, dashboard, simulation view, report) carries the folded report and deck (issue #15). It lives in the sibling worktree `../fleetmesh-wt-presentation` until it is merged; do not check it out a second time.
 - Add a worktree with `git worktree add ../fleetmesh-wt-<topic> <branch>`; remove it with `git worktree remove` once the branch is merged. Never edit a branch from a checkout that has another branch checked out.
 - Commit rules (Conventional Commits, voice, no attribution) are in `AGENTS.md`.
 
