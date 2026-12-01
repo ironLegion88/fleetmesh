@@ -40,28 +40,32 @@ def arrow(ax, p, q, text=None, style="-|>", ls="-"):
 
 
 def architecture():
-    fig, ax = plt.subplots(figsize=(7.2, 3.9))
+    fig, ax = plt.subplots(figsize=(9.0, 5.1))
     ax.set_xlim(0, 1); ax.set_ylim(0, 1); ax.axis("off")
-    ax.add_patch(FancyBboxPatch((0.01, 0.06), 0.43, 0.90, boxstyle="round,pad=0.005,rounding_size=0.02", fc="#f3f6fa", ec=BLUE, lw=1.3))
-    ax.add_patch(FancyBboxPatch((0.56, 0.06), 0.43, 0.90, boxstyle="round,pad=0.005,rounding_size=0.02", fc="#f7f5ee", ec=GOLD, lw=1.3))
-    ax.text(0.225, 0.925, "Raspberry Pi 5 (8 GB): requester", ha="center", fontsize=9, fontweight="bold", color=BLUE)
-    ax.text(0.775, 0.925, "Jetson Orin Nano (8 GB): helper", ha="center", fontsize=9, fontweight="bold", color=GOLD)
-    box(ax, 0.04, 0.74, 0.37, 0.10, "COCO replay, scheduled releases")
-    box(ax, 0.04, 0.57, 0.37, 0.10, "Placement and deadline budget")
-    box(ax, 0.04, 0.37, 0.17, 0.12, "Bounded FIFO,\nlocal ONNX worker")
-    box(ax, 0.24, 0.37, 0.17, 0.12, "gRPC client")
-    box(ax, 0.04, 0.15, 0.37, 0.12, "Validate, commit one outcome\n(strictly before C)")
-    box(ax, 0.59, 0.74, 0.37, 0.10, "gRPC Infer endpoint", ec=GOLD)
-    box(ax, 0.59, 0.54, 0.37, 0.12, "Identity, admission, dedup\n(refusal, attach, replay)", ec=GOLD)
-    box(ax, 0.59, 0.37, 0.37, 0.10, "Bounded FIFO, borrowed worker", ec=GOLD)
-    box(ax, 0.59, 0.15, 0.37, 0.12, "Independent foreground stream\nand monitor (own deadlines)", ec=GOLD)
-    arrow(ax, (0.225, 0.74), (0.225, 0.67)); arrow(ax, (0.12, 0.57), (0.12, 0.49)); arrow(ax, (0.33, 0.57), (0.33, 0.49))
-    arrow(ax, (0.12, 0.37), (0.12, 0.27)); arrow(ax, (0.33, 0.37), (0.33, 0.27))
-    arrow(ax, (0.41, 0.45), (0.59, 0.79), "Infer, isolated\nEthernet")
-    arrow(ax, (0.59, 0.76), (0.41, 0.40), None, ls="--")
-    arrow(ax, (0.775, 0.74), (0.775, 0.66)); arrow(ax, (0.775, 0.54), (0.775, 0.47))
-    arrow(ax, (0.90, 0.27), (0.90, 0.54), None, style="->", ls=":")
-    ax.text(0.5, 0.01, "dashed: result or structured error; dotted: foreground state feeds admission", ha="center", fontsize=7, color=MUTE)
+    PLC, LOC, REM, ADM, FG = "#dce8f5", "#e2f0d9", "#fde9d0", "#f6e3a8", "#f3d6d3"
+    ax.add_patch(FancyBboxPatch((0.01, 0.10), 0.43, 0.86, boxstyle="round,pad=0.005,rounding_size=0.02", fc="#f6f8fb", ec=BLUE, lw=1.4))
+    ax.add_patch(FancyBboxPatch((0.56, 0.10), 0.43, 0.86, boxstyle="round,pad=0.005,rounding_size=0.02", fc="#faf8f0", ec=GOLD, lw=1.4))
+    ax.text(0.225, 0.925, "Raspberry Pi 5 (8 GB): requester", ha="center", fontsize=11, fontweight="bold", color=BLUE)
+    ax.text(0.775, 0.925, "Jetson Orin Nano (8 GB): helper", ha="center", fontsize=11, fontweight="bold", color=GOLD)
+    def bx(x, y, w, h, t, fc, ec):
+        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.01,rounding_size=0.015", fc=fc, ec=ec, lw=1.3))
+        ax.text(x + w / 2, y + h / 2, t, ha="center", va="center", fontsize=9.5, color=INK)
+    bx(0.04, 0.76, 0.37, 0.09, "COCO replay, scheduled releases", "#ffffff", BLUE)
+    bx(0.04, 0.58, 0.37, 0.10, "PLACEMENT DECISION\nroute estimate and deadline budget", PLC, BLUE)
+    bx(0.04, 0.38, 0.17, 0.13, "LOCAL PATH\nbounded FIFO,\nlocal ONNX worker", LOC, "#548235")
+    bx(0.24, 0.38, 0.17, 0.13, "REMOTE PATH\ngRPC client", REM, "#C55A11")
+    bx(0.04, 0.17, 0.37, 0.12, "Validate; record one terminal outcome;\ncommit at most one valid result before C", "#ffffff", BLUE)
+    bx(0.59, 0.76, 0.37, 0.09, "gRPC Infer endpoint", "#ffffff", GOLD)
+    bx(0.59, 0.56, 0.37, 0.12, "ADMISSION DECISION\nidentity, dedup, refuse / attach / replay", ADM, GOLD)
+    bx(0.59, 0.38, 0.37, 0.10, "Bounded FIFO, borrowed worker", REM, "#C55A11")
+    bx(0.59, 0.17, 0.37, 0.12, "INDEPENDENT FOREGROUND PROCESS\nown stream, own deadlines", FG, "#9C2F27")
+    arrow(ax, (0.225, 0.76), (0.225, 0.68)); arrow(ax, (0.12, 0.58), (0.12, 0.51)); arrow(ax, (0.33, 0.58), (0.33, 0.51))
+    arrow(ax, (0.12, 0.38), (0.12, 0.29)); arrow(ax, (0.33, 0.38), (0.33, 0.29))
+    arrow(ax, (0.41, 0.45), (0.59, 0.80), "Infer over\nisolated Ethernet")
+    arrow(ax, (0.59, 0.77), (0.41, 0.41), None, ls="--")
+    arrow(ax, (0.775, 0.76), (0.775, 0.68)); arrow(ax, (0.775, 0.56), (0.775, 0.48))
+    arrow(ax, (0.92, 0.29), (0.92, 0.56), None, style="->", ls=":")
+    ax.text(0.5, 0.04, "solid: request path   dashed: result or structured error   dotted: foreground state informs admission", ha="center", fontsize=8.5, color=MUTE)
     save(fig, "fig-architecture", svg=True)
 
 
@@ -81,16 +85,31 @@ def timeline():
 
 def profiles(d):
     rows = d["profiles"]
+    X = json.loads((HERE / "data-characterisation-extra.json").read_text(encoding="utf-8"))
     lab = [f'{r["board"]} {r["model"]}, {r["provider"].split(" ")[0]}, {r["threads"]} thr' for r in rows]
     col = [("#9a9a9a" if r["provider"].startswith("CPU") else "#0072B2") for r in rows]
-    fig, ax = plt.subplots(figsize=(7.2, 3.3)); y = list(range(len(rows)))
+    fig, (ax, ax2) = plt.subplots(1, 2, figsize=(9.2, 3.5), gridspec_kw={"width_ratios": [1.25, 1]})
+    y = list(range(len(rows)))
     ax.barh(y, [r["p50"] for r in rows], color=col, height=0.55)
     ax.errorbar([r["p50"] for r in rows], y, xerr=[[0] * len(rows), [r["p95"] - r["p50"] for r in rows]], fmt="none", ecolor=INK, capsize=2.5, lw=1)
     for i, r in enumerate(rows):
         ax.text(r["p95"] + 8, i, f'{r["p50"]:.1f}  (p95 {r["p95"]:.1f})', va="center", fontsize=7.5)
-    ax.set_yticks(y); ax.set_yticklabels(lab, fontsize=7.5); ax.invert_yaxis(); ax.set_xlim(0, 540)
-    ax.set_xlabel("Warm service time per image (ms); bar = p50, whisker = p95")
+    ax.set_yticks(y); ax.set_yticklabels(lab, fontsize=7.5); ax.invert_yaxis(); ax.set_xlim(0, 560)
+    ax.set_xlabel("Warm service time per image (ms); bar = p50, whisker = p95", fontsize=8)
     ax.grid(axis="x", color="#e5e5e5"); ax.set_axisbelow(True)
+    keys = [("Pi Tiny CPU 4t", "Pi Tiny" + chr(10) + "CPU, 4 thr"), ("Jetson Tiny CPU 6t", "Jetson Tiny" + chr(10) + "CPU, 6 thr"), ("Jetson Tiny CUDA 1t", "Jetson Tiny" + chr(10) + "CUDA, 1 thr")]
+    stages = [("decode", "decode", "#c9c9c9"), ("preprocess", "preprocess", "#e0b24b"), ("onnx", "ONNX model", "#0072B2"), ("postprocess", "postprocess", "#CC79A7")]
+    left = [0] * len(keys)
+    for st, nm, c in stages:
+        vals = [X["stages"][k][st]["mean"] for k, _ in keys]
+        ax2.barh(range(len(keys)), vals, left=left, color=c, height=0.55, label=nm, edgecolor="white", lw=0.6)
+        left = [l + v for l, v in zip(left, vals)]
+    for i, k in enumerate(keys):
+        ax2.text(left[i] + 2, i, f'{left[i]:.1f} ms', va="center", fontsize=8)
+    ax2.set_yticks(range(len(keys))); ax2.set_yticklabels([k[1] for k in keys], fontsize=8); ax2.invert_yaxis(); ax2.set_xlim(0, 135)
+    ax2.set_xlabel("Mean service time by stage (ms); stages sum to the mean", fontsize=8)
+    ax2.legend(fontsize=7.5, frameon=False, loc="lower right"); ax2.grid(axis="x", color="#e5e5e5"); ax2.set_axisbelow(True)
+    fig.tight_layout()
     save(fig, "fig-profiles")
 
 
@@ -109,18 +128,25 @@ def clockfig(d):
 
 def loadfig(d):
     L = d["load"]
-    fig, ax = plt.subplots(figsize=(6.4, 3.4))
+    X = json.loads((HERE / "data-characterisation-extra.json").read_text(encoding="utf-8"))
+    fig, ax = plt.subplots(figsize=(7.6, 3.9))
     xs = [s["offered_per_s"] for s in L["ramp"]]; ys = [s["success_per_s"] for s in L["ramp"]]
-    sw = L["sweep"]
-    mx = max(xs + [s["offered_per_s"] for s in sw] + [1])
+    mx = max(xs + [1])
+    ax.axvspan(0, 16.2, color="#009E73", alpha=0.10)
+    ax.text(8.1, mx * 0.93, "near-lossless" + chr(10) + "(99.9% success at 16.1/s)", ha="center", va="top", fontsize=8, color="#006b4f")
+    ax.axvspan(16.2, 20.0, color="#D55E00", alpha=0.14)
+    ax.text(18.1, mx * 0.97, "knee" + chr(10) + "16-20/s", ha="center", va="top", fontsize=8, color="#a84300", fontweight="bold")
     ax.plot([0, mx], [0, mx], color="#bbbbbb", lw=1, ls="--")
-    ax.text(mx * 0.5, mx * 0.5 + 2.5, "success = offered", fontsize=7.5, color=MUTE, rotation=33)
-    ax.plot(xs, ys, "o-", color="#0072B2", lw=1.3, ms=4, label="Ramp, 30 s steps")
-    if sw:
-        ax.plot([s["offered_per_s"] for s in sw], [s["success_per_s"] for s in sw], "s", mfc="white", mec=RED, ms=5,
-                label="Sweep trials (21), 60 s")
-    ax.set_xlabel("Offered rate (requests/s)"); ax.set_ylabel("Successful responses/s")
-    ax.grid(color="#eeeeee"); ax.set_axisbelow(True); ax.legend(frameon=False, fontsize=7.5, loc="upper left")
+    ax.text(mx * 0.62, mx * 0.62 + 2.0, "success = offered", fontsize=7.5, color=MUTE, rotation=33)
+    ax.plot(xs, ys, "o-", color="#0072B2", lw=1.3, ms=4, label="Ramp, 30 s steps (12 rates)")
+    first = True
+    for st in X["load_sweep"]:
+        for v in st["ok_per_s"]:
+            ax.plot(st["offered_per_s"], v, "s", mfc="white", mec=RED, ms=5, label="Sweep trials (21 of 60 s; three blocks)" if first else None)
+            first = False
+    ax.set_xlabel("Offered rate (requests/s)"); ax.set_ylabel("Successful (OK) responses/s")
+    ax.grid(color="#eeeeee"); ax.set_axisbelow(True); ax.legend(frameon=False, fontsize=7.5, loc="upper right", bbox_to_anchor=(1.0, 0.45))
+    ax.text(0.99, 0.02, "first-stage helper: one worker, no waiting room", transform=ax.transAxes, ha="right", fontsize=7.5, color=MUTE)
     save(fig, "fig-load")
 
 
@@ -134,11 +160,8 @@ def simfigs(d):
             vals = [S[s]["comparison"][p][key] * scale for s in order]
             ax.bar([i + (j - 2.5) * w for i in range(len(order))], vals, width=w * 0.92, color=POL[p], label=p, edgecolor="white", lw=0.4)
         ax.set_xticks(range(len(order))); ax.set_xticklabels(order, fontsize=8)
-        if key.startswith("fg"):
-            ax.scatter([0.0], [0.0], marker="D", s=46, color="white", edgecolor=INK, lw=1.4, zorder=5, clip_on=False)
-            ax.annotate("measured 0.0 pp (paired runs, light load)", (0.0, 0.0), xytext=(-0.5, 0.30 * ax.get_ylim()[1]),
-                        fontsize=7, arrowprops=dict(arrowstyle="-", color=MUTE, lw=0.8))
         ax.set_ylabel(ylab); ax.grid(axis="y", color="#eeeeee"); ax.set_axisbelow(True)
+        ax.text(0.995, -0.16, "SIMULATED, assumed shared-FIFO contention", transform=ax.transAxes, ha="right", va="top", fontsize=7, color=MUTE)
         ax.legend(ncol=6, frameon=False, fontsize=8, loc="lower center", bbox_to_anchor=(0.5, 1.0))
         save(fig, fname)
 
@@ -224,8 +247,7 @@ def tradeoff(d):
         ax.scatter(x, y, s=55, color=POL[p], edgecolor=INK, lw=0.6, zorder=3)
         ax.annotate(p, (x, y), xytext={"B4": (-14, 5), "B3": (5, -10)}.get(p, (5, 4)), textcoords="offset points", fontsize=8)
     ax.set_xlabel("Foreground miss-rate change (pp); lower is better"); ax.set_ylabel("Timely useful rate (%); higher is better")
-    ax.axvline(0, color=INK, lw=0.9, ls=":")
-    ax.text(0.8, ax.get_ylim()[0] + 4, "dotted line: measured 0.0 pp at light load", fontsize=6.5, color=MUTE)
+    ax.text(0.99, 0.03, "SIMULATED, assumed shared-FIFO contention", transform=ax.transAxes, ha="right", va="bottom", fontsize=6.5, color=MUTE)
     ax.grid(color="#eeeeee"); ax.set_axisbelow(True)
     save(fig, "fig-sim-tradeoff")
 
