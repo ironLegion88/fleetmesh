@@ -484,7 +484,7 @@
     },
     {
      "big": "",
-     "t": "Requester view, MAIN: B1, B2 and B5 had a median response of about 72 ms vs 137 ms for B0 (which queues on the Pi) and ran 0 to 7 local inferences per arm vs 240, but their p99 and minimum slack were worse than B0's."
+     "t": "B1, B2 and B5 reduced median committed-result latency to about 72 ms from B0's 137 ms and ran 0–7 local inferences per arm rather than 240. B2 and B5 had worse p99 and minimum slack; B1 had fewer timely completions."
     }
    ],
    "tags": [
@@ -585,15 +585,15 @@
    "aside": [
     {
      "big": "126 / 129",
-     "t": "requests not committed in time fell within the first 17 offers of an arm (54 policy-treatment arms, 12,960 offers)"
+     "t": "requests not committed in time fell in the first 17 offers of an arm (54 policy-treatment arms)"
     },
     {
      "big": "",
-     "t": "99.0% of offers were committed in time (98.9% in the 48 non-B0 arms). Most useful-rate deficits are associated with the helper initialization transient."
+     "t": "99.0% of 12,960 offers were committed (98.9% in the 48 non-B0 arms); most useful-rate deficits track initialization."
     },
     {
      "big": "",
-     "t": "The foreground process initializes independently. Post hoc, skipping offers before the helper's first inference puts 13 of 16 arms at B0's rate; the whole-run result stays primary."
+     "t": "The foreground process initializes independently. Post hoc, excluding offers before the helper's first completed inference brings 13 of 16 non-B0 policy–regime combinations to B0's useful rate on matched observations. The whole-run result remains primary."
     }
    ],
    "tags": [
@@ -657,7 +657,7 @@
    "layout": "fig",
    "chart": "race",
    "title": "At the|Deadline|Boundary",
-   "lead": "Three initial B2/B5 attempts triggered the trace checker. Their helper replies were recorded around the client's timeout boundary, a pattern consistent with a race.",
+   "lead": "Three initial B2/B5 attempts triggered the trace checker. The helper logged replies close to its own waiter deadline, but the requester timed out without observing them — a pattern consistent with a deadline-boundary race.",
    "aside": [
     {
      "big": "1.4",
@@ -736,7 +736,7 @@
    "cards": [
     {
      "h": "Capacity and latency",
-     "t": "Faster inference did not improve timely usefulness when local capacity was sufficient. The separate prototype illustrates how offloading can help when local execution falls behind."
+     "t": "Borrowing roughly halved median requester latency and reduced local inference work, but did not improve timely usefulness when local capacity was sufficient."
     },
     {
      "h": "The cost is margin",
@@ -760,7 +760,7 @@
     }
    ],
    "tags": [],
-   "notes": "[0:40, 13:20-14:00, max 108 words] What does it add up to? First, faster inference did not improve timely usefulness where local capacity was sufficient. Second, the cost to the lender is margin: no foreground deadline missed, but less slack and a longer tail. Third, timing matters: B4 reduced interference in MAIN, but in HEAVY the schedule alignment kept it from borrowing at all. Fourth, parallel fallback maintained about 93 percent usefulness where sequential fallback fell to 47. Fifth, measure warm: initialization affected early requests. And a contract simple enough to check made all of these findings possible."
+   "notes": "[0:40, 13:20-14:00, max 108 words] What does it add up to? First, borrowing roughly halved median requester latency and reduced local inference work, but did not improve timely usefulness where local capacity was sufficient. Second, the cost to the lender is margin: no foreground deadline missed, but less slack and a longer tail. Third, timing matters: B4 reduced interference in MAIN, but in HEAVY the schedule alignment kept it from borrowing at all. Fourth, parallel fallback maintained about 93 percent usefulness where sequential fallback fell to 47. Fifth, measure warm: initialization affected early requests. And a contract simple enough to check made all of these findings possible."
   },
   {
    "id": "limits",

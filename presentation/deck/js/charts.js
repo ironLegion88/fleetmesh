@@ -142,7 +142,7 @@
     pts.forEach(p => { o += `<circle cx="${p[0]}" cy="${p[1]}" r="7" fill="${M}"/>`; });
     ks.forEach(k => { if (k % 2 === 0) o += T(kx(k), yb + 36, k, { st: 'font-size:25px' }); });
     o += axes(rx0, rx1, ry0 - 10, ry1) + T((rx0 + rx1) / 2, yb + 82, 'offer index', { st: 'font-size:26px' });
-    o += `<g class="a-pop" style="--d:1500ms">${T(kx(6.4), 188, 'first inference of the', { a: 'start', st: 'font-size:22px' })}${T(kx(6.4), 216, 'new helper: 748 to 808 ms', { a: 'start', st: 'font-size:22px' })}</g>`;
+    o += `<g class="a-pop" style="--d:1500ms">${T(rx1 - 8, 168, 'first inference of', { a: 'end', st: 'font-size:22px' })}${T(rx1 - 8, 196, 'the new helper:', { a: 'end', st: 'font-size:22px' })}${T(rx1 - 8, 224, '748 to 808 ms', { a: 'end', st: 'font-size:22px' })}</g>`;
     return svg(o, 1250, 560);
   };
 
