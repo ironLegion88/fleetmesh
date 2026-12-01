@@ -1,0 +1,573 @@
+{
+ "about": "Held-out comparison of B0 to B5 (240 offers per arm, three blocks, two foreground conditions) and the policy-level fault runs. Values are means over blocks with min and max. Derived from the retained traces by report/refresh_heldout.py.",
+ "arms": {
+  "HEAVY": {
+   "B0": {
+    "timely_useful_rate_pp": {
+     "mean": 93.75,
+     "min": 92.92,
+     "max": 94.17
+    },
+    "p99_delta_ms": {
+     "mean": 0.35,
+     "min": 0.13,
+     "max": 0.55
+    },
+    "min_slack_treatment_ms": {
+     "mean": 46.19,
+     "min": 45.48,
+     "max": 46.96
+    },
+    "admission_pct": null,
+    "borrowed_ms_per_s": 0.0,
+    "fallback_pct": 0.0
+   },
+   "B1": {
+    "timely_useful_rate_pp": {
+     "mean": 91.25,
+     "min": 90.42,
+     "max": 91.67
+    },
+    "p99_delta_ms": {
+     "mean": 7.29,
+     "min": 5.98,
+     "max": 8.1
+    },
+    "min_slack_treatment_ms": {
+     "mean": 43.19,
+     "min": 43.11,
+     "max": 43.28
+    },
+    "admission_pct": 100.0,
+    "borrowed_ms_per_s": 368.7,
+    "fallback_pct": 0.0
+   },
+   "B2": {
+    "timely_useful_rate_pp": {
+     "mean": 92.5,
+     "min": 91.67,
+     "max": 92.92
+    },
+    "p99_delta_ms": {
+     "mean": 8.33,
+     "min": 6.8,
+     "max": 9.97
+    },
+    "min_slack_treatment_ms": {
+     "mean": 40.38,
+     "min": 38.65,
+     "max": 42.05
+    },
+    "admission_pct": 100.0,
+    "borrowed_ms_per_s": 369.7,
+    "fallback_pct": 1.4
+   },
+   "B3-A100": {
+    "timely_useful_rate_pp": {
+     "mean": 93.33,
+     "min": 92.5,
+     "max": 93.75
+    },
+    "p99_delta_ms": {
+     "mean": 6.19,
+     "min": 2.65,
+     "max": 8.05
+    },
+    "min_slack_treatment_ms": {
+     "mean": 40.33,
+     "min": 37.99,
+     "max": 41.64
+    },
+    "admission_pct": 20.4,
+    "borrowed_ms_per_s": 71.3,
+    "fallback_pct": 50.0
+   },
+   "B3-A200": {
+    "timely_useful_rate_pp": {
+     "mean": 93.19,
+     "min": 92.08,
+     "max": 93.75
+    },
+    "p99_delta_ms": {
+     "mean": 9.94,
+     "min": 9.32,
+     "max": 10.54
+    },
+    "min_slack_treatment_ms": {
+     "mean": 39.0,
+     "min": 35.97,
+     "max": 40.59
+    },
+    "admission_pct": 40.1,
+    "borrowed_ms_per_s": 144.4,
+    "fallback_pct": 47.8
+   },
+   "B3-A400": {
+    "timely_useful_rate_pp": {
+     "mean": 92.92,
+     "min": 92.08,
+     "max": 93.33
+    },
+    "p99_delta_ms": {
+     "mean": 11.74,
+     "min": 11.24,
+     "max": 12.14
+    },
+    "min_slack_treatment_ms": {
+     "mean": 35.94,
+     "min": 30.28,
+     "max": 39.6
+    },
+    "admission_pct": 79.3,
+    "borrowed_ms_per_s": 295.4,
+    "fallback_pct": 20.4
+   },
+   "B4": {
+    "timely_useful_rate_pp": {
+     "mean": 93.33,
+     "min": 92.5,
+     "max": 93.75
+    },
+    "p99_delta_ms": {
+     "mean": 0.09,
+     "min": -0.23,
+     "max": 0.65
+    },
+    "min_slack_treatment_ms": {
+     "mean": 49.93,
+     "min": 49.01,
+     "max": 51.23
+    },
+    "admission_pct": 0.0,
+    "borrowed_ms_per_s": 0.0,
+    "fallback_pct": 50.0
+   },
+   "B4-onnx": {
+    "timely_useful_rate_pp": {
+     "mean": 92.5,
+     "min": 91.67,
+     "max": 92.92
+    },
+    "p99_delta_ms": {
+     "mean": 11.5,
+     "min": 10.81,
+     "max": 12.37
+    },
+    "min_slack_treatment_ms": {
+     "mean": 38.31,
+     "min": 36.53,
+     "max": 39.67
+    },
+    "admission_pct": 49.4,
+    "borrowed_ms_per_s": 219.1,
+    "fallback_pct": 50.0
+   },
+   "B5": {
+    "timely_useful_rate_pp": {
+     "mean": 92.5,
+     "min": 91.67,
+     "max": 92.92
+    },
+    "p99_delta_ms": {
+     "mean": 8.13,
+     "min": 7.21,
+     "max": 9.42
+    },
+    "min_slack_treatment_ms": {
+     "mean": 39.92,
+     "min": 35.62,
+     "max": 42.95
+    },
+    "admission_pct": 100.0,
+    "borrowed_ms_per_s": 369.2,
+    "fallback_pct": 1.4
+   }
+  },
+  "MAIN": {
+   "B0": {
+    "timely_useful_rate_pp": {
+     "mean": 93.75,
+     "min": 92.92,
+     "max": 94.17
+    },
+    "p99_delta_ms": {
+     "mean": -0.01,
+     "min": -0.11,
+     "max": 0.05
+    },
+    "min_slack_treatment_ms": {
+     "mean": 47.42,
+     "min": 45.87,
+     "max": 49.04
+    },
+    "admission_pct": null,
+    "borrowed_ms_per_s": 0.0,
+    "fallback_pct": 0.0
+   },
+   "B1": {
+    "timely_useful_rate_pp": {
+     "mean": 91.25,
+     "min": 90.42,
+     "max": 91.67
+    },
+    "p99_delta_ms": {
+     "mean": 13.83,
+     "min": 13.14,
+     "max": 14.53
+    },
+    "min_slack_treatment_ms": {
+     "mean": 33.86,
+     "min": 33.16,
+     "max": 34.39
+    },
+    "admission_pct": 100.0,
+    "borrowed_ms_per_s": 370.6,
+    "fallback_pct": 0.0
+   },
+   "B2": {
+    "timely_useful_rate_pp": {
+     "mean": 92.36,
+     "min": 91.25,
+     "max": 92.92
+    },
+    "p99_delta_ms": {
+     "mean": 13.94,
+     "min": 13.35,
+     "max": 14.72
+    },
+    "min_slack_treatment_ms": {
+     "mean": 32.15,
+     "min": 30.98,
+     "max": 33.33
+    },
+    "admission_pct": 100.0,
+    "borrowed_ms_per_s": 370.6,
+    "fallback_pct": 2.4
+   },
+   "B3-A100": {
+    "timely_useful_rate_pp": {
+     "mean": 93.19,
+     "min": 92.5,
+     "max": 93.75
+    },
+    "p99_delta_ms": {
+     "mean": 6.34,
+     "min": 3.92,
+     "max": 8.75
+    },
+    "min_slack_treatment_ms": {
+     "mean": 37.69,
+     "min": 36.05,
+     "max": 39.4
+    },
+    "admission_pct": 19.6,
+    "borrowed_ms_per_s": 72.0,
+    "fallback_pct": 50.0
+   },
+   "B3-A200": {
+    "timely_useful_rate_pp": {
+     "mean": 93.33,
+     "min": 92.5,
+     "max": 93.75
+    },
+    "p99_delta_ms": {
+     "mean": 11.09,
+     "min": 9.38,
+     "max": 13.25
+    },
+    "min_slack_treatment_ms": {
+     "mean": 34.82,
+     "min": 33.51,
+     "max": 35.87
+    },
+    "admission_pct": 42.7,
+    "borrowed_ms_per_s": 145.4,
+    "fallback_pct": 44.6
+   },
+   "B3-A400": {
+    "timely_useful_rate_pp": {
+     "mean": 93.06,
+     "min": 92.5,
+     "max": 93.33
+    },
+    "p99_delta_ms": {
+     "mean": 11.88,
+     "min": 8.7,
+     "max": 13.48
+    },
+    "min_slack_treatment_ms": {
+     "mean": 35.89,
+     "min": 34.93,
+     "max": 37.79
+    },
+    "admission_pct": 76.8,
+    "borrowed_ms_per_s": 288.7,
+    "fallback_pct": 23.8
+   },
+   "B4": {
+    "timely_useful_rate_pp": {
+     "mean": 92.36,
+     "min": 91.67,
+     "max": 92.92
+    },
+    "p99_delta_ms": {
+     "mean": 0.35,
+     "min": 0.17,
+     "max": 0.51
+    },
+    "min_slack_treatment_ms": {
+     "mean": 47.96,
+     "min": 46.09,
+     "max": 49.86
+    },
+    "admission_pct": 35.7,
+    "borrowed_ms_per_s": 115.6,
+    "fallback_pct": 47.8
+   },
+   "B4-onnx": {
+    "timely_useful_rate_pp": {
+     "mean": 92.78,
+     "min": 92.08,
+     "max": 93.33
+    },
+    "p99_delta_ms": {
+     "mean": 11.52,
+     "min": 9.71,
+     "max": 12.61
+    },
+    "min_slack_treatment_ms": {
+     "mean": 33.52,
+     "min": 32.14,
+     "max": 35.99
+    },
+    "admission_pct": 54.4,
+    "borrowed_ms_per_s": 200.3,
+    "fallback_pct": 41.5
+   },
+   "B5": {
+    "timely_useful_rate_pp": {
+     "mean": 92.36,
+     "min": 91.67,
+     "max": 92.92
+    },
+    "p99_delta_ms": {
+     "mean": 13.45,
+     "min": 12.34,
+     "max": 15.13
+    },
+    "min_slack_treatment_ms": {
+     "mean": 33.62,
+     "min": 33.08,
+     "max": 33.93
+    },
+    "admission_pct": 100.0,
+    "borrowed_ms_per_s": 369.4,
+    "fallback_pct": 2.4
+   }
+  }
+ },
+ "predicted_vs_measured": [
+  {
+   "arm": "B4",
+   "condition": "MAIN",
+   "predicted_pct": 38.4,
+   "measured_pct": 35.7
+  },
+  {
+   "arm": "B4-onnx",
+   "condition": "MAIN",
+   "predicted_pct": 86.8,
+   "measured_pct": 54.4
+  },
+  {
+   "arm": "B4",
+   "condition": "HEAVY",
+   "predicted_pct": 11.2,
+   "measured_pct": 0.0
+  },
+  {
+   "arm": "B4-onnx",
+   "condition": "HEAVY",
+   "predicted_pct": 92.1,
+   "measured_pct": 49.4
+  }
+ ],
+ "cold_start": {
+  "arms": 54,
+  "lost_total": 128,
+  "lost_by_offer_index": {
+   "0": 17,
+   "1": 40,
+   "2": 13,
+   "3": 17,
+   "4": 9,
+   "5": 18,
+   "8": 3,
+   "12": 1,
+   "14": 4,
+   "16": 3,
+   "19": 1,
+   "43": 1,
+   "75": 1
+  },
+  "b1_latency_ms_by_offer_index": {
+   "0": 253.6,
+   "1": 253.1,
+   "2": 253.0,
+   "3": 252.9,
+   "4": 253.3,
+   "5": 253.3,
+   "6": 87.0,
+   "7": 111.6,
+   "8": 47.0,
+   "9": 75.4,
+   "10": 54.6,
+   "11": 85.8
+  }
+ },
+ "e4": [
+  {
+   "case": "DIS",
+   "policy": "B1",
+   "useful_pct": 0
+  },
+  {
+   "case": "DIS",
+   "policy": "B5",
+   "useful_pct": 89.6
+  },
+  {
+   "case": "DIS",
+   "policy": "par-nano-wr",
+   "useful_pct": 93.3
+  },
+  {
+   "case": "DIS",
+   "policy": "seq-nano",
+   "useful_pct": 93.3
+  },
+  {
+   "case": "EXP",
+   "policy": "B1",
+   "useful_pct": 0
+  },
+  {
+   "case": "EXP",
+   "policy": "B5",
+   "useful_pct": 46.2
+  },
+  {
+   "case": "EXP",
+   "policy": "par-nano-wr",
+   "useful_pct": 93.3
+  },
+  {
+   "case": "EXP",
+   "policy": "seq-nano",
+   "useful_pct": 47.5
+  },
+  {
+   "case": "NOM",
+   "policy": "par-nano-wr",
+   "useful_pct": 94.2
+  },
+  {
+   "case": "NOM",
+   "policy": "seq-nano",
+   "useful_pct": 92.9
+  },
+  {
+   "case": "OVL",
+   "policy": "B1",
+   "useful_pct": 45.0
+  },
+  {
+   "case": "OVL",
+   "policy": "B5",
+   "useful_pct": 93.8
+  },
+  {
+   "case": "OVL",
+   "policy": "par-nano-wr",
+   "useful_pct": 92.9
+  },
+  {
+   "case": "OVL",
+   "policy": "seq-nano",
+   "useful_pct": 92.5
+  },
+  {
+   "case": "TMO",
+   "policy": "B1",
+   "useful_pct": 0
+  },
+  {
+   "case": "TMO",
+   "policy": "par-nano-wr",
+   "useful_pct": 93.3
+  },
+  {
+   "case": "TMO",
+   "policy": "seq-nano",
+   "useful_pct": 47.1
+  },
+  {
+   "case": "UNA",
+   "policy": "B1",
+   "useful_pct": 0
+  },
+  {
+   "case": "UNA",
+   "policy": "par-nano-wr",
+   "useful_pct": 93.3
+  },
+  {
+   "case": "UNA",
+   "policy": "seq-nano",
+   "useful_pct": 47.1
+  }
+ ],
+ "paired": {
+  "labels": [
+   "8/s, 100 ms fg, steady",
+   "8/s, 100 ms fg, variable",
+   "16/s, 100 ms fg, steady",
+   "16/s, 100 ms fg, variable",
+   "8/s, 50 ms fg, steady",
+   "8/s, 50 ms fg, variable"
+  ],
+  "p95_alone_ms": [
+   51.1,
+   51.4,
+   50.7,
+   51.3,
+   44.1,
+   57.3
+  ],
+  "p95_shared_ms": [
+   58.9,
+   57.8,
+   52.3,
+   52.9,
+   47.5,
+   59.4
+  ],
+  "overlap_pct": [
+   38,
+   42,
+   37,
+   41,
+   63,
+   67
+  ],
+  "deadline_ms": 100
+ },
+ "sim_city_rush_hour_fg_pp": {
+  "B0": 0.0,
+  "B1": 87.6,
+  "B2": 53.2,
+  "B3": 4.4,
+  "B4": 2.1,
+  "B5": 94.4
+ }
+}

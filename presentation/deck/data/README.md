@@ -10,3 +10,5 @@
 - `load_curve.value` may be an array of `[offered_req_s, timely_pct]` pairs; the knee chart then draws it.
 
 Use a value in slide text with `{{key}}` (number + unit + badge) or `{{key|v}}` (number + unit, no badge). To fill a PENDING item, set `value` and `label` to MEASURED with the `run_id`; no code changes needed.
+
+`heldout.json` holds the held-out comparison used by the `fig` charts: per-arm means with min and max over three blocks (`arms.MAIN|HEAVY`), predicted against measured B4 admission, the start-up loss profile, the fault matrix rows, the paired foreground trial values and the simulated foreground figures. It is derived from the retained board traces by `report/refresh_heldout.py`; edit it only by regenerating.
