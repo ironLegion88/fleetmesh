@@ -44,32 +44,36 @@
     <g class="a-left" style="--d:0ms"><rect x="49" y="109" width="400" height="360" fill="${INK}"/><rect x="40" y="100" width="400" height="360" fill="${PH}" stroke="${M}" stroke-width="5"/>
       <text x="240" y="152" text-anchor="middle" class="lab-t" style="font-size:44px">Pi 5 requester</text>
       <g stroke="${M}" stroke-width="4" fill="${ST}"><rect x="70" y="180" width="70" height="52"/><rect x="90" y="190" width="70" height="52" /><rect x="110" y="200" width="70" height="52"/></g>
-      <text x="250" y="222" class="axis-t" style="font-size:26px">camera frames</text>
-      <rect x="70" y="290" width="150" height="56" fill="none" stroke="${M}" stroke-width="4"/><text x="145" y="328" text-anchor="middle" class="axis-t" style="font-size:26px">policy</text>
-      <rect x="240" y="378" width="170" height="62" fill="${ST}" stroke="${C('ochre')}" stroke-width="6"/><text x="325" y="408" text-anchor="middle" class="axis-t" style="font-size:24px">local Tiny</text><text x="325" y="432" text-anchor="middle" class="axis-t" style="font-size:20px">fallback</text></g>
+      <text x="192" y="212" class="axis-t" style="font-size:27px">replayed</text><text x="192" y="244" class="axis-t" style="font-size:27px">COCO images</text>
+      <rect x="70" y="290" width="150" height="56" fill="none" stroke="${M}" stroke-width="4"/><text x="145" y="328" text-anchor="middle" class="axis-t" style="font-size:30px">policy</text>
+      <rect x="240" y="378" width="170" height="62" fill="${ST}" stroke="${C('ochre')}" stroke-width="6"/><text x="325" y="410" text-anchor="middle" class="axis-t" style="font-size:28px">local Tiny</text><text x="325" y="434" text-anchor="middle" class="axis-t" style="font-size:23px">fallback</text></g>
     <g class="a-right" style="--d:150ms"><rect x="1349" y="109" width="400" height="360" fill="${INK}"/><rect x="1340" y="100" width="400" height="360" fill="${PH}" stroke="${M}" stroke-width="5"/>
       <text x="1540" y="152" text-anchor="middle" class="lab-t" style="font-size:44px">Jetson helper</text>
-      <rect x="1370" y="180" width="160" height="62" fill="none" stroke="${M}" stroke-width="4"/><text x="1450" y="208" text-anchor="middle" class="axis-t" style="font-size:22px">admission</text><text x="1450" y="231" text-anchor="middle" class="axis-t" style="font-size:22px">and expiry</text>
-      <rect x="1550" y="180" width="160" height="62" fill="${ST}" stroke="${C('ochre')}" stroke-width="6"/><text x="1630" y="208" text-anchor="middle" class="axis-t" style="font-size:22px">CUDA</text><text x="1630" y="231" text-anchor="middle" class="axis-t" style="font-size:22px">YOLOX-Tiny</text></g>
+      <rect x="1370" y="180" width="160" height="62" fill="none" stroke="${M}" stroke-width="4"/><text x="1450" y="208" text-anchor="middle" class="axis-t" style="font-size:26px">admission</text><text x="1450" y="236" text-anchor="middle" class="axis-t" style="font-size:26px">and expiry</text>
+      <rect x="1550" y="180" width="160" height="62" fill="${ST}" stroke="${C('ochre')}" stroke-width="6"/><text x="1630" y="208" text-anchor="middle" class="axis-t" style="font-size:26px">CUDA</text><text x="1630" y="236" text-anchor="middle" class="axis-t" style="font-size:26px">YOLOX-Tiny</text></g>
     <g class="a-pop" style="--d:1700ms;--rot:-2deg"><rect x="1370" y="290" width="340" height="140" fill="none" stroke="${C('brick')}" stroke-width="5" stroke-dasharray="12 8"/>
-      <text x="1540" y="340" text-anchor="middle" class="lab-t" style="font-size:36px;fill:${C('brick')}">foreground task</text><text x="1540" y="378" text-anchor="middle" class="axis-t" style="font-size:24px">own periodic stream,</text><text x="1540" y="406" text-anchor="middle" class="axis-t" style="font-size:24px">own deadlines</text></g>
+      <text x="1540" y="340" text-anchor="middle" class="lab-t" style="font-size:36px;fill:${C('brick')}">foreground task</text><text x="1540" y="378" text-anchor="middle" class="axis-t" style="font-size:27px">own periodic stream,</text><text x="1540" y="406" text-anchor="middle" class="axis-t" style="font-size:27px">own deadlines</text></g>
     <g class="a-fade" style="--d:500ms"><path id="lnk" d="M440 250H1340" fill="none" stroke="${INK}" stroke-width="16"/><path d="M440 250H1340" fill="none" stroke="${PH}" stroke-width="5" stroke-dasharray="3 14"/>
       <text x="660" y="318" text-anchor="middle" class="lab-t" style="font-size:34px">direct link, ${'1 GbE'}</text></g>
     <g fill="${C('ochre')}" stroke="${M}" stroke-width="3" class="a-fade" style="--d:1500ms">
       <circle r="14"><animateMotion dur="3s" repeatCount="indefinite" begin="0s" path="M440 232H1340"/></circle>
       <circle r="14"><animateMotion dur="3s" repeatCount="indefinite" begin="1s" path="M440 232H1340"/></circle>
       <circle r="14" fill="${PH}"><animateMotion dur="3s" repeatCount="indefinite" begin="1.8s" path="M1340 268H440"/></circle></g>
-    <text x="640" y="196" class="axis-t a-fade" style="font-size:26px;--d:1500ms">JPEG + deadline</text><text x="1000" y="318" class="axis-t a-fade" style="font-size:0">.</text>
-    <text x="1110" y="214" text-anchor="end" class="axis-t a-fade" style="font-size:26px;--d:1500ms">result + status</text>
+    <text x="610" y="196" class="axis-t a-fade" style="font-size:30px;--d:1500ms">JPEG + deadline</text><text x="1000" y="318" class="axis-t a-fade" style="font-size:0">.</text>
+    <text x="1190" y="214" text-anchor="end" class="axis-t a-fade" style="font-size:30px;--d:1500ms">result + status</text>
     <g class="a-pop" style="--d:900ms;--rot:-4deg"><rect x="780" y="40" width="220" height="86" fill="var(--tape-gray)" stroke="${M}" stroke-width="3"/><circle cx="830" cy="83" r="26" fill="none" stroke="${M}" stroke-width="5"/><path d="M830 83V66M830 83l14 8" stroke="${M}" stroke-width="5" fill="none" stroke-linecap="round"/><text x="935" y="94" text-anchor="middle" class="lab-t" style="font-size:34px">deadline</text></g>
     <path class="a-draw" style="--d:1300ms" pathLength="1" d="M890 270C890 520 360 560 300 470" fill="none" stroke="${C('ochre')}" stroke-width="8" stroke-dasharray="1" marker-end="url(#ar-ar)"/>
-    <text x="770" y="590" text-anchor="middle" class="axis-t a-fade" style="font-size:28px;--d:1700ms">late, unavailable or skipped: run Tiny locally</text>
-    <g class="a-fade" style="--d:2100ms"><text x="1110" y="492" class="lab-t" style="font-size:26px">R</text><text x="1520" y="492" text-anchor="end" class="lab-t" style="font-size:26px">C = min(D, F)</text>
-      <rect x="1110" y="502" width="230" height="44" fill="${ST}" stroke="${M}" stroke-width="4"/><text x="1225" y="532" text-anchor="middle" class="axis-t" style="font-size:24px">remote attempt</text>
-      <rect x="1340" y="502" width="180" height="44" fill="var(--tape-gray)" stroke="${C('brick')}" stroke-width="5" stroke-dasharray="10 6"/><path d="M1460 502V546" stroke="${C('brick')}" stroke-width="4"/><text x="1400" y="532" text-anchor="middle" class="axis-t" style="font-size:22px">reserve</text><text x="1490" y="532" text-anchor="middle" class="axis-t" style="font-size:24px">H</text>
-      <text x="1310" y="580" text-anchor="middle" class="axis-t" style="font-size:22px">reserve_dispatch = local reserve + H</text></g>
+    <text x="640" y="598" text-anchor="middle" class="axis-t a-fade" style="font-size:25px;--d:1700ms">Remote failure or skipped route: attempt local Tiny if the remaining budget permits</text>
+    <g class="a-fade" style="--d:2100ms"><text x="1060" y="494" class="lab-t" style="font-size:26px">R</text><text x="1740" y="494" text-anchor="end" class="lab-t" style="font-size:26px">C = min(D, F) = 250 ms</text>
+      <rect x="1060" y="503" width="279.5999999999999" height="46" fill="${ST}" stroke="${M}" stroke-width="4"/><text x="1199.8" y="534" text-anchor="middle" class="axis-t" style="font-size:24px">remote ~103 ms</text>
+      <rect x="1339.6" y="503" width="329.10000000000014" height="46" fill="var(--tape-gray)" stroke="${C('brick')}" stroke-width="5" stroke-dasharray="10 6"/><text x="1504.15" y="534" text-anchor="middle" class="axis-t" style="font-size:24px">local 121 ms</text>
+      <rect x="1668.7" y="503" width="3" height="46" fill="${C('brick')}"/>
+      <rect x="1671.7" y="503" width="68.29999999999995" height="46" fill="${C('ochre')}" fill-opacity=".45" stroke="${C('brick')}" stroke-width="5"/><text x="1705.85" y="534" text-anchor="middle" class="axis-t" style="font-size:22px">H 25</text>
+      <text x="1670.2" y="572" text-anchor="middle" class="axis-t" style="font-size:20px">+1 ms validation</text>
+      <text x="1539.8" y="596" text-anchor="middle" class="axis-t" style="font-size:22px">reserve 147 ms = 121 local + 1 validation</text>
+      <text x="1539.8" y="618" text-anchor="middle" class="axis-t" style="font-size:22px">+ 25 hand-off (counted once)</text></g>
     <image class="a-plane" href="../assets/stickers/svg/plane.svg" x="-60" y="-60" width="120" height="120" style="--d:1800ms"/>
-    ${star(1230, 560, 1, 2000)}${star(1290, 590, .6, 2100)}</svg>`;
+    ${star(980, 520, 1, 2000)}${star(1010, 575, .6, 2100)}</svg>`;
 
   function C(n) { return `var(--${n})`; }
 
