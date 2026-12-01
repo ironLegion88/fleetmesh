@@ -56,7 +56,9 @@ def main():
     first_latency = defaultdict(list)
     n_arms = 0
     for r in A["records"]:
-        f = BOARD / "arms" / r["name"] / "pi.jsonl"
+        # a repeated arm is accepted as its -a1 attempt; the first attempt failed the checker
+        acc = BOARD / "arms" / (r["name"] + "-a1")
+        f = (acc if acc.exists() else BOARD / "arms" / r["name"]) / "pi.jsonl"
         if not f.exists():
             continue
         n_arms += 1
