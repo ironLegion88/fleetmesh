@@ -1,0 +1,32 @@
+{
+  "status": null,
+  "window_s": null,
+  "start_lead_s": null,
+  "arm_estimate_min": null,
+  "arm_timeout_min": null,
+  "gate_margin_min": null,
+  "requester": {"shape": null, "rate_per_s": null, "pair_gap_ms": null},
+  "foreground": {"regime": null, "period_ms": null, "jitter_ms": null, "seed": null},
+  "clock": {"interval_s": null, "after_s": null, "bound_max_ms": null, "margin_fraction": null,
+            "timing_margin_ms": null, "reference_id": null},
+  "grid_ms": null,
+  "policy": {
+    "status": null,
+    "estimator": {"feedback_window": null, "feedback_min_samples": null, "feedback_quantile_permille": null,
+                  "feedback_stale_ms": null},
+    "variants": {"nano_service_estimate_ms": null},
+    "b3": {"window_ms": null, "service_estimate_ms": null, "allowance_ms": null},
+    "b4": {"service_estimate_ms": null, "stale_ms": null, "foreground_service_estimate_ms": null, "margin_ms": null},
+    "foreground": {"deadline_ms": null, "publish_interval_ms": null, "in_flight_cap": null, "state_port": null}
+  },
+  "stages": [
+    {"id": "B-0", "kind": "regression", "scenario": "B01", "estimate_min": null},
+    {"id": "B-2", "kind": "guard-check", "pairs": ["B4", "B0"], "stale_arm": {"policy": "B4", "pause_publish_ms": null}},
+    {"id": "B-2S", "kind": "guard-sensitivity", "policy": "B4", "arm": null, "label": null,
+     "policy_overrides": {"b4": {"foreground_service_estimate_ms": null}}},
+    {"id": "B-3", "kind": "sweep", "policy": "B3", "reference_arm": true,
+     "foreground": {"regime": null, "period_ms": null, "jitter_ms": null}},
+    {"id": "B-1", "kind": "smoke", "policies": ["B1", "B2", "B3", "B5", "seq-nano", "par-nano"]},
+    {"id": "B-4", "kind": "repeat", "of": ["B-2", "B-3"], "reverse": true}
+  ]
+}
