@@ -166,7 +166,7 @@ def cell_borders(cell, **kw):
     tcpr.append(b)
 
 
-def table(d, header, rows, widths_cm, text, align=None, font_size=8.5, bold_first_col=False, keep=None):
+def table(d, header, rows, widths_cm, text, align=None, font_size=8.5, bold_first_col=False, keep=None, group=None):
     caption(d, "Table", text, keep_next=True)
     t = d.add_table(rows=1, cols=len(header)); t.alignment = WD_TABLE_ALIGNMENT.CENTER; t.autofit = False
     tblpr = t._tbl.tblPr
@@ -201,6 +201,15 @@ def table(d, header, rows, widths_cm, text, align=None, font_size=8.5, bold_firs
             for c in row.cells:
                 for p in c.paragraphs:
                     p.paragraph_format.keep_with_next = True
+    if group:  # keep each group of rows together (header stays with the first group)
+        for ri, row in enumerate(t.rows[1:]):
+            if (ri + 1) % group != 0:
+                for c in row.cells:
+                    for p in c.paragraphs:
+                        p.paragraph_format.keep_with_next = True
+        for c in t.rows[0].cells:
+            for p in c.paragraphs:
+                p.paragraph_format.keep_with_next = True
     sp = d.add_paragraph(); sp.paragraph_format.space_after = Pt(4)
     return t
 
