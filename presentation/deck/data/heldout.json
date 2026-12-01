@@ -1,5 +1,5 @@
 {
- "about": "Held-out comparison of B0 to B5 (240 offers per arm, three blocks, two foreground conditions) and the policy-level fault runs. Values are means over blocks with min and max. Derived from the retained traces by report/refresh_heldout.py.",
+ "about": "Held-out comparison of B0 to B5 (240 offers per arm, three blocks, two foreground conditions, 54 policy-treatment arms) and the policy-level fault runs (22 planned cells, 20 accepted). Values are means over blocks with min and max. Derived from the retained traces by report/refresh_heldout.py.",
  "arms": {
   "HEAVY": {
    "B0": {
@@ -394,7 +394,7 @@
  ],
  "cold_start": {
   "arms": 54,
-  "lost_total": 128,
+  "lost_total": 129,
   "lost_by_offer_index": {
    "0": 17,
    "1": 40,
@@ -402,27 +402,28 @@
    "3": 17,
    "4": 9,
    "5": 18,
+   "7": 1,
    "8": 3,
    "12": 1,
    "14": 4,
    "16": 3,
    "19": 1,
-   "43": 1,
+   "47": 1,
    "75": 1
   },
   "b1_latency_ms_by_offer_index": {
-   "0": 253.6,
-   "1": 253.1,
-   "2": 253.0,
-   "3": 252.9,
-   "4": 253.3,
-   "5": 253.3,
-   "6": 87.0,
-   "7": 111.6,
-   "8": 47.0,
-   "9": 75.4,
-   "10": 54.6,
-   "11": 85.8
+   "0": 253.628177,
+   "1": 253.057682,
+   "2": 252.9639975,
+   "3": 252.89879150000002,
+   "4": 253.27284150000003,
+   "5": 253.333526,
+   "6": 87.0159535,
+   "7": 111.6223545,
+   "8": 46.9588545,
+   "9": 75.375015,
+   "10": 54.6359365,
+   "11": 85.779584
   }
  },
  "e4": [
@@ -529,12 +530,12 @@
  ],
  "paired": {
   "labels": [
-   "8/s, 100 ms fg, steady",
-   "8/s, 100 ms fg, variable",
-   "16/s, 100 ms fg, steady",
-   "16/s, 100 ms fg, variable",
-   "8/s, 50 ms fg, steady",
-   "8/s, 50 ms fg, variable"
+   "8/s, 100 ms period, steady",
+   "8/s, 100 ms period, variable",
+   "16/s, 100 ms period, steady",
+   "16/s, 100 ms period, variable",
+   "8/s, 50 ms period, steady",
+   "8/s, 50 ms period, variable"
   ],
   "p95_alone_ms": [
    51.1,
