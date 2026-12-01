@@ -34,7 +34,7 @@
     <div class="col">${(s.paras || []).map((p, i) => `<p class="a-left" style="--d:${250 + i * 100}ms">${ctx.tpl(p)}</p>`).join('')}
       ${bullets(s.bullets || [], ctx)}</div>
     <div class="artbox">${s.art === 'testbed' ? framed(DeckArt[s.art](ctx), 'Two boards, one cable', 'tb', 1.2) : DeckArt[s.art](ctx)}</div>
-    ${s.art === 'fleet' ? stk('cat-2', 250, 600, 790, -5, 1500) + stk('question', 110, 1130, 40, 8, 1700) : stk('sparkle', 90, 880, 70, -8, 1700) + stk('lightning', 100, 1790, 20, 10, 1800)}
+    ${s.art === 'fleet' ? stk('cat-2', 190, 1250, 890, -5, 1500) + stk('question', 110, 1130, 40, 8, 1700) : stk('sparkle', 90, 880, 70, -8, 1700) + stk('lightning', 100, 1790, 20, 10, 1800)}
     </div>${tags(s)}`;
 
   L.art = (s, ctx) => `
@@ -44,7 +44,7 @@
     <div class="artbox">${framed(DeckArt[s.art](ctx), 'Fig. 1: one cable, one deadline, one fallback', 'arch', -.6)}
       <span class="stamp missed a-slam abs" style="--d:1900ms;--rot:-7deg;left:840px;top:288px;font-size:28px">REMOTE TOO LATE -&gt; LOCAL</span>
       <span class="stamp fallback sm a-slam abs" style="--d:2250ms;--rot:5deg;left:150px;top:470px">Fallback</span></div>
-    ${stk('cat-chip', 200, 1560, 830, 6, 1600)}${stk('star-solid', 70, 1000, 40, 0, 1800, 'wig')}
+    ${stk('cat-chip', 120, 1730, 905, 6, 1600)}${stk('star-solid', 50, 1850, 4, 0, 1800, 'wig')}
     </div>${tags(s)}`;
 
   L.steps = (s, ctx) => {
@@ -143,17 +143,18 @@
       <div class="sp"></div>${s.scene === 'dashboard' ? '' : (s.tags || []).slice(0, 1).map(t => badge(t, 0)).join('')}
       <div class="sw" data-sw><span class="on" data-m="live">${s.scene === 'sim' ? 'Run' : 'Live'}</span><span data-m="replay">Replay</span></div></div>
     <div class="view"><iframe title="${esc(s.title)}" allow="fullscreen" hidden></iframe>
+      ${s.qualifier ? `<div class="scene-q">${esc(s.qualifier)}</div>` : ''}
       <div class="offline">
         <div class="mock">${ctx.mockPanel(s)}${stk('cat-2', 220, { r: -50 }, -60, 6, 400)}${stk('question', 100, -30, -40, -10, 600)}</div>
         <div class="msg"><h2 data-fbh></h2><p data-fbp></p><p>${esc(s.start_hint || '')}</p>
           <button class="btn" data-retry>Retry</button><button class="btn" data-fbreplay>Show replay</button></div></div></div>
-    ${s.caveat ? `<div class="cav-card a-pop" style="--d:900ms;--rot:-1.5deg">${tape('corner')}<b>Upper bound</b> ${esc(s.caveat)}</div>` : ''}
+    ${s.caveat ? `<div class="cav-card a-pop" style="--d:900ms;--rot:-1.5deg">${tape('corner')}<b>Caveat</b> ${esc(s.caveat)}</div>` : ''}
     </div>`;
 
   L.roadmap = (s, ctx) => `
     <div class="roadmap">
     ${title(s)}
-    <div class="pol stagger">${s.policies.map((p, i) => `<div class="p a-up" style="--i:${i};--d:300ms;--rot:${[-1.5, 1, -.5, 1.5, -1, .8][i]}deg"><div class="id">${p.id}</div><div class="t">${esc(p.t)}</div></div>`).join('')}</div>
+    <div class="pol stagger">${s.policies.map((p, i) => `<div class="p a-up" style="--i:${i};--d:300ms;--rot:${[-1.5, 1, -.5, 1.5, -1, .8][i]}deg"><div class="id">${p.id}</div><div class="t">${esc(p.t)}</div>${p.note ? `<div class="pn">${esc(p.note)}</div>` : ''}</div>`).join('')}</div>
     <div class="contract a-right" style="--d:500ms"><h3>${esc(s.contract_h || 'Runtime contract')}</h3>${bullets(s.contract, ctx)}</div>
     <div class="weeks stagger">${s.weeks.map((w, i) => `<div class="wk a-left" style="--i:${i};--d:1000ms"><b>${esc(w.w)}</b>${esc(w.t)}</div>`).join('')}</div>
     <div class="sticker-gray abs a-pop" style="left:1400px;top:110px;--d:1800ms;--rot:5deg"><span class="label" style="font-size:30px">${esc(s.sticker || 'Plan, not results')}</span></div>
@@ -177,7 +178,7 @@
     <div class="closing">
     ${title(s, 'a-left')}
     ${s.script ? `<div class="script script a-up" style="--d:500ms">${esc(s.script)}</div>` : ''}
-    <div class="recap stagger">${s.recap.map((r, i) => `<div class="polaroid a-right" style="--i:${i};--d:700ms;--rot:${[-4, 2, -2][i]}deg"><div class="photo"><div class="big-num">${r.k ? ctx.tpl('{{' + r.k + '|v}}') : esc(r.big)}</div></div><div class="cap">${esc(r.t)}</div></div>`).join('')}</div>
+    <div class="recap stagger">${s.recap.map((r, i) => `<div class="polaroid a-right" style="--i:${i};--d:700ms;--rot:${[-4, 2, -2][i]}deg"><div class="photo">${r.cols ? `<div class="big-num two">${r.cols.map((c, j) => `${j ? '<small class="vs">vs</small>' : ''}<span>${esc(c)}</span>`).join('')}</div>` : `<div class="big-num">${r.k ? ctx.tpl('{{' + r.k + '|v}}') : esc(r.big)}</div>`}</div><div class="cap">${esc(r.t)}</div></div>`).join('')}</div>
     <div class="sticker-gray abs a-pop wig" style="left:150px;top:880px;--d:1600ms;--rot:-6deg"><span class="display" style="font-size:80px;filter:none">!!</span></div>
     ${stk('cat-1', 300, 1590, 850, 4, 1600)}${stk('heart', 90, 1680, 80, 10, 1700)}${stk('sparkle', 90, 120, 100, -8, 1900)}${stars(1740, 150, 1800)}
     </div>${tags(s)}`;
@@ -194,10 +195,10 @@
 
   /* a native chart from js/charts.js (slide.chart) with the lead text and aside tiles of the bars layout */
   L.fig = (s, ctx) => `
-    <div class="bars fig dense">
+    <div class="bars fig dense f-${s.id}">
     ${title(s)}
     ${s.lead ? `<div class="lead-t a-right" style="--d:300ms">${ctx.tpl(s.lead)}</div>` : ''}
-    <div class="chartbox a-up" style="--d:300ms"><span class="tape"></span>${DeckCharts[s.chart](s, ctx)}</div>
+    <div class="chartbox a-up" style="--d:300ms${s.chartbox ? ';' + s.chartbox : ''}"><span class="tape"></span>${DeckCharts[s.chart](s, ctx)}</div>
     ${asideHTML(s.aside || [], ctx, 600)}
     </div>${stk(s.sticker || 'cat-laptop', s.sticker_w || 115, s.sticker_x || 1790, s.sticker_y || 918, 5, 1500)}${stk('star', 60, 1750, 14, 0, 1500, 'wig')}${tags(s)}`;
 
