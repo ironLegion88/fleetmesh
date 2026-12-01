@@ -166,7 +166,7 @@ def cell_borders(cell, **kw):
     tcpr.append(b)
 
 
-def table(d, header, rows, widths_cm, text, align=None, font_size=8.5, bold_first_col=False):
+def table(d, header, rows, widths_cm, text, align=None, font_size=8.5, bold_first_col=False, keep=None):
     caption(d, "Table", text, keep_next=True)
     t = d.add_table(rows=1, cols=len(header)); t.alignment = WD_TABLE_ALIGNMENT.CENTER; t.autofit = False
     tblpr = t._tbl.tblPr
@@ -194,7 +194,9 @@ def table(d, header, rows, widths_cm, text, align=None, font_size=8.5, bold_firs
     for row in t.rows:
         for i, w in enumerate(widths_cm):
             row.cells[i].width = Cm(w)
-    if len(rows) <= 6:  # keep short tables on one page
+    if keep is None:
+        keep = len(rows) <= 6
+    if keep:  # keep small tables on one page
         for row in t.rows[:-1]:
             for c in row.cells:
                 for p in c.paragraphs:
