@@ -2,7 +2,7 @@
 
 A quick orientation for people and agents. Read this before searching the tree. Start with [START-HERE](START-HERE.md) and the [master plan](master-plan.md) for state and direction; this page is the layout. Update it in the same commit that moves or adds a module, command, guide or run family.
 
-Last verified: 2026-12-02 against `main` at `8cc7a7f`.
+Last verified: 2026-12-02 against `main` at `dbc1216`.
 
 ## Layout
 
