@@ -231,4 +231,4 @@ Documentation in this repository is maintained as part of the work, not after it
 - Open an issue for any stale statement that cannot be fixed at once, and link it from the page.
 - Never leave "not run" or "planned" text standing after the work it describes has run; replace it with the result and its run ID, or with a pointer.
 
-Last verified: 2026-12-02 against `main` at `8cc7a7f`.
+Last verified: 2026-12-02 against `main` at `dbc1216`.

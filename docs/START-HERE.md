@@ -91,7 +91,7 @@ A frozen design folder is never overwritten (a changed answer makes a new folder
 - Open an issue for any stale statement that cannot be fixed at once.
 - Never leave "not run" or "planned" text standing after the work has run.
 
-Last verified: 2026-12-02 against `main` at `8cc7a7f`.
+Last verified: 2026-12-02 against `main` at `dbc1216`.
 
 ## Running the tests and tools
 
