@@ -8,3 +8,8 @@ runs/
 /build/
 /dist/
 /*.egg-info/
+
+# Private board access details and raw board logs (never commit)
+presentation/demo/scripts/env.local.sh
+env.local.sh
+presentation/demo/raw/

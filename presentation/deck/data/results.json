@@ -1,0 +1,250 @@
+{
+  "schema": "fleetmesh-results/1",
+  "about": "Single source of numbers for the deck. See README.md in this folder. label is MEASURED, SIMULATED, PLANNED or APPROVED (an approved criterion). A null value renders as PENDING. Tooltips show the evidence label and the full run ID; the run-series prefixes are directory names, not a schedule.",
+  "values": {
+    "pi_nano_p50": {
+      "value": 50.9,
+      "unit": "ms",
+      "label": "MEASURED",
+      "run_id": "week1-cpu-warm-c0c22b3-20261126T205636Z",
+      "text": "R-CPU: Pi 5, YOLOX-Nano, 4 threads, service p50",
+      "extra": {
+        "p95": 53.1,
+        "p99": 54.7
+      }
+    },
+    "pi_tiny_p50": {
+      "value": 103.7,
+      "unit": "ms",
+      "label": "MEASURED",
+      "run_id": "week1-cpu-warm-c0c22b3-20261126T205636Z",
+      "text": "R-CPU: Pi 5, YOLOX-Tiny, 4 threads, service p50",
+      "extra": {
+        "p95": 107.0,
+        "p99": 120.6
+      }
+    },
+    "jetson_cpu_tiny_p50": {
+      "value": 100.7,
+      "unit": "ms",
+      "label": "MEASURED",
+      "run_id": "week1-cpu-warm-c0c22b3-20261126T205636Z",
+      "text": "R-CPU: Jetson Orin Nano CPU (25 W mode), YOLOX-Tiny, 6 threads, service p50",
+      "extra": {
+        "p95": 107.6,
+        "p99": 129.0
+      }
+    },
+    "jetson_cuda_tiny_p50": {
+      "value": 24.8,
+      "unit": "ms",
+      "label": "MEASURED",
+      "run_id": "week1-jetson-accel-3fea0df-20261126T212015Z",
+      "text": "R-CUDA: Jetson Orin Nano CUDA (ORT 1.32.0), YOLOX-Tiny, service p50",
+      "extra": {
+        "p95": 27.5,
+        "p99": 30.4
+      }
+    },
+    "cuda_speedup": {
+      "value": 4.1,
+      "unit": "x",
+      "label": "MEASURED",
+      "run_id": "week1-jetson-accel-3fea0df-20261126T212015Z",
+      "text": "R-CUDA: CUDA service time vs six-thread Jetson CPU (100.65 / 24.78 = 4.06)"
+    },
+    "cuda_nodes": {
+      "value": 2178,
+      "unit": "nodes",
+      "label": "MEASURED",
+      "run_id": "week1-jetson-accel-3fea0df-20261126T212015Z",
+      "text": "R-CUDA: Profiled graph nodes, all on CUDA, no CPU fallback"
+    },
+    "clock_bound": {
+      "value": 2,
+      "unit": "ms",
+      "label": "MEASURED",
+      "run_id": "week1-clock-20261126T205355Z",
+      "text": "R-CLK: Drift-based clock alignment bound, Pi vs Jetson, passing (limit 5 ms)"
+    },
+    "clock_limit": {
+      "value": 5,
+      "unit": "ms",
+      "label": "APPROVED",
+      "run_id": null,
+      "text": "Approved acceptance criterion for clock alignment (a criterion, not a plan)"
+    },
+    "link_rate": {
+      "value": 1000,
+      "unit": "Mb/s",
+      "label": "MEASURED",
+      "run_id": "R-CLK0",
+      "text": "Direct Pi to Jetson link after CAT6A swap (decisions doc, 27 Nov; cite R-CLK0)"
+    },
+    "link_rtt": {
+      "value": 0.29,
+      "unit": "ms",
+      "label": "MEASURED",
+      "run_id": "R-CLK0",
+      "text": "ICMP round trip on the direct link, about (decisions doc, 27 Nov; cite R-CLK0)"
+    },
+    "demo_local_p50": {
+      "value": 103,
+      "unit": "ms",
+      "label": "MEASURED",
+      "run_id": "demo-live-20261126T2346Z-helper-kill",
+      "text": "DEMO recording, not controlled evidence: Simplified demo requester, Pi local Tiny end to end at 6 req/s (FALLBACK local route)",
+      "extra": {
+        "p95": 106
+      }
+    },
+    "demo_remote_p50": {
+      "value": 52,
+      "unit": "ms",
+      "label": "MEASURED",
+      "run_id": "demo-live-20261126T2344Z-steady-remote",
+      "text": "DEMO recording, not controlled evidence: Simplified demo requester, Jetson CUDA remote end to end at 6 req/s",
+      "extra": {
+        "p95": 57,
+        "p90": 56
+      }
+    },
+    "demo_recovery": {
+      "value": 5,
+      "unit": "s",
+      "label": "MEASURED",
+      "run_id": "demo-live-20261126T2346Z-helper-kill",
+      "text": "DEMO recording: first remote request about 5 s after the restarted helper reports ready (5.3 s); kill transient 172 ms worst request"
+    },
+    "demo_local_12": {
+      "value": 1440,
+      "unit": "ms",
+      "label": "MEASURED",
+      "run_id": "demo-live-20261126T2352Z-contrast",
+      "text": "DEMO recording, not controlled evidence: Simplified demo requester, Pi local alone at 12 req/s, median; 1 of 60 on time",
+      "extra": {
+        "remote_12_p50": 48
+      }
+    },
+    "load_capacity": {
+      "value": 16.1,
+      "unit": "req/s",
+      "label": "MEASURED",
+      "run_id": "week1-load-pilot-20261126T214615Z",
+      "text": "R-LOAD: highest swept rate with success of 99.9 % (4 RESOURCE_EXHAUSTED refusals of 2,904 offers at 16.1/s)"
+    },
+    "load_knee": {
+      "value": 20,
+      "unit": "req/s",
+      "label": "MEASURED",
+      "run_id": "week1-load-pilot-20261126T214615Z",
+      "text": "R-LOAD: swept rate with 97.3 % success. The knee lies between 16.1 and 20/s; refusals already began at 16.1/s"
+    },
+    "load_curve": {
+      "value": [
+        [
+          4,
+          100
+        ],
+        [
+          8,
+          100
+        ],
+        [
+          12.82,
+          100
+        ],
+        [
+          16.13,
+          99.9
+        ],
+        [
+          20,
+          97.3
+        ],
+        [
+          23.81,
+          85.8
+        ],
+        [
+          32.26,
+          50.3
+        ]
+      ],
+      "unit": "",
+      "label": "MEASURED",
+      "run_id": "week1-load-pilot-20261126T214615Z",
+      "text": "R-LOAD: sweep, success % by offered rate (21 trials, 3 balanced blocks)"
+    },
+    "fg_miss_alone": {
+      "value": 0,
+      "unit": "%",
+      "label": "MEASURED",
+      "run_id": "week1-paired-c0c22b3-20261126T235708Z, week1-paired-c0c22b3-20261127T003015Z",
+      "text": "R-PAIR: Jetson foreground deadline misses, foreground alone (helper-only arm): 0 of 300 in every arm, 8/s and 16/s borrowed"
+    },
+    "fg_miss_borrowed": {
+      "value": 0,
+      "unit": "%",
+      "label": "MEASURED",
+      "run_id": "week1-paired-c0c22b3-20261126T235708Z, week1-paired-c0c22b3-20261127T003015Z",
+      "text": "R-PAIR: Jetson foreground deadline misses, foreground while serving borrowed work: 0 of 300 in every arm, 8/s and 16/s borrowed"
+    },
+    "fg_delta": {
+      "value": 0.0,
+      "unit": "pp",
+      "label": "MEASURED",
+      "run_id": "week1-paired-c0c22b3-20261126T235708Z, week1-paired-c0c22b3-20261127T003015Z",
+      "text": "R-PAIR: percentage-point change in foreground misses (8/s and 16/s, steady and variable, 24 arms)"
+    },
+    "cons_s4": {
+      "value": 88.3,
+      "unit": "%",
+      "label": "MEASURED",
+      "run_id": "week1-constrained-c0c22b3-20261127T010554Z",
+      "text": "R-CONS: success at 4/s offered over 10 Mbit/s with +20 ms (3 blocks)"
+    },
+    "cons_s8": {
+      "value": 47.7,
+      "unit": "%",
+      "label": "MEASURED",
+      "run_id": "week1-constrained-c0c22b3-20261127T010554Z",
+      "text": "R-CONS: success at 8/s offered over 10 Mbit/s with +20 ms (3 blocks)"
+    },
+    "cons_s12": {
+      "value": 30.6,
+      "unit": "%",
+      "label": "MEASURED",
+      "run_id": "week1-constrained-c0c22b3-20261127T010554Z",
+      "text": "R-CONS: success at 12.82/s offered over 10 Mbit/s with +20 ms (3 blocks)"
+    },
+    "cons_s16": {
+      "value": 24.3,
+      "unit": "%",
+      "label": "MEASURED",
+      "run_id": "week1-constrained-c0c22b3-20261127T010554Z",
+      "text": "R-CONS: success at 16.13/s offered over 10 Mbit/s with +20 ms (3 blocks)"
+    },
+    "cons_ceiling": {
+      "value": 3.9,
+      "unit": "req/s",
+      "label": "MEASURED",
+      "run_id": "week1-constrained-c0c22b3-20261127T010554Z",
+      "text": "R-CONS: completed throughput ceiling in this shaping configuration only; the gap to the 8/s arithmetic ceiling is unexplained"
+    },
+    "scenarios_pass": {
+      "value": 31,
+      "unit": "/31",
+      "label": "MEASURED",
+      "run_id": "week2-direct-ef30efa-20261127T025722Z, week2-direct-ef30efa-20261127T030448Z, week2-direct-ef30efa-20261127T031212Z",
+      "text": "R-RT: catalog scenarios passed on the boards (43-run schedule complete)"
+    },
+    "checks_recomputed": {
+      "value": 299,
+      "unit": "checks",
+      "label": "MEASURED",
+      "run_id": "reproduce-20261127T044414Z",
+      "text": "R-REPRO: quoted numbers recomputed from raw traces, all PASS"
+    }
+  }
+}

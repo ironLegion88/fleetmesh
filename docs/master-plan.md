@@ -15,6 +15,7 @@ FleetMesh measures when offloading pretrained object detection from a constraine
 | The weekly structure (Week 1 to Week 4) is replaced by blocks A to I. Only the structure changes. Run IDs with `week1-`, `week2-` and `week3-` prefixes are immutable evidence identifiers; new runs use block names. | 2026-11-30 | Every "week" ran inside 26 to 29 Nov 2026 and the prefixes name tool families rather than calendar weeks (for example `week2-workstation-*` runs dated 29 Nov). The labels no longer describe the work; the identifiers are cited by traces, digests, tools and docs and cannot change. |
 | The two B5 retry-gate cells (`e4-una-B5`, `e4-tmo-B5`) stay excluded. No third attempt runs. This supersedes the post-run decision of 29 Nov that allowed third attempts. | 2026-11-30 | The [diagnosis](week3-findings-diagnosis.md) (section 1) found a recording-precision gap (the retry is gated on 100 ms and logged with 101 ms), not a safety defect; four of the five flagged retries are offer 0, so an unchanged third attempt would almost certainly be flagged again. Any later B5 fault arm is a new, separately labelled arm under its own design (Block D5), never a third attempt of these cells. |
 | The report and deck are folded only on explicit request. Block H is parked. | 2026-11-27, reaffirmed 2026-11-30 | The fold should happen once, from a locked state. |
+| The report and deck were folded from the board results (calibration, held-out comparison, policy-level fault runs). Experiments run later update them only on request. | 2026-12-01 | The held-out comparison closed the evidence the report and deck needed; the earlier text described the board comparison as not run. |
 | The monitoring view of the real runtime (S10) is on hold until all other work is done. | 2026-11-30 | The evaluation blocks change what the view must show. |
 | The complete refactor of names (docs, headings, help text, template names) comes last, after every other block. | 2026-11-30 | Renames touch paths that tools, tests and frozen records use; doing them last avoids breaking work in progress. See [label mapping](label-mapping.md) for what may never be renamed. |
 | Git history is not rewritten. | 2026-11-30 | Commit subjects with week labels stay; history is evidence of how the work was done. |
@@ -44,7 +45,7 @@ FleetMesh measures when offloading pretrained object detection from a constraine
 | E | Models, quality and workload realism | PLANNED | [Block E](#block-e-models-quality-and-workload-realism-planned) in section 4 |
 | F | Single-pair extensions: Wi-Fi (access point), AP-less link, TensorRT, MAXN power mode, stricter COCO scoring, thermal correlation | PLANNED | [Block F](#block-f-single-pair-extensions-planned) in section 4 |
 | G | Evidence, reproducibility and documentation, ending with the name refactor | In progress (this restructure) | [Block G](#block-g-evidence-reproducibility-and-documentation) in section 4 |
-| H | Deliverables: report, deck, demo, monitoring view | Parked (fold on request; S10 on hold) | [Block H](#block-h-deliverables-parked) in section 4 |
+| H | Deliverables: report, deck, demo, monitoring view | Report and deck folded 2026-12-01 (issue #15); later updates on request; S10 on hold | [Block H](#block-h-deliverables-parked) in section 4 |
 | I | Directions beyond Checkpoint 1 | Recorded, not scheduled | [Block I](#block-i-directions-beyond-checkpoint-1-recorded-not-scheduled) in section 4; private archive document 11 |
 
 **D0 in the block structure.** One sub-block is added to Block D: **D0, instrumentation and harness extensions**. Warm-up in policy arms, per-arm temperature and throttle recording, the retry-gate and send-path records, link shaping in the board driver, new schedule shapes and the ladder analysis tool are shared prerequisites of D3, D4, D5 and F.5. Placing them in C would reopen a finished block; placing them in each experiment would duplicate them. Two PLAN extensions (a more sophisticated reservation and Jetson queue-depth polling) are placed in D5 as mitigation candidates rather than in F, because they are policy variants whose purpose is to avoid harm found in D4. Everything else follows the block structure recorded in section 2.
@@ -173,7 +174,7 @@ Optional extension placements: the plan's "repeat over Wi-Fi" is F.1 plus the D4
 
 ### Block H: deliverables (parked)
 
-H.1 report fold, H.2 deck fold, H.3 demo, H.4 monitoring view (S10). The report, deck, demo prototype and simulation live on the unmerged `feat/presentation` branch, which predates D1 and D2 and states that the board comparison has not run. The fold starts only on explicit request; H.4 starts only after every other block. When the fold starts, the branch is brought up to date with `main` by a merge (no rebase), which is a maintainer decision at that time.
+H.1 report fold and H.2 deck fold: done on 2026-12-01 (issue #15). The branch `feat/presentation` was brought up to date with `main` by a merge, and the report and deck were rewritten around the completed study (characterisation, runtime verification, held-out comparison and policy-level fault runs). H.3 demo prototype and the simulation travel with them. H.4, the monitoring view (S10), starts only after every other block. Experiments run later (D3 onwards) update the report and deck only on explicit request.
 
 ### Block I: directions beyond Checkpoint 1 (recorded, not scheduled)
 
@@ -203,7 +204,7 @@ Still to be decided, each when it is reached: D0 recording changes; the D3 freez
 
 ## 7. What is parked
 
-H (report and deck fold) until requested; H.4 (monitoring view) until every other block is done; `feat/presentation` stays unmerged; G.9 (name refactor) last; Block I unscheduled.
+H.4 (monitoring view) until every other block is done; later updates to the report and deck only on request; G.9 (name refactor) last; Block I unscheduled.
 
 ## 8. Specification coverage
 
