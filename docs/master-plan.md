@@ -66,7 +66,7 @@ Open items moved elsewhere: the unexplained constrained-link ceiling and the sin
 
 The wire contract, helper admission (dedup ledger, cache, bounded FIFO), the requester state machine (reserve, retry gate, fallback, single commit), telemetry, the trace checker, fault tools, and the acceptance drivers. All 31 catalog scenarios passed on the boards and the 43-run repeat schedule completed across three driver runs (`week2-direct-ef30efa-20261127T025722Z`, `...T030448Z`, `...T031212Z`); a fourth run (`...T032107Z`) repeated F12a outside the schedule. Reproduced by `python -m fleetmesh.reproduce`.
 
-Open items: the runtime profile keeps its `test-provisional` label because its bytes were frozen into the held-out design (OQ11); F12a's 1 percent tail risk is unmeasured (one run) and F17 and F20 have workstation evidence only (both D5.8); the three nominal per-value breaches (F12a, F10a, F8) were ruled acceptable scenario-design breaches on 27 Nov, which is recorded on the presentation branch and must be recorded in the decision log on `main` (G.3).
+Open items: the runtime profile keeps its `test-provisional` label because its bytes were frozen into the held-out design (OQ11); F12a's 1 percent tail risk is unmeasured (one run) and F17 and F20 have workstation evidence only (both D5.8); the three nominal per-value breaches (F12a, F10a, F8) were ruled acceptable scenario-design breaches on 27 Nov, which still has to be recorded in the decision log (G.3).
 
 ### Block C: policies and evaluation method (done)
 
@@ -174,7 +174,7 @@ Optional extension placements: the plan's "repeat over Wi-Fi" is F.1 plus the D4
 
 ### Block H: deliverables (parked)
 
-H.1 report fold and H.2 deck fold: done on 2026-12-01 (issue #15). The branch `feat/presentation` was brought up to date with `main` by a merge, and the report and deck were rewritten around the completed study (characterisation, runtime verification, held-out comparison and policy-level fault runs). H.3 demo prototype and the simulation travel with them. H.4, the monitoring view (S10), starts only after every other block. Experiments run later (D3 onwards) update the report and deck only on explicit request.
+H.1 report fold and H.2 deck fold: done on 2026-12-01 (issue #15). The report and deck were rewritten around the completed study (characterisation, runtime verification, held-out comparison and policy-level fault runs). H.3 demo prototype and the simulation travel with them. Merged into `main` on 2026-12-02 (PR #16); the README was rewritten as the project landing page (PR #18). H.4, the monitoring view (S10), starts only after every other block. Experiments run later (D3 onwards) update the report and deck only on explicit request.
 
 ### Block I: directions beyond Checkpoint 1 (recorded, not scheduled)
 
@@ -231,4 +231,4 @@ Documentation in this repository is maintained as part of the work, not after it
 - Open an issue for any stale statement that cannot be fixed at once, and link it from the page.
 - Never leave "not run" or "planned" text standing after the work it describes has run; replace it with the result and its run ID, or with a pointer.
 
-Last verified: 2026-11-30 against `main` at `3855223`.
+Last verified: 2026-12-02 against `main` at `8cc7a7f`.
