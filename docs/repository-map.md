@@ -2,7 +2,7 @@
 
 A quick orientation for people and agents. Read this before searching the tree. Start with [START-HERE](START-HERE.md) and the [master plan](master-plan.md) for state and direction; this page is the layout. Update it in the same commit that moves or adds a module, command, guide or run family.
 
-Last verified: 2026-11-30 against `main` at `3855223`.
+Last verified: 2026-12-02 against `main` at `8cc7a7f`.
 
 ## Layout
 
@@ -135,7 +135,7 @@ Board access uses the `fm-jetson` and `fm-pi` ssh aliases with the Windows OpenS
 ## Branches and worktrees
 
 - `main` is the only long-lived branch; there is no `develop`. Work on `feat/<issue#>-<topic>`, `fix/<issue#>-<topic>`, `docs/...` or `chore/...`, one issue per branch, and merge by PR with a merge commit on GitHub when the maintainer says so. Never commit to or merge locally into `main`.
-- `feat/presentation` (deck, dashboard, simulation view, report) carries the folded report and deck (issue #15). It lives in the sibling worktree `../fleetmesh-wt-presentation` until it is merged; do not check it out a second time.
+- The folded report and deck (issue #15, PR #16) are merged into `main`; the presentation branch and its worktree are retired. No other branch or worktree is open.
 - Add a worktree with `git worktree add ../fleetmesh-wt-<topic> <branch>`; remove it with `git worktree remove` once the branch is merged. Never edit a branch from a checkout that has another branch checked out.
 - Commit rules (Conventional Commits, voice, no attribution) are in `AGENTS.md`.
 
